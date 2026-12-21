@@ -1,5 +1,6 @@
 """Private producer v1 for the paired X4 client. One writer, bounded incremental reads."""
 from collections import deque
+import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -18,7 +19,13 @@ from .bridge import GameBridge
 
 
 def key(data):
-    return "o_" + data["order_id"] if "order_id" in data else data.get("ship_id") or data["station_id"]
+    for field, prefix in (("offer_id", "q_"), ("order_id", "o_"), ("module_id", ""), ("rule_id", "r_")):
+        if field in data:
+            return prefix + str(data[field])
+    if "container_id" in data:
+        raw = data["container_id"] + ":" + data["ware_id"]
+        return "c_" + hashlib.sha256(raw.encode()).hexdigest()[:32]
+    return data.get("ship_id") or data.get("station_id") or "ambient"
 
 
 class Feed:
@@ -90,7 +97,7 @@ class Producer:
             scope = dict(version=1, game="x4", producer="marvin_x4", stream=stream,
                          stream_epoch=self.epoch, session=session, campaign=campaign,
                          branch=session if campaign else None)
-            feed.observe(data[stream], scope, bool(stream == "control" and campaign and data[stream]))
+            feed.observe(data[stream], scope, bool(stream == "control" and campaign and data[stream] and not data.get("incomplete")))
         self.observed = time.monotonic()
 
     def actions(self, stream):

@@ -70,3 +70,27 @@ class X4Peer(unittest.TestCase):
         self.peer.session = "f"*32
         self.assertEqual(self.prod.request("action", self.req).status, "rejected")
         self.assertFalse(self.peer.writes)
+
+
+class Telemetry(unittest.TestCase):
+    def test_scope_and_delta(self):
+        from marvin.gaming.x4_live.producer import Feed
+        feed = Feed()
+        scope = dict(version=1, game="x4", producer="marvin_x4", stream="stations",
+                     campaign="world", branch="branch", session="one", stream_epoch=1)
+        rows = [dict(schema_id="x4.station_stock.v1", container_id="234", ware_id=f"ware{i}",
+                     quantity=i, reserved=None, volume_m3=3, transport="solid") for i in range(120)]
+        feed.observe(rows, scope, False)
+        self.assertEqual(len(feed.read(None, True).records), 120)
+        feed.observe(rows, scope, False)
+        self.assertEqual(feed.read(120, False).records, [])
+        rows[1] = rows[1] | dict(quantity=0)
+        feed.observe(rows, scope, False)
+        self.assertEqual(feed.position, 121)
+        self.assertIsNone(feed.last.records[0].data.reserved)
+        self.assertEqual(feed.last.records[0].data.quantity, 0)
+        feed.observe(rows[1:], scope, False)
+        self.assertTrue(feed.last.snapshot)
+        self.assertFalse(feed.last.complete)
+        with self.assertRaises(ValueError):
+            feed.observe(rows + rows[:1], scope, False)

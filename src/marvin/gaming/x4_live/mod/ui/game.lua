@@ -161,6 +161,186 @@ local function selection(args)
     return ships, stations
 end
 
+-- LucidPaths/x4-llm-copilot ambient.lua, MIT. Keep the bounded read
+-- functions, not its pipe, agent, or free-form chat interface.
+local OFFERS_PER_STATION_CAP = 5
+local function component_position(component64)
+    local ok, pos = pcall(function()
+        return C.GetObjectPositionInSector(component64)
+    end)
+    if ok and pos ~= nil then
+        return { x = tonumber(pos.x), y = tonumber(pos.y), z = tonumber(pos.z), source = "C.GetObjectPositionInSector" }
+    end
+    ok, pos = pcall(function()
+        return GetComponentData(component64, "position")
+    end)
+    if ok and type(pos) == "table" then
+        return { x = tonumber(pos.x), y = tonumber(pos.y), z = tonumber(pos.z), source = "GetComponentData(position)" }
+    end
+    return nil
+end
+
+local function distance_between(a, b)
+    if a == nil or b == nil or a.x == nil or a.y == nil or a.z == nil or b.x == nil or b.y == nil or b.z == nil then
+        return nil
+    end
+    local dx = a.x - b.x
+    local dy = a.y - b.y
+    local dz = a.z - b.z
+    return math.sqrt((dx * dx) + (dy * dy) + (dz * dz))
+end
+
+local function limited_offers(offers, station64, station_name, sector64, distance_m, distance_km)
+    local result = {}
+    local count = 0
+    for _, offer in ipairs(offers or {}) do
+        if count >= OFFERS_PER_STATION_CAP then
+            break
+        end
+        count = count + 1
+        if type(offer) == "table" then
+            offer.station = offer.station or tostring(station64)
+            offer.stationname = offer.stationname or station_name
+            offer.stationsectorid = offer.stationsectorid or tostring(sector64)
+            offer.distance_m = distance_m
+            offer.distance_km = distance_km
+        end
+        table.insert(result, offer)
+    end
+    return result, count
+end
+
+local function inventory(row, out, requested)
+    local container = ConvertStringTo64Bit(row.ship_id or row.station_id)
+    local n = C.GetNumCargoTransportTypes(container, true)
+    assert(n <= 8)
+    local buf = ffi.new("StorageInfo[?]", n)
+    n = C.GetCargoTransportTypes(buf, n, container, true, false)
+    row.storage = Json.array({})
+    for i=0,n-1 do
+        table.insert(row.storage, {transport=ffi.string(buf[i].transport),
+            capacity_m3=tonumber(buf[i].capacity), free_m3=tonumber(buf[i].capacity-buf[i].spaceused)})
+    end
+    -- x4-mcp cookbook/cargo_manifest. A bound on FFI buffers as well as output.
+    n = C.GetNumCargo(container, "")
+    assert(n <= 512)
+    buf = ffi.new("UIWareInfo[?]", n)
+    local amounts, reserved, keys = {}, {}, {}
+    for i=0,C.GetCargo(buf,n,container,"")-1 do
+        local ware = ffi.string(buf[i].ware)
+        amounts[ware] = tonumber(buf[i].amount)
+        table.insert(keys, ware)
+    end
+    if requested and not amounts[requested] then table.insert(keys, 1, requested) end
+    n = C.GetNumContainerWareReservations2(container, false, false, true)
+    assert(n <= 512)
+    buf = ffi.new("WareReservationInfo2[?]", n)
+    for i=0,C.GetContainerWareReservations2(buf,n,container,false,false,true)-1 do
+        local ware = ffi.string(buf[i].ware)
+        reserved[ware] = (reserved[ware] or 0) + tonumber(buf[i].amount)
+    end
+    table.sort(keys)
+    local count = 0
+    for _, ware in ipairs(keys) do
+        if count < 6 or ware == requested then
+            local transport, volume = GetWareData(ware, "transport", "volume")
+            local entry = {schema_id=row.ship_id and "x4.cargo.v1" or "x4.station_stock.v1",
+                container_id=row.ship_id or row.station_id, ware_id=ware, transport=transport,
+                quantity=amounts[ware] or 0, volume_m3=volume, reserved=reserved[ware] or 0}
+            if row.station_id then
+                entry.buy_rule = tonumber(C.GetContainerTradeRuleID(container, "buy", ware))
+                entry.sell_rule = tonumber(C.GetContainerTradeRuleID(container, "sell", ware))
+            end
+            table.insert(out, entry)
+            count = count + 1
+        end
+    end
+end
+
+local function production(station, out, requested)
+    local modules = GetProductionModules(ConvertStringTo64Bit(station)) or {}
+    for i, module in ipairs(modules) do
+        if i > 512 then break end
+        if i <= 4 or id(module) == requested then
+            local d = GetProductionModuleData(module)
+            local name, macro, hacked, works, paused = GetComponentData(module, "name", "macro",
+                "ishacked", "isfunctional", "ispausedmanually")
+            local spec = GetLibraryEntry(GetMacroData(macro, "infolibrary"), macro)
+            local reason = hacked and "hacked" or paused and "manual" or not works and "damaged"
+                or d.state == "waitingforresources" and "resources"
+                or d.state == "waitingforstorage" and "storage" or "unknown"
+            local row = {schema_id="x4.production_module.v1", station_id=station, module_id=assert(id(module)),
+                name=name or macro, paused=paused, state=d.state, cause=reason, products=Json.array({}),
+                inputs=Json.array({}), remaining_s=d.remainingcycletime}
+            for _, p in ipairs(spec.products or {}) do
+                for _, current in ipairs(d.products or {}) do
+                    if p.ware == current.ware then
+                        table.insert(row.products, {ware_id=p.ware, quantity=p.amount})
+                        row.cycle_s = p.cycle
+                        for _, r in ipairs(p.resources or {}) do
+                            table.insert(row.inputs, {ware_id=r.ware, quantity=r.amount})
+                        end
+                    end
+                end
+            end
+            table.insert(out, row)
+        end
+    end
+end
+
+local function offers(ship, stations, out, requested)
+    if not ship then return end
+    local trader = ConvertStringToLuaID(ship)
+    local function collect(key, exchange, distance)
+        local station = ConvertStringToLuaID(key)
+        local name = GetComponentData(station,"name")
+        local source = exchange and GetWareExchangeTradeList(trader, station) or nil
+        if not exchange then source = GetTradeList(station, trader) end
+        local selected = {}
+        for _, o in ipairs(source or {}) do
+            if (not requested or requested == o.ware) and not o.ismissionoffer and not o.isshady
+               and o.amount and o.amount > 0 and id(o.id) and (o.isbuyoffer or o.isselloffer) then
+                table.insert(selected,o)
+                if #selected == OFFERS_PER_STATION_CAP then break end
+            end
+        end
+        local capped = limited_offers(selected, key, name, "", distance)
+        for _, o in ipairs(capped) do
+            local transport, volume = GetWareData(o.ware,"transport","volume")
+            local price = tonumber(o.price)
+            if price and (price < 0 or price % 1 ~= 0) then price = nil end
+            table.insert(out, {schema_id="x4.trade_offer.v1", offer_id=id(o.id), station_id=key, ship_id=ship,
+                name=name, side=o.isbuyoffer and "sell" or "buy", exchange=exchange,
+                ware_id=o.ware, quantity=o.amount, transport=transport, volume_m3=volume, unit_price=price,
+                available=CanTradeWith(o.id, trader, o.minamount or 1) == true})
+        end
+    end
+    for _, station in ipairs(stations) do collect(station,true) end
+    local occupied = C.GetPlayerOccupiedShipID()
+    if not id(occupied) then return end
+    local sector, radar, docked = GetComponentData(occupied, "sectorid", "maxradarrange", "isdocked")
+    local dock = docked and id(C.GetContextByClass(occupied, "container", false))
+    local pos = component_position(occupied)
+    local seen = {}
+    local function nearby(key)
+        if not key or seen[key] then return end
+        seen[key] = true
+        local uid = ConvertStringTo64Bit(key)
+        local own, known, tradable = GetComponentData(uid,"isplayerowned","isradarvisible","canhavetradeoffers")
+        if not own and tradable and C.IsKnownToPlayer(uid) then
+            local distance = distance_between(pos, component_position(uid))
+            if key == dock or known or (distance and radar and distance <= radar) then collect(key,false,distance) end
+        end
+    end
+    nearby(dock)
+    if id(sector) then
+        for i, station in ipairs(GetContainedStations(ConvertStringTo64Bit(id(sector)), true) or {}) do
+            if i > 12 or #out >= 17 then break end
+            nearby(id(station))
+        end
+    end
+end
+
 local function sample(args)
     local ships, stations = selection(args)
     local fleet, sites = Json.array({}), Json.array({})
@@ -169,11 +349,41 @@ local function sample(args)
         for _, order in ipairs(orders(key)) do table.insert(fleet, order) end
     end
     for _, key in ipairs(stations) do table.insert(sites, property(key, false)) end
-    local control = Json.array({})
-    for _, entries in ipairs({fleet, sites}) do
-        for _, row in ipairs(entries) do table.insert(control, row) end
+    local economy, control = Json.array({}), Json.array({})
+    local incomplete = false
+    local function read(fn, ...)
+        if not pcall(fn, ...) then incomplete = true end
     end
-    return {campaign=world, fleet=fleet, stations=sites, economy=Json.array({}), control=control}
+    for i=1,#fleet do
+        if fleet[i].schema_id == "x4.ship.v1" then read(inventory, fleet[i], fleet, args.ware) end
+    end
+    for i=1,#sites do
+        local station = sites[i]
+        read(inventory, station, sites, args.ware)
+        read(production, station.station_id, sites, args.module)
+    end
+    for i, rule in ipairs(Helper.traderuleOptions or {}) do
+        if i > 8 then break end
+        if tonumber(rule.id) and tonumber(rule.id) > 0 then
+            table.insert(sites,{schema_id="x4.rule.v1", rule_id=tonumber(rule.id), name=rule.text or tostring(rule.id)})
+        end
+    end
+    read(offers, ships[1], stations, economy, args.ware)
+    for _, entries in ipairs({fleet, sites, economy}) do
+        for _, row in ipairs(entries) do
+            if #control >= 126 then incomplete=true; break end
+            if row.module_id then
+                local copy = {}
+                for k,v in pairs(row) do if k ~= "remaining_s" then copy[k] = v end end
+                table.insert(control,copy)
+            else table.insert(control,row) end
+        end
+    end
+    local st = M.state()
+    table.insert(economy, {schema_id="x4.ambient.v1", game_seconds=st.game_time,
+        frame_ms=M.native.ticks(), paused=st.paused, incomplete=incomplete, balance=GetPlayerMoney(),
+        ships=tonumber(C.GetNumAllFactionShips("player")), stations=tonumber(C.GetNumAllFactionStations("player"))})
+    return {campaign=world, fleet=fleet, stations=sites, economy=economy, control=control, incomplete=incomplete}
 end
 
 local function equal(a,b)
@@ -221,7 +431,8 @@ M.ops.action = function(args, session, deadline)
         return active == session and last and world and world == last.world and args.token == last.token
             and args.campaign == world and M.native.ticks() <= deadline and not M.state().paused
     end
-    if not valid() or not equal(last.rows, sample(last.args).control) then return {status="rejected"} end
+    local current = sample(last.args)
+    if not valid() or current.incomplete or not equal(last.rows, current.control) then return {status="rejected"} end
     local rows = {}
     for _, row in ipairs(last.rows) do rows[row.order_id and "o_" .. row.order_id or row.ship_id or row.station_id] = row end
     local result = execute(args.effect, rows, function() assert(valid()) end)
