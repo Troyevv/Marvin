@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="12.0" DefaultTargets="Default" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Guid>eddfd7af-b620-4aa9-9230-36186d912a84</Guid>
+    <Name>MarvinGlobalResistance</Name>
+    <Description>Global Resistance research build for XCOM 2: War of the Chosen</Description>
+    <SteamPublishID>0</SteamPublishID>
+    <AssemblyName>MarvinGlobalResistance</AssemblyName>
+    <RootNamespace>MarvinGlobalResistance</RootNamespace>
+    <ProjectGuid>{99EE237A-6022-4402-934D-A87318B0E4AC}</ProjectGuid>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="Config\XComEditor.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComEncounters.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComEngine.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComGame.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComGameData.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComMarvinGlobalResistance.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComMissionSources.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComSchedules.ini"><SubType>Content</SubType></Content>
+    <Content Include="Localization\MarvinGlobalResistance.int"><SubType>Content</SubType></Content>
+    <Content Include="Localization\MarvinGlobalResistance.rus"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRDeployment.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GREventListener.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRMissionSite.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRWarRules.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRWarState.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRWarTests.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\X2DownloadableContentInfo_MarvinGlobalResistance.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\X2StrategyElement_GRIntervention.uc"><SubType>Content</SubType></Content>
+  </ItemGroup>
+  <Import Project="$(MSBuildLocalExtensionPath)\XCOM2.targets" />
+</Project>

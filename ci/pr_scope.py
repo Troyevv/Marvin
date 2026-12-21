@@ -94,6 +94,11 @@ def plan(paths, protected=()):
             domains.add("gaming")
             full = True
             continue
+        if (path.parts[:2] == ("native", "xcom2-global-resistance")
+                or name in {"docs/integration/Marvin-Gaming/xcom2-frame-v1.json", "tests/xcom2_native_acceptance.py"}):
+            # Windows WotC is qualified separately. Marvin CI owns the transport and published frame.
+            domains.add("gaming")
+            continue
         if name == "tests/gaming_measurements.py":
             # The long measurement is opt-in. Run the module's actual assertions here.
             domains.add("gaming")

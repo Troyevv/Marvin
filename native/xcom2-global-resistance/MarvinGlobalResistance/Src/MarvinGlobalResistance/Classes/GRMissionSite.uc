@@ -1,0 +1,163 @@
+class GRMissionSite extends XComGameState_MissionSite dependson(GRWarState);
+
+var int ConflictId;
+var int ResistanceCount;
+var int AdventCount;
+var bool bMagnetic;
+
+static function SyncSites(XComGameState Pending, GRWarState War)
+{
+    local XComGameState_WorldRegion World;
+    local X2StrategyElementTemplateManager Manager;
+    local X2MissionSourceTemplate MissionSource;
+    local X2RewardTemplate Reward;
+    local array<XComGameState_Reward> EmptyRewards;
+    local GRMissionSite Site;
+    local GRWarState.GRRegion Front;
+    local int i;
+
+    Manager = class'X2StrategyElementTemplateManager'.static.GetStrategyElementTemplateManager();
+    MissionSource = X2MissionSourceTemplate(Manager.FindStrategyElementTemplate('GRIntervention'));
+    Reward = X2RewardTemplate(Manager.FindStrategyElementTemplate('Reward_None'));
+    for (i = 0; i < War.Regions.Length; ++i)
+    {
+        Front = War.Regions[i];
+        Site = GRMissionSite(`XCOMHISTORY.GetGameStateForObjectID(Front.Site.ObjectID));
+        if (Site != none && Site.ConflictId != Front.ConflictId)
+        {
+            Site = GRMissionSite(Pending.ModifyStateObject(class'GRMissionSite', Site.ObjectID));
+            // Flight completion dereferences SelectedDestination. Keep the
+            // expired target alive until the Skyranger has turned around.
+            if (`XCOMHQ.SelectedDestination.ObjectID == Site.ObjectID)
+            {
+                Site.Available = false;
+                continue;
+            }
+            Site.RemoveEntity(Pending);
+            Site = none;
+        }
+        if (Site == none)
+        {
+            War.Regions[i].Site.ObjectID = 0;
+            if (Front.ConflictId == 0 || Front.LastIntervention == Front.ConflictId)
+                continue;
+            World = XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(Front.WorldRegion.ObjectID));
+            EmptyRewards.Length = 0;
+            EmptyRewards.AddItem(Reward.CreateInstanceFromTemplate(Pending));
+            Site = GRMissionSite(Pending.CreateNewStateObject(class'GRMissionSite'));
+            Site.ConflictId = Front.ConflictId;
+            Site.ManualDifficultySetting = 2;
+            Site.bForceNoSitRep = true;
+            Site.BuildMission(MissionSource, World.GetRandom2DLocationInRegion(), Front.WorldRegion, EmptyRewards);
+            Site.GeneratedMission.Mission.MissionSchedules.Length = 0;
+            Site.GeneratedMission.Mission.MissionSchedules.AddItem('GRContact');
+            War.Regions[i].Site = Site.GetReference();
+            CHReleaseLog("MARVIN_GR_SITE " $ Site.ObjectID @ Front.ConflictId @ Site.GeneratedMission.Mission.sType, 'MarvinGlobalResistance');
+        }
+        else
+            Site = GRMissionSite(Pending.ModifyStateObject(class'GRMissionSite', Site.ObjectID));
+        Site.Refresh(Front);
+    }
+}
+
+function Refresh(GRWarState.GRRegion Front)
+{
+    ResistanceCount = Front.Resistance.Strength;
+    AdventCount = Front.Advent.Strength;
+    bMagnetic = class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.MagneticResearch() != none;
+    SelectedMissionData.SelectedMissionScheduleName = '';
+    UpdateSelectedMissionData();
+}
+
+// Keep the stock schedule selector and spawn manager. Trim the six
+// preplaced groups to the exact remaining strength before map generation.
+function bool CacheSelectedMissionData(int ForceLevel, int AlertLevel)
+{
+    local int i, j, Count, RemainingR, RemainingA, Pods;
+    local bool bAlly;
+    local X2SelectedEncounterData Entry;
+
+    if (!super.CacheSelectedMissionData(ForceLevel, AlertLevel))
+        return false;
+
+    RemainingR = ResistanceCount;
+    RemainingA = AdventCount;
+    for (i = SelectedMissionData.SelectedEncounters.Length - 1; i >= 0; --i)
+    {
+        Entry = SelectedMissionData.SelectedEncounters[i];
+        bAlly = Entry.SelectedEncounterName == 'GRMilitia';
+        Pods = i / 2 + 1;
+        Count = (bAlly ? RemainingR : RemainingA) / Pods;
+        if (bAlly)
+            RemainingR -= Count;
+        else
+            RemainingA -= Count;
+        if (Count == 0)
+        {
+            SelectedMissionData.SelectedEncounters.Remove(i, 1);
+            continue;
+        }
+        Entry.EncounterSpawnInfo.MaxGroupSize = Count;
+        Entry.EncounterSpawnInfo.SelectedCharacterTemplateNames.Length = Count;
+        for (j = 0; j < Count; ++j)
+            Entry.EncounterSpawnInfo.SelectedCharacterTemplateNames[j] =
+                bAlly ? (bMagnetic ? 'CivilianMilitiaM2' : 'CivilianMilitia') : 'AdvTrooperM1';
+        SelectedMissionData.SelectedEncounters[i] = Entry;
+    }
+    return true;
+}
+
+function bool IsLive()
+{
+    local GRWarState War;
+    local int i;
+
+    War = class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
+    if (War == none || !Available || ConflictId == 0)
+        return false;
+    i = War.Regions.Find('ConflictId', ConflictId);
+    return i != INDEX_NONE && War.Regions[i].Site.ObjectID == ObjectID &&
+        War.Regions[i].LastIntervention != ConflictId;
+}
+
+function string GetMissionTypeString()
+{
+    return GetMissionSource().MissionPinLabel;
+}
+
+function MissionSelected()
+{
+    if (IsLive())
+        ConfirmSelection();
+}
+
+function DestinationReached()
+{
+    if (!IsLive())
+    {
+        CHReleaseLog("MARVIN_GR_EXPIRED " $ ConflictId, 'MarvinGlobalResistance');
+        BeginInteraction();
+        CancelMission();
+        return;
+    }
+    super.DestinationReached();
+}
+
+function ConfirmMission()
+{
+    local GRWarState War;
+    local XComGameState Pending;
+    local GRMissionSite Current;
+
+    if (!IsLive())
+    {
+        CancelMission();
+        return;
+    }
+    War = class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
+    Pending = class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("GR: arrival roster");
+    Current = GRMissionSite(Pending.ModifyStateObject(class'GRMissionSite', ObjectID));
+    Current.Refresh(War.Regions[War.Regions.Find('ConflictId', ConflictId)]);
+    `GAMERULES.SubmitGameState(Pending);
+    super.ConfirmMission();
+}

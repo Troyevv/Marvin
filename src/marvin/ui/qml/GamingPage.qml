@@ -730,12 +730,14 @@ ColumnLayout {
                 model: choices.map(a=>a.title)
             }
             Note { visible:!driver.api; text:"Код игры, идентификатор поставщика и поток из интерфейса игры" }
-            Entry { id:gameKey; visible:!driver.api; Layout.fillWidth:true; text:page.gameId; Accessible.name:"Код игры" }
+            Entry { id:gameKey; objectName:"gamingStreamGame"; visible:!driver.api; Layout.fillWidth:true; text:page.gameId; Accessible.name:"Код игры" }
             Entry { id:providerKey; objectName:"gamingProducer"; visible:!driver.api; Layout.fillWidth:true; placeholderText:"Поставщик"; Accessible.name:"Поставщик" }
             Entry { id:streamKey; visible:!driver.api; Layout.fillWidth:true; text:"main"; Accessible.name:"Поток" }
-            Note { text:driver.api ? driver.entry.hint
+            Note { objectName:"gamingStreamLocationHint"; text:driver.api ? driver.entry.hint
                         : driver.entry.transport === "private" ? "Укажите до 8 потоков через запятую. HTTPS или HTTP на 127.0.0.1. Ключ задаётся в окружении Marvin."
-                        : "Полный путь к журналу JSONL или NDJSON. Marvin будет читать только этот файл." }
+                        : driver.entry.id === "journal" && gameKey.text === "steam:268500"
+                            ? "Для Global Resistance укажите поставщика global_resistance и полный путь к Launch.log."
+                            : "Полный путь к журналу JSONL или NDJSON. Marvin будет читать только этот файл." }
             Entry { id:location; objectName:"gamingLocation"; visible:!driver.api; Layout.fillWidth:true; Accessible.name:"Адрес или путь" }
             Action {
                 objectName:"gamingConnect"; text:"Разрешить сбор"; selected:true

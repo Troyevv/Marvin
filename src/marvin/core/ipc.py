@@ -17,6 +17,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from shiboken6 import delete
 
 from . import responsiveness as ui_trace
+from .command_plan import SessionMinutes
 from .file_plan import Hash, Identifier
 from .lifecycle_plan import Kind, Method
 from .station_search import ModuleFilter, ShipName, SystemFilter
@@ -511,6 +512,7 @@ class Decision(Model):
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     allow: bool
     start_session: bool = False
+    minutes: SessionMinutes = 10
 
 
 class AssistantCommand(RetryComponent):
@@ -526,6 +528,14 @@ class AssistantCommand(RetryComponent):
 class StopCommandSession(Model):
     op: Literal["command_session_stop"]
     id: Id
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class ExtendCommandSession(Model):
+    op: Literal["command_session_extend"]
+    id: Id
+    revision: int = Field(ge=0)
+    minutes: SessionMinutes
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
@@ -548,6 +558,7 @@ Command = Annotated[
     | ModulePause
     | Decision
     | StopCommandSession
+    | ExtendCommandSession
     | Retention
     | SetupStep
     | ConnectionStatus

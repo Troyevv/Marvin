@@ -278,7 +278,8 @@
               "x4.ship_order.v1": "#/$defs/marvin__gaming__protocol__x4__Order",
               "x4.station.v1": "#/$defs/Station",
               "x4.station_stock.v1": "#/$defs/Stockpile",
-              "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote"
+              "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote",
+              "xcom2.global_resistance.v1": "#/$defs/War"
             },
             "propertyName": "schema_id"
           },
@@ -294,6 +295,9 @@
             },
             {
               "$ref": "#/$defs/Stock"
+            },
+            {
+              "$ref": "#/$defs/War"
             },
             {
               "$ref": "#/$defs/Stockpile"
@@ -474,6 +478,52 @@
         "unit"
       ],
       "title": "Fact",
+      "type": "object"
+    },
+    "Formation": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Persistent formation ID within this campaign",
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Id",
+          "type": "integer"
+        },
+        "strength": {
+          "description": "Current combat-ready strength",
+          "maximum": 12,
+          "minimum": 0,
+          "title": "Strength",
+          "type": "integer"
+        },
+        "experience": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Experience",
+          "type": "integer"
+        },
+        "losses": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Losses",
+          "type": "integer"
+        },
+        "recruits": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Recruits",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "strength",
+        "experience",
+        "losses",
+        "recruits"
+      ],
+      "title": "Formation",
       "type": "object"
     },
     "Hold": {
@@ -731,6 +781,87 @@
         "inputs"
       ],
       "title": "Production",
+      "type": "object"
+    },
+    "Region": {
+      "additionalProperties": false,
+      "properties": {
+        "region": {
+          "description": "WotC region template name",
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Region",
+          "type": "string"
+        },
+        "control": {
+          "description": "Negative favors ADVENT, positive favors Resistance",
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Control",
+          "type": "integer"
+        },
+        "conflict": {
+          "description": "Active conflict ID, zero when inactive",
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Conflict",
+          "type": "integer"
+        },
+        "round": {
+          "description": "Completed strategic combat rounds in the active conflict",
+          "maximum": 4,
+          "minimum": 0,
+          "title": "Round",
+          "type": "integer"
+        },
+        "advantage": {
+          "description": "Accumulated Resistance advantage",
+          "maximum": 24,
+          "minimum": -24,
+          "title": "Advantage",
+          "type": "integer"
+        },
+        "resistance_initiated": {
+          "description": "Resistance initiated the current conflict",
+          "title": "Resistance Initiated",
+          "type": "boolean"
+        },
+        "last_conflict": {
+          "description": "Last resolved conflict ID, zero before the first result",
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Last Conflict",
+          "type": "integer"
+        },
+        "last_winner": {
+          "description": "-1 ADVENT, 0 draw or no result, +1 Resistance",
+          "enum": [
+            -1,
+            0,
+            1
+          ],
+          "title": "Last Winner",
+          "type": "integer"
+        },
+        "resistance": {
+          "$ref": "#/$defs/Formation"
+        },
+        "advent": {
+          "$ref": "#/$defs/Formation"
+        }
+      },
+      "required": [
+        "region",
+        "control",
+        "conflict",
+        "round",
+        "advantage",
+        "resistance_initiated",
+        "last_conflict",
+        "last_winner",
+        "resistance",
+        "advent"
+      ],
+      "title": "Region",
       "type": "object"
     },
     "Score": {
@@ -1390,6 +1521,45 @@
         "side"
       ],
       "title": "TransferEvent",
+      "type": "object"
+    },
+    "War": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_id": {
+          "const": "xcom2.global_resistance.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "step": {
+          "description": "Completed six-hour simulation steps since activation",
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Step",
+          "type": "integer"
+        },
+        "magnetic": {
+          "description": "Whether XCOM completed MagnetizedWeapons",
+          "title": "Magnetic",
+          "type": "boolean"
+        },
+        "regions": {
+          "items": {
+            "$ref": "#/$defs/Region"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Regions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_id",
+        "step",
+        "magnetic",
+        "regions"
+      ],
+      "title": "War",
       "type": "object"
     },
     "marvin__gaming__protocol__standard__Order": {

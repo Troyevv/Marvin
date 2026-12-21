@@ -227,6 +227,12 @@ class GamingUI(unittest.TestCase):
             complete=True, snapshot=True, records=[dict(version=1,position=1,kind="measurement",
                 subject="population",unit="people",value=125,occurred_ms=None)]))+"\n")
         click("gamingConnectToggle")
+        stream_game = visual("gamingStreamGame")
+        hint = visual("gamingStreamLocationHint")
+        stream_game.setProperty("text", "steam:268500")
+        self.assertIn("Launch.log", hint.property("text"))
+        stream_game.setProperty("text", "eu4")
+        self.assertIn("JSONL", hint.property("text"))
         visual("gamingProducer").setProperty("text", "example")
         visual("gamingLocation").setProperty("text", str(file))
         click("gamingConnect")
