@@ -61,29 +61,46 @@ static event ModifyStrategyStartState(XComGameState StartState)
 static event OnPostMission()
 {
     local GRS1Trip T;
+    T = class'GRS1Trip'.static.Current();
+    if (T == none || !T.Returned || !T.Matched || T.Projected) return;
+    Project();
+}
+
+// Shared by the verified tactical return and the isolated SDK SimCombat test.
+static function Project()
+{
+    local GRS1Trip T;
     local XComGameState_BattleData B;
     local XComGameState_WorldRegion W;
     local XComGameState G;
+    local XComGameState_GameTime ClockState;
+    local XComGameState_MissionSite M;
     local XComGameState_HeadquartersXCom HQ;
     local XComGameState_HeadquartersAlien A;
     T = class'GRS1Trip'.static.Current();
-    if (T == none || !T.Returned || !T.Matched || T.Projected) return;
+    if (T == none || T.Projected || T.GetParentGameState() == none) return;
     B = XComGameState_BattleData(`XCOMHISTORY.GetGameStateForObjectID(T.BattleID));
     W = XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(T.RegionID));
-    if (!T.GoalWon(B) || W == none || W.AlienFacility.ObjectID != 0 ||
-        `XCOMHISTORY.GetGameStateForObjectID(T.SiteID) != none) return;
+    if (!T.GoalWon(B) || W == none || W.AlienFacility.ObjectID != 0) return;
     G = W.GetParentGameState();
     if (G == none || G.HistoryIndex <= T.GetParentGameState().HistoryIndex) return;
+    // RemoveStateObject retains a record flagged bRemoved in the cleanup frame.
+    M = XComGameState_MissionSite(G.GetGameStateForObjectID(T.SiteID));
+    if (M == none || !M.bRemoved || M.Source != 'MissionSource_AlienNetwork' ||
+        M.Region.ObjectID != T.RegionID || M.ObjectID != B.m_iMissionID ||
+        string(B.MapData.ActiveMission.MissionName) != "SabotageAlienFacility") return;
     foreach G.IterateByClassType(class'XComGameState_HeadquartersXCom',HQ) break;
     foreach G.IterateByClassType(class'XComGameState_HeadquartersAlien',A) break;
     if (HQ == none || !HQ.bReturningFromMission || HQ.MissionRef.ObjectID != T.SiteID ||
-        A == none || !A.bRecentlySabotagedFacility) return;
+        A == none || A.bAcceleratingDoom || !A.bRecentlySabotagedFacility) return;
     CHReleaseLog("S1-04 cleanup" @ G.HistoryIndex @ A.PendingDoomData.Length,'GRS1Facility');
+    ClockState = XComGameState_GameTime(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_GameTime',true));
+    if (ClockState == none || ClockState.CurrentTime.m_iYear <= 0) return;
     // Only the diagnostic receipt is changed. No reward, unit, region or timer edits.
     G = class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("S1 diagnostic projection");
     T = GRS1Trip(G.ModifyStateObject(class'GRS1Trip',T.ObjectID));
     T.Projected = true;
-    T.Effective = `STRATEGYRULES.GameTime;
+    T.Effective = ClockState.CurrentTime;
     T.Expires = T.Effective;
     class'X2StrategyGameRulesetDataStructures'.static.AddHours(T.Expires,168);
     `GAMERULES.SubmitGameState(G);

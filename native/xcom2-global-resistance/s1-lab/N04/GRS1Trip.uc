@@ -51,11 +51,19 @@ function bool GoalWon(XComGameState_BattleData B)
 
 function Trace(string Phase)
 {
+    local XComGameState_GameTime ClockState;
+    ClockState = XComGameState_GameTime(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_GameTime',true));
     CHReleaseLog("S1-04" @ Phase @ SiteID @ RegionID @ BattleID @ Seed @
         int(Returned) @ int(Matched) @ int(Projected) @ FacilityDoom,'GRS1Facility');
-    if (Projected)
-        CHReleaseLog("S1-04 local now / at expiry" @ ReadyAt(RegionID,`STRATEGYRULES.GameTime) @
-            ReadyAt(RegionID,Expires) @
-            class'X2StrategyGameRulesetDataStructures'.static.GetDateString(Expires) @
-            class'X2StrategyGameRulesetDataStructures'.static.GetTimeString(Expires),'GRS1Facility');
+    if (Projected && ClockState != none)
+    {
+        CHReleaseLog("S1-04 clock" @ ClockState.CurrentTime.m_iYear @ ClockState.CurrentTime.m_iMonth @
+            ClockState.CurrentTime.m_iDay @ ClockState.CurrentTime.m_fTime @
+            class'X2StrategyGameRulesetDataStructures'.static.DifferenceInSeconds(`STRATEGYRULES.GameTime,ClockState.CurrentTime) @
+            class'X2StrategyGameRulesetDataStructures'.static.DifferenceInSeconds(ClockState.CurrentTime,Effective) @
+            class'X2StrategyGameRulesetDataStructures'.static.DifferenceInSeconds(Expires,Effective),'GRS1Facility');
+        CHReleaseLog("S1-04 local / expiry / neighbor" @ ReadyAt(RegionID,ClockState.CurrentTime) @
+            ReadyAt(RegionID,Expires) @ ReadyAt(RegionID+1,ClockState.CurrentTime) @
+            Expires.m_iYear @ Expires.m_iMonth @ Expires.m_iDay @ Expires.m_fTime,'GRS1Facility');
+    }
 }

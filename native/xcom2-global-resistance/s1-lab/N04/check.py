@@ -7,6 +7,10 @@ root = Path(__file__).parent
 uc = (root / "X2DownloadableContentInfo_GRS1Facility.uc").read_text()
 trip = (root / "GRS1Trip.uc").read_text()
 after, load = uc.split("static event OnPostMission()")[1].split("static event OnLoadedSavedGameToStrategy()")
+assert "M == none || !M.bRemoved" in after and "M.Region.ObjectID != T.RegionID" in after
+assert "G.GetGameStateForObjectID(T.SiteID)" in after
+assert "T.Effective = ClockState.CurrentTime" in after
+assert "ReadyAt(RegionID,ClockState.CurrentTime)" in trip
 assert after.count('SubmitGameState(') == 1
 assert after.index('T.Projected) return') < after.index('T.Projected = true') < after.index('SubmitGameState(')
 assert 'AddHours(T.Expires,168)' in after

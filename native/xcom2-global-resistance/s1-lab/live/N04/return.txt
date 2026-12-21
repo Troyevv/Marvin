@@ -1,0 +1,26 @@
+[tacreal]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+tacreal exit 0 done samples 1649 sec 62.5
+[0017.22] ScriptLog: S1T site 6845 20 MissionSource_AlienNetwork SabotageAlienFacility Plot_WLD_Sabotage_LgObj_Stream Arid 1
+[0020.21] ScriptLog: S1T fly 6845 SabotageAlienFacility Sabotage_D4_Standard 3
+[0020.22] GRS1Facility: S1-04 depart 6845 20 6847 -1449691811 0 0 0 1
+[0034.71] ScriptLog: S1T scripted goal 6845 1
+[0043.54] ScriptLog: S1T UI UIMissionSummary facility
+[0047.59] GRS1Facility: S1-04 before-cleanup 6845 20 6847 -1449691811 1 1 0 1
+[0048.80] GRS1Facility: S1-04 cleanup 10302 1
+[0048.80] GRS1Facility: S1-04 committed 6845 20 6847 -1449691811 1 1 1 1
+[0048.80] GRS1Facility: S1-04 clock 2035 3 15 528.0768 0 0 604800
+[0048.80] GRS1Facility: S1-04 local / expiry / neighbor 6 8 8 2035 3 22 528.0625
+[0053.37] ScriptLog: S1T UI UIAfterAction facility
+[0056.18] ScriptLog: S1T return 0 175 0 0 0 0 424
+[0056.21] ScriptLog: S1DONE post
+
+[taccold]
+03B5A57FF10FF2DA42BFF6ED0C23FB7C69DCD73B14462036046F76D2AEABD0F2
+taccold exit 0 done samples 431 sec 23.5
+[0014.83] GRS1Facility: S1-04 reload 6845 20 6847 -1449691811 1 1 1 1
+[0014.83] GRS1Facility: S1-04 clock 2035 3 15 528.0768 0 0 604800
+[0014.83] GRS1Facility: S1-04 local / expiry / neighbor 6 8 8 2035 3 22 528.0625
+[0016.72] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0017.72] ScriptLog: S1T returned 0 175 0 0 0 0 424
+[0017.72] ScriptLog: S1DONE verified

@@ -1,0 +1,59 @@
+[simbaseline]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+simbaseline exit 0 done samples 529 sec 26.4
+[0016.40] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0017.41] ScriptLog: S1T site 6845 20 MissionSource_AlienNetwork SabotageAlienFacility Plot_WLD_Sabotage_MdObj_Ravine Xenoform 1
+[0020.41] ScriptLog: S1T fly 6845 SabotageAlienFacility Sabotage_D4_Standard 3
+[0020.41] GRS1Facility: S1-04 depart 6845 20 6847 0 0 0 0 1
+[0020.41] ScriptLog: S1T sim result 1
+[0020.41] GRS1Facility: S1-04 sim-inspect 6845 20 6847 0 0 0 0 1
+[0020.41] ScriptLog: S1T sim removed 1 10185 10182
+[0020.41] ScriptLog: S1T sim queue -1 8
+[0020.41] ScriptLog: S1T sim state 1 0 1 1 1 6845 424 0
+[0020.41] GRS1Facility: S1-04 sim-inspect 6845 20 6847 0 0 0 0 1
+[0020.41] ScriptLog: S1T sim removed 1 10185 10182
+[0020.41] ScriptLog: S1T sim queue -1 8
+[0020.41] ScriptLog: S1T sim state 1 0 1 1 1 6845 424 0
+[0020.41] ScriptLog: S1T return 0 175 0 0 0 0 424
+[0020.41] ScriptLog: S1DONE sim
+
+[simclock]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+simclock exit 0 done samples 526 sec 26.4
+[0016.42] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0017.42] ScriptLog: S1T site 6845 20 MissionSource_AlienNetwork SabotageAlienFacility Plot_WLD_Sabotage_LgObj_Stream Xenoform 1
+[0020.42] ScriptLog: S1T fly 6845 SabotageAlienFacility Sabotage_D4_Standard 3
+[0020.42] GRS1Facility: S1-04 depart 6845 20 6847 0 0 0 0 1
+[0020.42] ScriptLog: S1T sim result 1
+[0020.42] GRS1Facility: S1-04 sim-inspect 6845 20 6847 0 0 0 0 1
+[0020.42] ScriptLog: S1T sim removed 1 10185 10182
+[0020.42] ScriptLog: S1T sim queue -1 8
+[0020.42] ScriptLog: S1T sim state 1 0 1 1 1 6845 424 0
+[0020.42] GRS1Facility: S1-04 cleanup 10185 1
+[0020.42] GRS1Facility: S1-04 committed 6845 20 6847 0 0 0 1 1
+[0020.42] GRS1Facility: S1-04 clock 2035 3 15 334.2436 195 0 604800
+[0020.42] GRS1Facility: S1-04 local / expiry / neighbor 6 8 8 2035 3 22 334.2500
+[0020.42] GRS1Facility: S1-04 sim-inspect 6845 20 6847 0 0 0 1 1
+[0020.42] GRS1Facility: S1-04 clock 2035 3 15 334.2436 195 0 604800
+[0020.42] GRS1Facility: S1-04 local / expiry / neighbor 6 8 8 2035 3 22 334.2500
+[0020.42] ScriptLog: S1T sim removed 1 10185 10188
+[0020.42] ScriptLog: S1T sim queue -1 8
+[0020.42] ScriptLog: S1T sim state 1 0 1 1 1 6845 424 0
+[0020.42] ScriptLog: S1T return 0 175 0 0 0 0 424
+[0020.43] ScriptLog: S1DONE sim
+
+[clockcold]
+C5F838391AFDD14841E799174890399FC4D7F8B9DE66459A62FBFAA57CB69919
+clockcold exit 0 done samples 426 sec 23.1
+[0014.43] GRS1Facility: S1-04 reload 6845 20 6847 0 0 0 1 1
+[0014.43] GRS1Facility: S1-04 clock 2035 3 15 334.2436 0 0 604800
+[0014.43] GRS1Facility: S1-04 local / expiry / neighbor 6 8 8 2035 3 22 334.2500
+[0016.32] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0017.33] GRS1Facility: S1-04 sim-inspect 6845 20 6847 0 0 0 1 1
+[0017.33] GRS1Facility: S1-04 clock 2035 3 15 334.2436 15 0 604800
+[0017.33] GRS1Facility: S1-04 local / expiry / neighbor 6 8 8 2035 3 22 334.2500
+[0017.33] ScriptLog: S1T sim removed 1 10185 10188
+[0017.33] ScriptLog: S1T sim queue -1 8
+[0017.33] ScriptLog: S1T sim state 1 0 1 1 1 6845 424 0
+[0017.33] ScriptLog: S1T returned 0 175 0 0 0 0 424
+[0017.33] ScriptLog: S1DONE verified
