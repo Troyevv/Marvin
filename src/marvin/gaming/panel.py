@@ -174,9 +174,7 @@ def command(service, cmd):
         budget=(source.budget or Budget()).model_dump(),
         effective=limits.model_dump() if limits else None,
     )
-    if key == "x4" and cmd.tab != 1:
-        return reply
-    if not source.latest:
+    if not reply["latest_snapshot"]:
         return reply
     try:
         with source.scope.pinned(".", source.token, directory=True):
@@ -184,7 +182,13 @@ def command(service, cmd):
     except (ValueError, OSError):
         reply["source"]["state"] = "unavailable"
         return reply
-    snapshot = cmd.snapshot_id or source.latest["snapshot_id"]
+    if key == "x4" and cmd.tab != 1 and not cmd.snapshot_id:
+        # Keep the save reference on live pages without decoding the entire
+        # save projection on each telemetry refresh.
+        service.authorize(source, generation)
+        reply["ref"] = reply["latest_snapshot"]
+        return reply
+    snapshot = cmd.snapshot_id or reply["latest_snapshot"]["snapshot_id"]
     ref, projection = service.repo.projection(source.id, snapshot)
     reply["ref"] = ref
     reply["sections"] = projection["sections"][:2]
