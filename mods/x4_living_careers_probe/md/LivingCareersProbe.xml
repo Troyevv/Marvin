@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mdscript name="LivingCareersProbe" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+  <cues>
+    <cue name="Diagnostics" namespace="this">
+      <actions>
+        <debug_text text="'LC-PROBE ready'"/>
+      </actions>
+      <cues>
+        <cue name="Controlled" instantiate="true">
+          <conditions>
+            <event_player_started_control/>
+          </conditions>
+          <actions>
+            <debug_text text="'LC-PROBE controls=%1 owner=%2 seated=%3'.[@event.param.idcode, @event.param.trueowner.id, @player.occupiedship.idcode]"/>
+          </actions>
+        </cue>
+        <cue name="Released" instantiate="true">
+          <conditions>
+            <event_player_stopped_control/>
+          </conditions>
+          <actions>
+            <debug_text text="'LC-PROBE released=%1 owner=%2'.[@event.param.idcode, @event.param.trueowner.id]"/>
+          </actions>
+        </cue>
+        <cue name="CrossFaction">
+          <delay exact="8s"/>
+          <actions>
+            <find_ship_by_true_owner name="$Lead" space="player.galaxy" faction="faction.argon" class="[class.ship_l, class.ship_xl]"
+              primarypurpose="purpose.fight" jobtags="tag.military" sortbygatedistancefrom="player.entity"/>
+            <find_ship name="$Owned" space="player.galaxy" owner="faction.player" class="[class.ship_s, class.ship_m]" multiple="true"
+              sortbygatedistancefrom="player.entity"/>
+            <do_for_each name="$Candidate" in="$Owned">
+              <do_if value="$Candidate.isoperational and $Candidate.assignedpilot and not $Candidate.commander
+                and $Candidate != player.controlled and not $Candidate.orders.count">
+                <set_value name="$Wing" exact="$Candidate"/>
+                <break/>
+              </do_if>
+            </do_for_each>
+            <debug_text text="'LC-PROBE baseline controlled=%1 seat=%2 lead=%3 wing=%4'.[@player.controlled.idcode, @player.occupiedship.idcode, @$Lead.idcode, @$Wing.idcode]"/>
+            <do_if value="@$Wing.isoperational and @$Lead.isoperational">
+              <set_object_commander object="$Wing" commander="$Lead" assignment="assignment.defence" informfleetmanager="false"/>
+              <debug_text text="'LC-PROBE assigned commander=%1 owner=%2 leadHasWing=%3 wingOrder=%4 leadOrder=%5'.[@$Wing.commander.idcode, @$Wing.trueowner.id, @$Lead.subordinates.indexof.{$Wing}, @$Wing.order.id, @$Lead.order.id]"/>
+              <signal_cue cue="CheckAssignment"/>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="CheckAssignment">
+          <conditions>
+            <event_cue_signalled/>
+          </conditions>
+          <delay exact="15s"/>
+          <actions>
+            <debug_text text="'LC-PROBE after 15s commander=%1 owner=%2 leadHasWing=%3 wingOrder=%4 leadOrder=%5'.[@$Wing.commander.idcode, @$Wing.trueowner.id, @$Lead.subordinates.indexof.{$Wing}, @$Wing.order.id, @$Lead.order.id]"/>
+            <do_if value="@$Wing.isoperational and $Wing.commander == $Lead">
+              <remove_object_commander object="$Wing"/>
+            </do_if>
+            <debug_text text="'LC-PROBE after remove commander=%1 leadHasWing=%2'.[@$Wing.commander.idcode, @$Lead.subordinates.indexof.{$Wing}]"/>
+          </actions>
+        </cue>
+      </cues>
+    </cue>
+  </cues>
+</mdscript>

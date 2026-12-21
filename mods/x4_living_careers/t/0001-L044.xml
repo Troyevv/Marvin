@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<language id="44">
+  <page id="1950311" title="Living Careers">
+    <t id="1">Enlist for military service</t>
+    <t id="2">Leave military service</t>
+    <t id="3">Living Careers military service</t>
+    <t id="4">You have enlisted with the Argon Federation. Command will assign you to an active commander.</t>
+    <t id="5">Your contract has ended. You can enlist again with the faction representative.</t>
+    <t id="6">Assigned commander: %s (%s).</t>
+    <t id="7">No suitable order is available. Await an assignment or a new order.</t>
+    <t id="8">Military service: patrol</t>
+    <t id="9">Military service: escort</t>
+    <t id="10">Patrol the assigned sector in your ship alongside the commander's unit.</t>
+    <t id="11">Escort the designated ship in your ship while the commander's order is active.</t>
+    <t id="12">Assignment completed.</t>
+    <t id="13">The order changed or the operation's target became unavailable.</t>
+    <t id="14">The commander is unavailable. Command is looking for a new assignment.</t>
+    <t id="15">Military service pay</t>
+    <t id="16">Assignment cancelled.</t>
+    <t id="17">Patrol near the commander in the assigned sector.</t>
+    <t id="18">Stay close to the ship being escorted.</t>
+  </page>
+</language>

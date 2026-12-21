@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mdscript name="LivingCareers" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+  <cues>
+    <cue name="Service" namespace="this">
+      <actions>
+        <set_value name="$Active" exact="false"/>
+      </actions>
+      <cues>
+        <cue name="Toggle" instantiate="true">
+          <conditions>
+            <event_cue_signalled/>
+            <check_value value="@event.param.exists and event.param.owner == faction.argon"/>
+          </conditions>
+          <actions>
+            <do_if value="$Active">
+              <run_actions ref="CloseDuty">
+                <param name="Outcome" value="'aborted'"/>
+                <param name="Message" value="{1950311,16}"/>
+              </run_actions>
+              <set_value name="$Active" exact="false"/>
+              <remove_value name="$Commander"/>
+              <remove_value name="$SeenType"/>
+              <remove_value name="$SeenTarget"/>
+              <remove_value name="$NextSearch"/>
+              <remove_value name="$NextPay"/>
+              <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,5}" faction="faction.argon.name"/>
+            </do_if>
+            <do_else>
+              <set_value name="$Active" exact="true"/>
+              <set_value name="$NextSearch" exact="player.age"/>
+              <set_value name="$NextPay" exact="player.age + 5min"/>
+              <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,4}" faction="faction.argon.name"/>
+            </do_else>
+          </actions>
+        </cue>
+
+        <cue name="Observe" instantiate="true" checkinterval="10s">
+          <conditions>
+            <check_value value="$Active"/>
+          </conditions>
+          <actions>
+            <do_if value="@$Commander and (not @$Commander.isoperational or $Commander.trueowner != faction.argon)">
+              <run_actions ref="CloseDuty">
+                <param name="Outcome" value="'failed'"/>
+                <param name="Message" value="{1950311,13}"/>
+              </run_actions>
+              <remove_value name="$Commander"/>
+              <remove_value name="$SeenType"/>
+              <remove_value name="$SeenTarget"/>
+              <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,14}" faction="faction.argon.name"/>
+            </do_if>
+            <do_if value="not @$Commander and player.age ge $NextSearch">
+              <set_value name="$NextSearch" exact="player.age + 1min"/>
+              <find_ship_by_true_owner name="$Candidates" space="player.galaxy" faction="faction.argon"
+                primarypurpose="purpose.fight" jobtags="tag.military" class="[class.ship_m, class.ship_l, class.ship_xl]"
+                multiple="true" sortbygatedistancefrom="player.entity"/>
+              <do_for_each name="$Candidate" in="$Candidates">
+                <do_if value="@($Candidate.isoperational and $Candidate.assignedpilot and ($Candidate.order.id == 'Patrol' or $Candidate.order.id == 'Escort'))">
+                  <set_value name="$Commander" exact="$Candidate"/>
+                  <write_to_logbook category="upkeep" title="{1950311,3}"
+                    text="{1950311,6}.[$Commander.knownname, $Commander.idcode]" object="$Commander" interaction="showonmap" faction="faction.argon.name"/>
+                  <break/>
+                </do_if>
+              </do_for_each>
+            </do_if>
+
+            <do_if value="@$Commander.isoperational">
+              <run_actions ref="ObserveDuty"/>
+              <do_if value="player.age ge $NextPay">
+                <set_value name="$NextPay" exact="player.age + 5min"/>
+                <reward_player money="1000Cr"/>
+                <write_to_logbook category="upkeep" title="{1950311,15}" money="1000Cr" faction="faction.argon.name"/>
+              </do_if>
+            </do_if>
+          </actions>
+        </cue>
+
+        <cue name="Abort" instantiate="true">
+          <conditions>
+            <event_mission_aborted cue="Service"/>
+          </conditions>
+          <actions>
+            <run_actions ref="CloseDuty">
+              <param name="Outcome" value="'aborted'"/>
+              <param name="Message" value="{1950311,16}"/>
+            </run_actions>
+          </actions>
+        </cue>
+      </cues>
+    </cue>
+
+    <library name="ObserveDuty" purpose="run_actions">
+      <actions>
+        <set_value name="$Order" exact="@Service.$Commander.order"/>
+        <set_value name="$Type" exact="@$Order.id"/>
+        <set_value name="$Target" exact="null"/>
+        <do_if value="$Type == 'Patrol'">
+          <set_value name="$Target" exact="@$Order.$space"/>
+          <do_if value="not @$Target.isclass.sector">
+            <set_value name="$Target" exact="null"/>
+          </do_if>
+        </do_if>
+        <do_elseif value="$Type == 'Escort'">
+          <set_value name="$Target" exact="@$Order.$target"/>
+          <do_if value="not $Target">
+            <set_value name="$Target" exact="@Service.$Commander.commander"/>
+          </do_if>
+          <do_if value="not @($Target.isclass.ship and $Target.isoperational)">
+            <set_value name="$Target" exact="null"/>
+          </do_if>
+        </do_elseif>
+        <do_else>
+          <set_value name="$Type" exact="null"/>
+        </do_else>
+
+        <do_if value="$Type != @Service.$SeenType or $Target != @Service.$SeenTarget">
+          <run_actions ref="CloseDuty">
+            <param name="Outcome" value="'failed'"/>
+            <param name="Message" value="{1950311,13}"/>
+          </run_actions>
+          <set_value name="Service.$SeenType" exact="$Type"/>
+          <set_value name="Service.$SeenTarget" exact="$Target"/>
+          <do_if value="$Target">
+            <create_mission cue="Service" type="missiontype.patrol" faction="faction.argon" difficulty="level.easy" abortable="true"
+              name="if $Type == 'Patrol' then {1950311,8} else {1950311,9}"
+              description="if $Type == 'Patrol' then {1950311,10} else {1950311,11}">
+              <objective step="1" action="if $Type == 'Patrol' then objective.flyto else objective.escort"
+                object="$Target" text="if $Type == 'Patrol' then {1950311,17} else {1950311,18}"/>
+            </create_mission>
+            <set_value name="Service.$DutyOpen" exact="true"/>
+            <set_value name="Service.$Elapsed" exact="0s"/>
+            <set_value name="Service.$LastSample" exact="player.age"/>
+          </do_if>
+          <do_else>
+            <write_to_logbook category="upkeep" title="{1950311,3}" text="{1950311,7}" faction="faction.argon.name"/>
+          </do_else>
+        </do_if>
+        <do_elseif value="@Service.$DutyOpen">
+          <set_value name="$Nearby" exact="if $Type == 'Patrol' then Service.$Commander else $Target"/>
+          <do_if value="@player.controlled.isplayerowned and player.controlled == player.ship
+            and $Nearby.isoperational and player.sector == $Nearby.sector
+            and ($Type != 'Patrol' or player.sector == $Target)
+            and player.ship.distanceto.{$Nearby} le 20km">
+            <set_value name="Service.$Elapsed" operation="add" exact="[player.age - Service.$LastSample, 10s].min"/>
+          </do_if>
+          <set_value name="Service.$LastSample" exact="player.age"/>
+          <do_if value="Service.$Elapsed ge 60s">
+            <run_actions ref="CloseDuty">
+              <param name="Outcome" value="'completed'"/>
+              <param name="Message" value="{1950311,12}"/>
+            </run_actions>
+          </do_if>
+        </do_elseif>
+      </actions>
+    </library>
+
+    <library name="CloseDuty" purpose="run_actions">
+      <params>
+        <param name="Outcome"/>
+        <param name="Message"/>
+      </params>
+      <actions>
+        <do_if value="@Service.$DutyOpen">
+          <set_value name="Service.$DutyOpen" exact="false"/>
+          <do_if value="$Outcome == 'completed'">
+            <remove_mission cue="Service" type="completed"/>
+          </do_if>
+          <do_elseif value="$Outcome == 'failed'">
+            <remove_mission cue="Service" type="failed"/>
+          </do_elseif>
+          <do_else>
+            <remove_mission cue="Service" type="aborted"/>
+          </do_else>
+          <remove_value name="Service.$Elapsed"/>
+          <remove_value name="Service.$LastSample"/>
+          <write_to_logbook category="upkeep" title="{1950311,3}" text="$Message" faction="faction.argon.name"/>
+        </do_if>
+      </actions>
+    </library>
+  </cues>
+</mdscript>
