@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mdscript name="MarvinX4" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+  <cues>
+    <cue name="Campaign" namespace="this">
+      <actions>
+        <set_value name="$A" min="100000000" max="999999999"/>
+        <set_value name="$B" min="100000000" max="999999999"/>
+      </actions>
+      <cues>
+        <cue name="Identify" instantiate="true">
+          <conditions><event_ui_triggered screen="'MarvinX4'" control="'World'"/></conditions>
+          <actions>
+            <raise_lua_event name="'MarvinX4World'" param="'m' + $A + '_' + $B"/>
+          </actions>
+        </cue>
+        <cue name="Reload" instantiate="true">
+          <conditions><event_game_loaded/></conditions>
+          <actions><raise_lua_event name="'MarvinX4Reload'"/></actions>
+        </cue>
+      </cues>
+    </cue>
+  </cues>
+</mdscript>

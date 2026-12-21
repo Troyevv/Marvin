@@ -17,7 +17,7 @@ class RoutingTests(unittest.TestCase):
     def test_gaming_runs_in_windows_runtime_and_follows_local_providers(self):
         for path in ("tests/test_steam.py", "tests/test_system_files.py"):
             self.assertIn("gaming", plan([path])["domains"])
-        for path in ("tests/test_gaming.py", "tests/test_gaming_platform.py", "tests/gaming_measurements.py",
+        for path in ("tests/test_gaming.py", "tests/test_gaming_platform.py", "tests/test_gaming_x4.py", "tests/gaming_measurements.py",
                      "tests/test_gaming_ui.py", "src/marvin/ui/qml/GamingPage.qml"):
             route = plan([path])
             self.assertEqual(route["domains"], ["gaming"])
@@ -25,7 +25,7 @@ class RoutingTests(unittest.TestCase):
             self.assertEqual(route["visuals"], ["gaming"] if path.endswith(("_ui.py", ".qml")) else [])
             self.assertEqual(route["package"], path.startswith("src/"))
             self.assertFalse(route["updater"])
-        self.assertEqual(DOMAIN_TESTS["gaming"], {"test_gaming", "test_gaming_ui", "test_gaming_platform"})
+        self.assertEqual(DOMAIN_TESTS["gaming"], {"test_gaming", "test_gaming_ui", "test_gaming_platform", "test_gaming_x4"})
         self.assertTrue(ordinary_analysis_case("test_gaming.GamingWire.test_partial_write_replacement_dedup_and_restart"))
         self.assertTrue(ordinary_analysis_case("test_gaming_platform.LiveWire.test_stream"))
         for path in ("src/marvin/gaming/descriptor.py", "src/marvin/gaming/x4.json",
@@ -50,6 +50,11 @@ class RoutingTests(unittest.TestCase):
                      "packaging/windows-release.py", "src/marvin/server/migrations/v2.py",
                      "src/marvin/steam/new.py", "unknown", ".github/workflows/runtime.yml"):
             self.assertEqual(jobs(path), 11, path)
+
+    def test_xcom_sources_run_gaming_contract_tests(self):
+        for path in ("native/xcom2-global-resistance/MarvinGlobalResistance/Src/GRWarRules.uc",
+                     "docs/integration/Marvin-Gaming/xcom2-frame-v1.json", "tests/xcom2_native_acceptance.py"):
+            self.assertIn("gaming", plan([path])["domains"])
 
     def test_analysis_uses_system_runtime_and_packaged_acceptance(self):
         for module in ("test_system_files", "test_file_analytics", "test_native_file_snapshot", "test_native_directory_scan",

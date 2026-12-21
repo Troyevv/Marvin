@@ -6,6 +6,7 @@ from typing import Literal
 from uuid import uuid4
 
 import httpx
+from pydantic import Field
 
 from marvin.core.config import Model
 from marvin.core.operations import GamingPlan, GamingStep, Id, Digest, canonical
@@ -51,6 +52,7 @@ class Receipt(Model):
     digest: Digest
     status: Literal["accepted", "applied", "rejected", "unknown"]
     revision: Position | None
+    evidence: Key | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class Status(Model):
@@ -79,7 +81,9 @@ def decode(step):
     if not step.arguments_json:
         return EFFECT.validate_python(dict(effect=step.effect, subject=step.subject, value=step.value))
     typed = EFFECT.validate_json(step.arguments_json)
-    if (typed.effect, typed.subject, describe(typed)) != (step.effect, step.subject, step.description):
+    title = describe(typed)
+    if ((typed.effect, typed.subject) != (step.effect, step.subject)
+            or not (step.description == title or typed.effect.startswith("x4_") and step.description.startswith(title + " · "))):
         raise ValueError("conflict")
     return typed
 
@@ -112,6 +116,21 @@ class Actions:
         registry.authorize(item, "collect")
         point = current(registry, item)
         step = decode(plan.steps[0])
+        if item.adapter == "x4_live" and plan.steps[0].precondition:
+            from .x4_guard import control
+            if not point or registry.freshness(item, point)[1]:
+                raise ValueError("x4_disconnected")
+            if point.world() != (plan.campaign, plan.branch, plan.session) or point.stream_epoch != plan.stream_epoch:
+                raise ValueError("x4_world")
+            point, (proof, _, _) = control(registry, item, step)
+            if point.world() != (plan.campaign, plan.branch, plan.session) or point.stream_epoch != plan.stream_epoch:
+                raise ValueError("x4_world")
+            if (point.revision < plan.revision or proof != plan.steps[0].precondition
+                    or point.revision == plan.revision and point.view_revision != plan.view_revision):
+                raise ValueError("stale_target")
+            if step.effect not in origin(registry, item, point).actions:
+                raise ValueError("x4_unavailable")
+            return
         if (not point or point.view_revision != plan.view_revision or point.revision != plan.revision
                 or point.world() != (plan.campaign, plan.branch, plan.session)
                 or point.stream_epoch != plan.stream_epoch or step.effect not in origin(registry,item,point).actions):
@@ -135,13 +154,20 @@ class Actions:
                 point = current(reg, item)
                 if not point or not all(point.world()) or query.view_revision != point.view_revision:
                     raise ValueError("stale_target")
+                intent = step
+                if item.adapter == "x4_live":
+                    from .x4_guard import control
+                    point, (proof, caption, summary) = control(reg, item, typed)
+                    if point.view_revision != query.view_revision or step.effect not in origin(reg, item, point).actions:
+                        raise ValueError("stale_target")
+                    intent = step.model_copy(update=dict(precondition=proof, caption=caption, summary=summary))
                 return GamingPlan(operation_id=oid, profile=profile, device_id=reg.device,
                     instance_id=self.instance, grants=(self.operation_grant, reg.grant),
                     policy_epoch=epoch, expires=expires, source_id=item.source, permit=item.epoch,
                     game=item.game, producer=item.target.producer, stream=item.target.stream,
                     stream_epoch=point.stream_epoch, campaign=point.campaign, branch=point.branch,
                     session=point.session, revision=point.revision, view_revision=point.view_revision,
-                    steps=(step,), idempotency_key=query.idempotency_key)
+                    steps=(intent,), idempotency_key=query.idempotency_key)
 
             op = self.ops.prepare_provider("gaming_action", item.epoch + "." + query.idempotency_key,
                                            query.model_dump(), build, epoch)
@@ -166,7 +192,7 @@ class Actions:
             payload.update(epoch=plan.stream_epoch, campaign=plan.campaign, branch=plan.branch,
                            session=plan.session, revision=plan.revision, expires=plan.expires,
                            effect=decode(plan.steps[0]).model_dump())
-        options, verify = signed(item, route, payload)
+        options, verify = signed(item, route, payload, self.host.connections)
         async with asyncio.timeout(5), httpx.AsyncClient(trust_env=False, timeout=4) as client:
             authorize()
             async with client.stream("POST", **options) as response:
@@ -194,7 +220,7 @@ class Actions:
             except (ValueError, httpx.HTTPError, OSError):
                 raise ValueError("needs_review") from exc
         if receipt.status == "rejected":
-            raise ValueError("stale_target")
+            raise ValueError("x4_refused" if plan.steps[0].precondition else "stale_target")
         if receipt.status != "applied":
             raise ValueError("needs_review")
         return "applied"

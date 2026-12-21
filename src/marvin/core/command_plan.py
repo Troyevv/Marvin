@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import AfterValidator, Field, model_validator
 
 from .config import Model
 from .file_plan import Hash, Identifier
@@ -11,6 +11,15 @@ Shell = Literal["cmd", "powershell"]
 Command = Annotated[str, Field(min_length=1, max_length=4000)]
 Directory = Annotated[str, Field(min_length=3, max_length=512)]
 Timeout = Annotated[int, Field(strict=True, ge=1, le=120)]
+
+
+def session_minutes(value: int) -> int:
+    if type(value) is not int or value not in (10, 30, 60, 120):
+        raise ValueError("invalid_argument")
+    return value
+
+
+SessionMinutes = Annotated[int, Field(strict=True), AfterValidator(session_minutes)]
 
 
 class CommandStep(Model, frozen=True):

@@ -379,6 +379,24 @@ class Turn:
         if not tools:
             log.debug("game_assistant no permitted read tools")
             return game_id, None, {}
+        if info["source_type"] == "live" and game_id == "x4":
+            from marvin.gaming.protocol.live_tools import History
+
+            def check(query):
+                self.require_available()
+                if (not self.sent or self.answered or query.source_id != info["source_id"]
+                        or query.stream not in info["streams"]):
+                    raise ValueError("permission_denied")
+                guard()
+                if isinstance(query, History):
+                    if query.branch not in (None, info["branch"]):
+                        raise ValueError("permission_denied")
+                    return query.model_copy(update={"branch":info["branch"]})
+                return query
+
+            self.live_scopes = module.x4.scopes
+            self.live_token = info["scope"]
+            self.live_scopes[self.live_token] = check
         info["tools"] = list(tools)
         compact(info)  # Reject malformed metadata before handing the frame to either recipient.
         guard()
@@ -454,7 +472,7 @@ class Turn:
             freshness="unknown", views=[], tools=[])
         description = "Без данных Gaming / EDGPT"
         if self.source:
-            kind = "Gaming · сохранение" if info["source_type"] == "save" else "EDGPT · журнал"
+            kind = {"save":"Gaming · сохранение", "live":"Gaming · X4"}.get(info["source_type"], "EDGPT · журнал")
             description = f"{kind} · {info['source_time'] or 'время неизвестно'}"
         self.details = description + f"\nПредыдущих реплик: {len(self.owner.history)*2}."
         return dict(history=self.owner.history, game=info, captured_at=self.stamp,
@@ -499,6 +517,8 @@ class Turn:
                 await asyncio.wait((work, stopped), timeout=.2, return_when=asyncio.FIRST_COMPLETED)
                 self.require_available()
             answer = work.result()
+            if self.source and getattr(self, "live_token", None):
+                self.source[2]()
             self.require_available()
             if self.route == "codex":
                 answer, self.rich = sol_parts(answer, final=True)
@@ -553,6 +573,8 @@ class Turn:
                         await asyncio.to_thread(requests.cancel, self.key)
                     except Exception:
                         log.warning("game_assistant cancellation audit unavailable")
+            if getattr(self, "live_token", None):
+                self.live_scopes.pop(self.live_token, None)
             self.done = True
             self.source = self.identity = None
             self.verify_frame = None

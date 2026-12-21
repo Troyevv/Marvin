@@ -210,6 +210,19 @@ def check_panel():
                 while panel.access_pending and time.monotonic() < until:
                     app.processEvents()
                 assert not panel.access_pending and not panel.problem
+            edit("desktop_capture", "session")
+            request = PanelRequest(version=1, id="f" * 32, deadline=time.monotonic() + 30,
+                grant="desktop_capture", epoch=access.require("desktop_capture"),
+                payload={"source_id": "a" * 32, "session_approved": True})
+            with patch("marvin.desktop.windows.protect_consent", return_value=True):
+                for source in ("b" * 32, "a" * 32):
+                    panel.desktop_filter = source
+                    runtime.send_bytes(request.model_dump_json().encode())
+                    panel.dispatch_capture()
+                    assert not panel.capture_request and runtime.poll()
+                    error = PanelReply.model_validate_json(runtime.recv_bytes()).error
+                    assert error == (None if source == "a" * 32 else "permission_denied")
+            panel.desktop_filter = ""
             edit("system_file_read", "always")
             request = PanelRequest(version=1,id="a" * 32, deadline=time.monotonic() + 30,
                 grant="system_file_read", epoch=access.require("system_file_read"),

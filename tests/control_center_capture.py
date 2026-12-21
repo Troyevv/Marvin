@@ -224,12 +224,13 @@ def capture_panel(channel, access, profile, focus, shutdown, token, opened=None,
 
     url = "http://127.0.0.1:" + os.environ["MARVIN_CAPTURE_PORT"] + "/mcp"
 
-    def remote(name, args):
+    def remote(name, args, *, transport=None):
         def post():
             with httpx.Client(trust_env=False, timeout=36) as http:
                 return http.post(
                     url,
-                    headers={"Accept": "application/json, text/event-stream"},
+                    headers={"Accept": "application/json, text/event-stream",
+                             **({"x-marvin-transport": transport} if transport else {})},
                     json={
                         "jsonrpc": "2.0",
                         "id": 1,

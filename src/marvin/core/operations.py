@@ -25,6 +25,7 @@ SAFE_ERRORS = {
     "permission_denied",
     "expired_plan",
     "stale_target",
+    "x4_incomplete", "x4_disconnected", "x4_world", "x4_unavailable", "x4_refused",
     "cancelled",
     "unsupported",
     "helper_unavailable",
@@ -56,6 +57,9 @@ class GamingStep(Model, frozen=True):
     effect: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
     subject: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
     arguments_json: str = Field("", max_length=4096)
+    precondition: Digest | None = Field(None, exclude_if=lambda v: v is None)
+    caption: str = Field("", max_length=128, exclude_if=lambda v: not v)
+    summary: str = Field("", max_length=512, exclude_if=lambda v: not v)
     description: str = Field("", max_length=512)
     value: int | None = None  # Read plans already stored by the initial v5 preview.
 
@@ -227,6 +231,9 @@ class Operations:
         if provider and isinstance(op.plan, FilePlan):
             data["file_results"] = provider.report(op)
             data["cleanup_targets"] = provider.targets(op.plan)
+        if isinstance(op.plan, GamingPlan) and op.plan.game == "x4" and op.state == "cancelled":
+            data["denied"] = self.core.run(lambda db: bool(db.execute(
+                "SELECT 1 FROM audit WHERE event='operation.denied' AND object_id=?", (oid,)).fetchone()))
         if isinstance(op.plan, CommandPlan) and op.task_id:
             data["command_result"] = self.command_summary(op.task_id)
         return data
@@ -561,7 +568,7 @@ class Operations:
         )
         audit(db, "operation.session_authorized" if session else "operation.approved", oid)
 
-    def decide(self, oid, digest, allow, *, start_session=False):
+    def decide(self, oid, digest, allow, *, start_session=False, minutes=10):
         def decide(db):
             op = self._view(db, oid)
             if op.state != "awaiting_approval" or op.digest != digest:
@@ -576,11 +583,21 @@ class Operations:
             epoch = db.execute(
                 "SELECT epoch FROM operations WHERE id=?", (oid,)
             ).fetchone()[0]
-            self._authorize(db, op, epoch)
+            try:
+                self._authorize(db, op, epoch)
+            except ValueError as exc:
+                if not isinstance(op.plan, GamingPlan) or not op.plan.steps[0].precondition:
+                    raise
+                # A target can change between the last UI poll and the click.
+                # Commit the same terminal result pending() would have recorded.
+                reason = str(exc)
+                self._finish(db, oid, "expired" if reason == "expired_plan" else "cancelled",
+                             reason if reason in SAFE_ERRORS else "conflict")
+                return
             self._enqueue(db, oid, digest)
             if start_session:
                 provider = self.providers["windows_command"]
-                session = provider.new_session(op.plan, epoch)
+                session = provider.new_session(op.plan, epoch, minutes)
                 audit(db, "operation.session_started", oid)
                 return provider, session
 

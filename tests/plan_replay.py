@@ -65,6 +65,12 @@ async def serve(directory, token, module, channel):
                     pass
                 while module.store.run(advance):
                     pass
+            elif action == "engineering":
+                from test_edgpt_engineering import Create, catalog, targets
+                goal = Create(op="create", title="Перехватчик", ship_id="42",
+                              catalog_version=catalog()["version"], targets=targets(module.engineering),
+                              activate=True)
+                module.engineering.change("fixture", goal, lambda: None, lambda _: None)
             elif action == "rebuild":
                 rebuild(module.store)
             else:
@@ -191,6 +197,18 @@ def run(panel, channel, theme, open_command):
     seed = [dict(fields, event=event) for event, fields in LOGIN]
     append(*seed, dict(event="Loadout", Ship="python", ShipID=42, Modules=[]), *visits, initial=True)
     assert not panel.flight.view()["primary"]
+    open_command()
+    panel.selectFlightSection("advice")
+    until(lambda: plan_ready() and find("planAction").isVisible(), "no plan")
+    assert overview()["status"] == "empty"
+    capture(command, "00-free-flight")
+    assert find("planAction").property("text") == "Нет активного плана"
+    assert not find("planConfirm").isVisible()
+    click("assistantTab_options")
+    assert find("planAction").property("text") == "Нет доступных целей"
+    assert not find("planConfirm").isVisible()
+    click("flightCloseButton")
+    assert not panel.flight.view()["primary"] and not overview()["history"]
     deadline = datetime.now(UTC) + timedelta(minutes=12)
     tasks = []
     for i, index in enumerate((0, 0, 4, 1, 2)):
@@ -258,19 +276,55 @@ def run(panel, channel, theme, open_command):
     until(lambda: plan_ready() and find("planDestination") and not find("planDestination").isVisible(), "blocked")
     capture(command, "06-review")
     click("planPause")
-    click("planConfirm")
-    until(lambda: plan_ready() and find("planConfirm").property("text") == "Проверить и продолжить", "pause")
+    until(lambda: plan_ready() and find("planConfirm").property("text") == "Продолжить", "pause")
+    assert overview()["status"] == "paused"
     append(dict(event="MissionCompleted", MissionID=4102))
     advance_fixture("rebuild")
     poll()
     assert not panel.flight.snapshot.get("plan_key")
-    click("planConfirm")
     click("planConfirm")
     until(lambda: plan_ready() and find("planConfirm").property("text") == "Изменить план", "resume")
     result = overview()
     assert [r["key"] for r in result["rows"] if r["status"] == "done"] == ["4101", "4102"]
     assert result["current"]["key"] == "4103"
     capture(command, "07-resume")
+    panel.selectFlightSection("advice")
+    poll()
+    until(lambda: plan_ready() and find("planAction").property("text") == result["current"]["instruction"], "assistant")
+    capture(command, "08-assistant")
+    click("planBlock")
+    click("planReason_service")
+    until(lambda: plan_ready() and find("planBlock").property("text") == "Снять препятствие", "block")
+    poll()
+    click("flightCloseButton")
+    until(lambda: (panel.flight.view().get("primary") or {}).get("category") == "assistant", "plan HUD")
+    capture(hud, "09-assistant-hud")
+    open_command()
+    click("planPause")
+    until(lambda: plan_ready() and overview()["status"] == "paused", "assistant pause")
+    from test_edgpt_engineering import scenario
+    append(*[dict(event=name, **data) for name, data in scenario()[len(LOGIN):]])
+    advance_fixture("engineering")
+    click("assistantTab_options")
+    page = command.findChild(QObject, "courierPlan")
+    until(plan_ready, "options")
+    assert QMetaObject.invokeMethod(page, "reload", Qt.ConnectionType.DirectConnection)
+    click("engineeringPreview")
+    until(lambda: plan_ready() and find("planConfirm").property("text") == "Принять план", "engineering consent")
+    click("planConfirm")
+    until(lambda: plan_ready() and find("planAction").property("text") == "Соберите материалы", "materials")
+    assert sum(m["deficit"] for m in overview()["materials"]) == 4
+    capture(command, "10-materials")
+    click("assistantTab_history")
+    capture(command, "11-history")
+    click("assistantTab_plan")
+    click("planConfirm")
+    def ledger_ready():
+        ledger = command.findChild(QObject, "flightEngineering")
+        return (ledger and not ledger.property("pending") and not ledger.property("error")
+                and ledger.property("tab") == "Материалы" and ledger.property("selectedPlan"))
+    until(ledger_ready, "linked engineering materials")
+    capture(command, "12-ledger")
     advance_fixture("trace")
     evidence.update(remaining=3, revision=result["revision"], first=result["current"]["key"])
     (output / "replay.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")

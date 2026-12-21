@@ -184,6 +184,102 @@
   },
   "action": {
     "$defs": {
+      "Assign": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "x4_assign_commander",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/$defs/AssignArgs"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "arguments"
+        ],
+        "title": "Assign",
+        "type": "object"
+      },
+      "AssignArgs": {
+        "additionalProperties": false,
+        "properties": {
+          "commander_id": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Commander Id",
+            "type": "string"
+          },
+          "assignment": {
+            "enum": [
+              "defence",
+              "trade"
+            ],
+            "title": "Assignment",
+            "type": "string"
+          },
+          "group": {
+            "default": 1,
+            "maximum": 10,
+            "minimum": 1,
+            "title": "Group",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "commander_id",
+          "assignment"
+        ],
+        "title": "AssignArgs",
+        "type": "object"
+      },
+      "Cancel": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "x4_cancel_pending_order",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/$defs/CancelArgs"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "arguments"
+        ],
+        "title": "Cancel",
+        "type": "object"
+      },
+      "CancelArgs": {
+        "additionalProperties": false,
+        "properties": {
+          "order_id": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Order Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "title": "CancelArgs",
+        "type": "object"
+      },
       "Dispatch": {
         "additionalProperties": false,
         "properties": {
@@ -207,6 +303,87 @@
           "arguments"
         ],
         "title": "Dispatch",
+        "type": "object"
+      },
+      "Dock": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "x4_queue_dock",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "description": "Owned ship_id from control",
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/$defs/DockArgs"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "arguments"
+        ],
+        "title": "Dock",
+        "type": "object"
+      },
+      "DockArgs": {
+        "additionalProperties": false,
+        "properties": {
+          "station_id": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Station Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "station_id"
+        ],
+        "title": "DockArgs",
+        "type": "object"
+      },
+      "Move": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "x4_queue_move",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/$defs/MoveArgs"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "arguments"
+        ],
+        "title": "Move",
+        "type": "object"
+      },
+      "MoveArgs": {
+        "additionalProperties": false,
+        "properties": {
+          "sector_id": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Sector Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sector_id"
+        ],
+        "title": "MoveArgs",
         "type": "object"
       },
       "Pause": {
@@ -237,6 +414,20 @@
         "title": "Pause",
         "type": "object"
       },
+      "PauseArgs": {
+        "additionalProperties": false,
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "title": "PauseArgs",
+        "type": "object"
+      },
       "Priority": {
         "additionalProperties": false,
         "properties": {
@@ -265,6 +456,90 @@
         "title": "Priority",
         "type": "object"
       },
+      "RuleArgs": {
+        "additionalProperties": false,
+        "properties": {
+          "ware_id": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Ware Id",
+            "type": "string"
+          },
+          "side": {
+            "description": "Station perspective",
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "rule_id": {
+            "exclusiveMinimum": 0,
+            "maximum": 2147483647,
+            "title": "Rule Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ware_id",
+          "side",
+          "rule_id"
+        ],
+        "title": "RuleArgs",
+        "type": "object"
+      },
+      "SetPause": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "x4_set_production_paused",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "description": "Production module ID, not station",
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/$defs/PauseArgs"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "arguments"
+        ],
+        "title": "SetPause",
+        "type": "object"
+      },
+      "SetRule": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "x4_set_trade_rule",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "description": "Owned station ID",
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/$defs/RuleArgs"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "arguments"
+        ],
+        "title": "SetRule",
+        "type": "object"
+      },
       "Shipment": {
         "additionalProperties": false,
         "properties": {
@@ -285,6 +560,137 @@
           "quantity"
         ],
         "title": "Shipment",
+        "type": "object"
+      },
+      "Trade": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "x4_queue_trade",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/$defs/TradeArgs"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "arguments"
+        ],
+        "title": "Trade",
+        "type": "object"
+      },
+      "TradeArgs": {
+        "additionalProperties": false,
+        "properties": {
+          "offer_id": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Offer Id",
+            "type": "string"
+          },
+          "side": {
+            "description": "Ship perspective",
+            "enum": [
+              "buy",
+              "sell"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "ware_id": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Ware Id",
+            "type": "string"
+          },
+          "quantity": {
+            "exclusiveMinimum": 0,
+            "maximum": 2147483647,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "unit_price_limit": {
+            "description": "Maximum buy / minimum sell, raw X4 price units per item",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Unit Price Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "offer_id",
+          "side",
+          "ware_id",
+          "quantity",
+          "unit_price_limit"
+        ],
+        "title": "TradeArgs",
+        "type": "object"
+      },
+      "Transfer": {
+        "additionalProperties": false,
+        "properties": {
+          "effect": {
+            "const": "x4_queue_transfer",
+            "title": "Effect",
+            "type": "string"
+          },
+          "subject": {
+            "description": "Owned ship, exactly one endpoint",
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/$defs/TransferArgs"
+          }
+        },
+        "required": [
+          "effect",
+          "subject",
+          "arguments"
+        ],
+        "title": "Transfer",
+        "type": "object"
+      },
+      "TransferArgs": {
+        "additionalProperties": false,
+        "properties": {
+          "from_id": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "From Id",
+            "type": "string"
+          },
+          "to_id": {
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "To Id",
+            "type": "string"
+          },
+          "ware_id": {
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Ware Id",
+            "type": "string"
+          },
+          "quantity": {
+            "exclusiveMinimum": 0,
+            "maximum": 2147483647,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_id",
+          "to_id",
+          "ware_id",
+          "quantity"
+        ],
+        "title": "TransferArgs",
         "type": "object"
       }
     },
@@ -363,7 +769,15 @@
           "mapping": {
             "dispatch": "#/$defs/Dispatch",
             "pause": "#/$defs/Pause",
-            "priority": "#/$defs/Priority"
+            "priority": "#/$defs/Priority",
+            "x4_assign_commander": "#/$defs/Assign",
+            "x4_cancel_pending_order": "#/$defs/Cancel",
+            "x4_queue_dock": "#/$defs/Dock",
+            "x4_queue_move": "#/$defs/Move",
+            "x4_queue_trade": "#/$defs/Trade",
+            "x4_queue_transfer": "#/$defs/Transfer",
+            "x4_set_production_paused": "#/$defs/SetPause",
+            "x4_set_trade_rule": "#/$defs/SetRule"
           },
           "propertyName": "effect"
         },
@@ -376,6 +790,30 @@
           },
           {
             "$ref": "#/$defs/Dispatch"
+          },
+          {
+            "$ref": "#/$defs/Move"
+          },
+          {
+            "$ref": "#/$defs/Assign"
+          },
+          {
+            "$ref": "#/$defs/SetRule"
+          },
+          {
+            "$ref": "#/$defs/SetPause"
+          },
+          {
+            "$ref": "#/$defs/Trade"
+          },
+          {
+            "$ref": "#/$defs/Transfer"
+          },
+          {
+            "$ref": "#/$defs/Cancel"
+          },
+          {
+            "$ref": "#/$defs/Dock"
           }
         ],
         "title": "Effect"

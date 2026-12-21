@@ -53,6 +53,14 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.delivered.append(body)
         return 202, b""
 
+    def delivered_question(self, key):
+        # The startup briefing shares this receiver and can arrive after submit().
+        events = [event for event in self.delivered
+                  if event["name"] == self.module.requests.name and event["eventId"] == key]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["data"]["request_id"], key)
+        return events[0]["data"]
+
     async def toggle(self, enabled):
         calls = []
         def request(op, fields, *, key, trusted=False):
@@ -194,7 +202,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         device = requests.device
         key = await requests.submit("before off")
         await asyncio.gather(*requests.jobs)
-        data = dict(self.delivered[-1]["data"])
+        data = dict(self.delivered_question(key))
         self.assertEqual(requests.started(key, device, data["reply_token"]).state, "running")
         for cycle in range(2):
             await self.toggle(False)
@@ -239,7 +247,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(manual.describe()["subscribed"])
                 request = await manual.submit("before renewing the migrated lease")
                 await asyncio.gather(*manual.jobs)
-                token = self.delivered[-1]["data"]["reply_token"]
+                token = self.delivered_question(request)["reply_token"]
                 await self.subscribe(manual)
                 self.assertEqual(manual.complete(request, manual.device, token, answer="ready").state, "answered")
                 await self.toggle(False)
@@ -249,7 +257,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
     async def test_receiver_revoke_is_terminal_before_timeout_and_independent(self):
         key = await self.module.requests.submit("in flight")
         await asyncio.gather(*self.module.requests.jobs)
-        token = self.delivered[-1]["data"]["reply_token"]
+        token = self.delivered_question(key)["reply_token"]
         self.module.requests.started(key, self.module.requests.device, token)
         await self.runtime.handle(ipc.DotCommand(op="dot_panel", panel_token=self.runtime.windows.panel_token,
                                                   action="forget_callback"))
@@ -284,7 +292,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         requests = self.module.requests
         key = await requests.submit("accepted before explicit revoke")
         await asyncio.gather(*requests.jobs)
-        token = self.delivered[-1]["data"]["reply_token"]
+        token = self.delivered_question(key)["reply_token"]
         old_id = self.access.grant_identity("dot_events")
         await self.policy("dot_events", "denied")
         self.assertEqual(self.module.service.request_history()["items"][0]["state"], "revoked")
@@ -537,7 +545,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         channel = self.module.requests
         key = await channel.submit("old receiver")
         await asyncio.gather(*channel.jobs)
-        token = self.delivered[-1]["data"]["reply_token"]
+        token = self.delivered_question(key)["reply_token"]
         replacement = "https://other.invalid/replacement"
         params = {"name": channel.name, "delivery": {"mode": "webhook", "url": replacement,
                   "secret": "whsec_" + base64.b64encode(b"B" * 32).decode()}}
@@ -691,7 +699,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         self.module.service.configure({"auto_show_answers": False})
         key = await self.module.requests.submit("stored in the retired device history")
         await asyncio.gather(*self.module.requests.jobs)
-        token = self.delivered[-1]["data"]["reply_token"]
+        token = self.delivered_question(key)["reply_token"]
         await self.module.stop()
         # Only retire the disposable profile's closed module DB. Core, the policy files
         # and all three encrypted subscription records remain exactly as the user had them.
@@ -858,7 +866,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(c.sub.id, direct)
         key = await requests.submit("Addressed question")
         await asyncio.gather(*requests.jobs)
-        payload = self.delivered[-1]["data"]
+        payload = self.delivered_question(key)
         arguments = dict(request_id=key, device_id=payload["device_id"], reply_token=payload["reply_token"],
                          answer="OK")
         command = dict(name="dot_answer_request", device_id=device, request_id=uuid4().hex,

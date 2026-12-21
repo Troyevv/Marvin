@@ -379,6 +379,16 @@ jobs:
       - name: Native window and MCP delivery receipt
         if: ${{ !cancelled() }}
         run: uv run --no-sync python ci/ordinary.py tests/external_overlay_windows.py "${{ runner.temp }}/overlay-smoke" --smoke
+      - name: X4 native screens with fixture telemetry
+        if: contains(fromJSON(needs.scope.outputs.plan).visuals, 'gaming') && hashFiles('tests/x4_capture.py') != ''
+        run: uv run --no-sync python tests/x4_capture.py "$env:RUNNER_TEMP/x4-review"
+      - name: Keep X4 review frames
+        if: always() && contains(fromJSON(needs.scope.outputs.plan).visuals, 'gaming')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: x4-review-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/x4-review/*.png
+          if-no-files-found: ignore
       - name: Keep first failure traces
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

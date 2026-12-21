@@ -17,6 +17,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from shiboken6 import delete
 
 from . import responsiveness as ui_trace
+from .command_plan import SessionMinutes
 from .file_plan import Hash, Identifier
 from .lifecycle_plan import Kind, Method
 from .station_search import ModuleFilter, ShipName, SystemFilter
@@ -183,7 +184,10 @@ class CodexConnection(RetryComponent):
 class ActivityRequest(RetryComponent):
     op: Literal["edgpt_plan"]
     action: Literal["overview", "preview", "apply"]
-    operation: Literal["start", "revise", "pause", "resume", "cancel"] = "start"
+    operation: Literal["start", "revise", "pause", "resume", "cancel", "block", "unblock"] = "start"
+    plan_id: str = Field("", max_length=64)
+    engineering_id: str = Field("", max_length=64)
+    obstacle: Literal["", "docking", "service", "materials", "board", "other"] = ""
     key: Id | None = None
     digest: str = Field("", max_length=64)
     context: str = Field("", max_length=128)
@@ -250,7 +254,8 @@ class GamingRequest(Model):
     op: Literal["gaming"]
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     action: Literal["read", "install", "allow", "revoke", "automatic", "remote", "budget", "cancel", "refresh",
-                    "connect", "permit", "disconnect"]
+                    "connect", "permit", "disconnect", "x4_install", "x4_remove", "x4_rollback",
+                    "x4_access", "x4_enable", "x4_disable", "x4_focus", "x4_repair"]
     adapter: str | None = Field(None, max_length=64)
     producer: str = Field("", max_length=64)
     stream: str = Field("main", max_length=64)
@@ -510,6 +515,7 @@ class Decision(Model):
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     allow: bool
     start_session: bool = False
+    minutes: SessionMinutes = 10
 
 
 class AssistantCommand(RetryComponent):
@@ -525,6 +531,14 @@ class AssistantCommand(RetryComponent):
 class StopCommandSession(Model):
     op: Literal["command_session_stop"]
     id: Id
+    panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class ExtendCommandSession(Model):
+    op: Literal["command_session_extend"]
+    id: Id
+    revision: int = Field(ge=0)
+    minutes: SessionMinutes
     panel_token: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
@@ -547,6 +561,7 @@ Command = Annotated[
     | ModulePause
     | Decision
     | StopCommandSession
+    | ExtendCommandSession
     | Retention
     | SetupStep
     | ConnectionStatus
