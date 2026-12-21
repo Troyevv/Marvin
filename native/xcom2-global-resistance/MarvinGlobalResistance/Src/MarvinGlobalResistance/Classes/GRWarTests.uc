@@ -112,3 +112,24 @@ static function TraceStrategy(GRWarState War)
     }
     CHReleaseLog("MARVIN_GR_ROSTER " $ War.Step $ Members, 'MarvinGlobalResistance');
 }
+
+static function bool PauseBeforeFinalRound(GRWarState War, TDateTime Now, int ConflictId)
+{
+    local int i, Minutes;
+    local XGGeoscape Map;
+
+    i = War.Regions.Find('ConflictId', ConflictId);
+    if (i == INDEX_NONE)
+        return true;
+    if (War.Regions[i].CombatRound != class'GRWarRules'.const.RoundsPerConflict - 1)
+        return false;
+    Minutes = class'X2StrategyGameRulesetDataStructures'.static.DifferenceInMinutes(War.NextStepTime, Now);
+    if (Minutes <= 0 || Minutes > 22)
+        return false;
+    Map = `GAME.GetGeoscape();
+    if (Map == none || !Map.IsScanning())
+        return false;
+    Map.Pause();
+    CHReleaseLog("MARVIN_GR_TEST_PAUSE " $ ConflictId @ Minutes, 'MarvinGlobalResistance');
+    return true;
+}

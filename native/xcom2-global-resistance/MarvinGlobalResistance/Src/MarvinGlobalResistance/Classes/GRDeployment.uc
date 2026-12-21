@@ -127,6 +127,64 @@ function Bind(XComGameState StartState)
     CHReleaseLog("MARVIN_GR_BOUND " $ ConflictId @ Count @ Slots.Length @ int(bBound), 'MarvinGlobalResistance');
 }
 
+// Before MaxTurrets=0 a map could add a stationary ADVENT turret after
+// the two formations were selected. Only accept that precise legacy case.
+// Every soldier must already have been bound at spawn. Never rebind or
+// alter units during loading, and never forgive an extra mobile combatant.
+function bool LegacyTurretOnly()
+{
+    local XComGameState StartState;
+    local XComGameState_AIGroup Group;
+    local XComGameState_Unit Unit;
+    local StateObjectReference Ref;
+    local GRSlot Slot;
+    local array<int> Found;
+    local int Turrets, Index;
+    local bool bMatched;
+
+    Index = `XCOMHISTORY.FindStartStateIndex();
+    if (Index < 0 || Slots.Length == 0)
+        return false;
+    StartState = `XCOMHISTORY.GetGameStateFromHistory(Index, eReturnType_Reference, false);
+    if (StartState == none)
+        return false;
+
+    foreach StartState.IterateByClassType(class'XComGameState_AIGroup', Group)
+    {
+        if (Group.TeamName != eTeam_Resistance && Group.TeamName != eTeam_Alien)
+            continue;
+        foreach Group.m_arrMembers(Ref)
+        {
+            Unit = XComGameState_Unit(StartState.GetGameStateForObjectID(Ref.ObjectID));
+            if (Unit == none || Unit.GetTeam() != Group.TeamName)
+                return false;
+            if (Group.TeamName == eTeam_Alien && Unit.IsTurret())
+            {
+                ++Turrets;
+                continue;
+            }
+            if (Found.Find(Ref.ObjectID) != INDEX_NONE)
+                return false;
+            bMatched = false;
+            foreach Slots(Slot)
+            {
+                if (Slot.UnitRef.ObjectID == Ref.ObjectID && Slot.bAlly == (Group.TeamName == eTeam_Resistance))
+                {
+                    bMatched = true;
+                    break;
+                }
+            }
+            if (!bMatched)
+                return false;
+            Found.AddItem(Ref.ObjectID);
+        }
+    }
+    if (Turrets == 0 || Found.Length != Slots.Length)
+        return false;
+    CHReleaseLog("MARVIN_GR_LEGACY_TURRET " $ ConflictId @ Found.Length @ Turrets, 'MarvinGlobalResistance');
+    return true;
+}
+
 function bool Collect(out GRWarState.GRRegion Front, GRWarState War)
 {
     local GRSlot Slot;
@@ -135,7 +193,7 @@ function bool Collect(out GRWarState.GRRegion Front, GRWarState War)
     local int i, Kills;
     local array<int> Seen;
 
-    if (!bBound || ConflictId != Front.ConflictId || Front.LastIntervention == ConflictId ||
+    if ((!bBound && !LegacyTurretOnly()) || ConflictId != Front.ConflictId || Front.LastIntervention == ConflictId ||
         SiteId != Front.Site.ObjectID || Slots.Length != Front.Resistance.Strength + Front.Advent.Strength)
         return false;
 

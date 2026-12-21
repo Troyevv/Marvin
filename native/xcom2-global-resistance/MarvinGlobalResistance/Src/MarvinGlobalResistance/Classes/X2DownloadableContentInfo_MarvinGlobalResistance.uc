@@ -10,6 +10,8 @@ var config bool bExportToGameLog;
 var config bool bTraceAcceptance;
 // Mutable class default for this runtime only. Reset on campaign start and load. Never call SaveConfig.
 var private config string ExportSession;
+// Transient test request, cleared on every load. Never written to the ini.
+var private config int TestPauseConflict;
 
 static function GRWarState FindWar()
 {
@@ -24,6 +26,7 @@ static event InstallNewCampaign(XComGameState StartState)
     War.SchemaVersion = SaveVersion;
     War.CampaignKey = `FXSLIVE.GetGUID();
     War.NextConflictId = 1;
+    default.TestPauseConflict = 0;
     default.ExportSession = "";
 }
 
@@ -102,6 +105,9 @@ static event UpdateDLC()
         return;
 
     Now = class'XComGameState_GeoscapeEntity'.static.GetCurrentTime();
+    if (default.bTraceAcceptance && default.TestPauseConflict > 0 &&
+        class'GRWarTests'.static.PauseBeforeFinalRound(War, Now, default.TestPauseConflict))
+        default.TestPauseConflict = 0;
     if (War.Regions.Length == 0)
     {
         if (!CanStart())
@@ -136,6 +142,7 @@ static event UpdateDLC()
 
 static event OnLoadedSavedGameToStrategy()
 {
+    default.TestPauseConflict = 0;
     default.ExportSession = "";
     Publish();
 }
@@ -146,6 +153,7 @@ static event OnLoadedSavedGameToTactical()
     local XComGameState_BattleData Battle;
 
     // A tactical rewind can return to strategy without a strategy load callback.
+    default.TestPauseConflict = 0;
     default.ExportSession = "";
     Battle = XComGameState_BattleData(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_BattleData', true));
     if (Battle == none || GRMissionSite(`XCOMHISTORY.GetGameStateForObjectID(Battle.m_iMissionID)) == none)
@@ -220,6 +228,16 @@ exec function GRPublish()
     Publish();
 }
 
+// Stops manual scanning only. Does not advance time or affect flight.
+exec function GRTestPause(int ConflictId)
+{
+    if (default.bTraceAcceptance && default.bExportToGameLog)
+    {
+        default.TestPauseConflict = Max(0, ConflictId);
+        CHReleaseLog("MARVIN_GR_TEST_PAUSE_ARM " $ default.TestPauseConflict, 'MarvinGlobalResistance');
+    }
+}
+
 exec function GRTestRules()
 {
     class'GRWarTests'.static.Run();
@@ -235,6 +253,7 @@ static event OnPostMission()
 {
     // A transfer can change the roster at the same six-hour step. As on
     // save load, publish the restored strategy baseline in a fresh session.
+    default.TestPauseConflict = 0;
     default.ExportSession = "";
     Publish();
 }
