@@ -131,7 +131,8 @@ var localized string ListHint;
 var localized string ChangeHint;
 var localized string StalledGR;
 var localized string HistoryGR;
-var localized string CostGR;
+var localized string ConditionGR;
+var localized string TrooperKit;
 var localized string NoPersonalGR;
 var localized string DeadHint;
 var localized string SinceGR;
@@ -412,7 +413,7 @@ simulated function Overview()
         ColorGR=Tone(V,25);
         IconGR=Abs(V)<25 ? class'UIUtilities_Image'.const.EventQueue_Council : Emblem(V>0);
         if(BusyGR) IconGR=Seen ? class'GRVisual'.static.TaskIcon(R.bResistanceInitiated) : class'UIUtilities_Image'.const.MissionIcon_GOPS;
-        AddRow(LocationGR(I),I,Note,IconGR,ColorGR,Seen ? Abs(V) : 0,Seen ? 100 : 0);
+        AddRow(LocationGR(I),I,Note,IconGR,ColorGR,Seen ? int(Abs(V)) : 0,Seen ? 100 : 0);
     }
     HeadingGR=OnlyBattles ? FightTab : MapTab;
     TitleLine(WarTab @ Known $ "/" $ W.Regions.Length);
@@ -426,9 +427,10 @@ simulated function Overview()
     PageGR.PrintGR(0,302,280,Friend @ CR,23,Forest);
     PageGR.PrintGR(278,302,312,DisputedGR @ (Known-CR-CA),23,AmberGR,"center");
     PageGR.PrintGR(590,302,278,Opposition @ CA,23,AlienRed,"right");
-    PageGR.PrintGR(0,351,387,TrendGR,25);
+    PageGR.PrintGR(0,351,365,TrendGR,25);
     PageGR.PrintGR(0,388,374,FightTab @ Active,22,Active>0 ? AmberGR : AquaGR);
     PageGR.Block(370,391,496,2,GrayGR);
+    N=0;
     MaxDiff=Max(1,W.Rules.ControlDelta);
     for(I=W.Journal.Length-1;I>=0 && N<16;--I)
     {
@@ -574,7 +576,7 @@ simulated function string StripesGR(int XP)
 
 simulated function string KitGR(bool Ally)
 {
-    return Ally ? Gear() : (TierGR @ "ADVENT M" $ (class'GRFronts'.static.EnemyTier()+1));
+    return Ally ? Gear() : (TrooperKit @ "M" $ (class'GRFronts'.static.EnemyTier()+1));
 }
 
 simulated function UnitHistory(int Id,bool Ally,int PY,int Limit)
@@ -615,7 +617,7 @@ simulated function DivisionGR()
     Credit=ReserveGR ? Wing.ReserveCredit : Wing.LineCredit;
     Duty=ReserveGR ? SupportGR : LineGR;
     if(!ReserveGR && W.Regions[RegionIndex].ConflictId>0)
-        Duty @= " / " @ (W.Regions[RegionIndex].bResistanceInitiated==Ally ? PushGR : HoldGR);
+        Duty @= " / " @ ((int(W.Regions[RegionIndex].bResistanceInitiated)==int(Ally)) ? PushGR : HoldGR);
     else if(F.Strength==0) Duty @= " / " @ StandBy;
     PageGR.Badge(0,0,96,Emblem(Ally),Team(Ally));
     PageGR.PrintGR(113,0,742,Caps(CallGR(F.Id,Ally)) @ "  /  " @ LocationGR(RegionIndex),32,Team(Ally));
@@ -653,7 +655,7 @@ simulated function ShowMember(int Index)
     PageGR.PrintGR(212,252,650,RankStep==3 ? FinalGR : (NextGR @ Grade(4*RankStep+4) @ " / " @ (4*RankStep+4) @ "XP"),24,AquaGR,"right");
     PageGR.Meter(0,301,862,RankStep==3 ? 4 : M.Experience%4,4,Hex,14);
     StateGR=M.Wounds==0 ? FitnessGR : ((M.Unavailable ? Inactive : WoundedGR) @ " / " @ M.Wounds*6 @ Hours);
-    PairGR(340,Personnel,StateGR,M.Wounds>0 ? AmberGR : Forest);
+    PairGR(340,ConditionGR,StateGR,M.Wounds>0 ? AmberGR : Forest);
     PairGR(391,UniformGR,KitGR(Ally));
     UnitHistory(M.Formation,Ally,462,3);
     HintGR=NoPersonalGR;
@@ -801,7 +803,7 @@ simulated function RenderGR()
     Go.Hide();
     PageGR.StartDraw();
     RailGR.StartDraw();
-    TabGR=View==0 || View==1 ? (OnlyBattles ? 1 : 0) : (View==2 || View==6 ? 2 : View);
+    TabGR=(View==0 || View==1) ? (OnlyBattles ? 1 : 0) : ((View==2 || View==6) ? 2 : View);
     for(I=0;I<6;++I) Tabs[I].SetSelected(I==TabGR);
     if(View==0) Overview();
     else if(View==1) RegionPage();
@@ -809,7 +811,7 @@ simulated function RenderGR()
     else if(View==5) MemorialGR();
     else if(View==6) ArmyPage();
     else HistoryPage();
-    Headline.SetText(TitleGR,View==0 ? WarTab : (View==1 || View==2 ? LocationGR(RegionIndex) : HeadingGR));
+    Headline.SetText(TitleGR,View==0 ? WarTab : ((View==1 || View==2) ? LocationGR(RegionIndex) : HeadingGR));
     OffsetGR=Clamp(OffsetGR,0,Max(0,ItemsGR.Length-1)/8*8);
     RowCount=Min(8,ItemsGR.Length-OffsetGR);
     RailGR.PrintGR(-757,-282,569,HeadingGR @ "  /  " @ ItemsGR.Length,26);

@@ -123,7 +123,9 @@ simulated function Badge(int PX,int PY,int Extent,string PathGR,optional string 
     Pic.SetPosition(PX,PY);
     Pic.SetSize(Extent,Extent);
     Pic.LoadImage(PathGR);
-    Pic.SetColor(Hex);
+    // A Scaleform color transform flattens multitone rank and faction art.
+    // Keep the original texture and tint only the small baseline below it.
+    Block(PX+Extent/5,PY+Extent-1,Extent*3/5,2,Hex);
     Pic.Show();
 }
 
