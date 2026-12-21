@@ -42,6 +42,9 @@
               <debug_text text="'LC-PROBE assigned commander=%1 owner=%2 leadHasWing=%3 wingOrder=%4 leadOrder=%5'.[@$Wing.commander.idcode, @$Wing.trueowner.id, @$Lead.subordinates.indexof.{$Wing}, @$Wing.order.id, @$Lead.order.id]"/>
               <signal_cue cue="CheckAssignment"/>
             </do_if>
+            <do_else>
+              <signal_cue cue="VisitSeat"/>
+            </do_else>
           </actions>
         </cue>
         <cue name="CheckAssignment">
@@ -55,6 +58,88 @@
               <remove_object_commander object="$Wing"/>
             </do_if>
             <debug_text text="'LC-PROBE after remove commander=%1 leadHasWing=%2'.[@$Wing.commander.idcode, @$Lead.subordinates.indexof.{$Wing}]"/>
+            <signal_cue cue="VisitSeat"/>
+          </actions>
+        </cue>
+        <cue name="VisitSeat">
+          <conditions>
+            <event_cue_signalled/>
+          </conditions>
+          <actions>
+            <set_value name="$Origin" exact="@player.ship"/>
+            <do_if value="@$Origin.isplayerowned and @$Lead.isoperational">
+              <set_value name="$Owner" exact="$Lead.trueowner"/>
+              <debug_text text="'LC-PROBE trying teleport with control to %1, owner=%2, pilot=%3'.[$Lead.idcode, $Owner.id, @$Lead.assignedpilot.name]"/>
+              <teleport_player object="$Lead" control="true" instant="true"/>
+              <signal_cue cue="CheckSeat"/>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="CheckSeat">
+          <conditions>
+            <event_cue_signalled/>
+          </conditions>
+          <delay exact="8s"/>
+          <actions>
+            <debug_text text="'LC-PROBE foreign seat target=%1 owner=%2 context=%3 seat=%4 controlled=%5'.[@$Lead.idcode, @$Lead.trueowner.id, @player.ship.idcode, @player.occupiedship.idcode, @player.controlled.idcode]"/>
+            <do_if value="player.controlled != $Lead and @$Origin.isoperational">
+              <teleport_player object="$Origin" control="true" instant="true"/>
+              <signal_cue cue="TrialLoan"/>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="TrialLoan">
+          <conditions>
+            <event_cue_signalled/>
+          </conditions>
+          <delay exact="5s"/>
+          <actions>
+            <find_ship_by_true_owner name="$LoanCandidates" space="$Origin.sector" faction="faction.argon"
+              class="[class.ship_s, class.ship_m]" multiple="true" sortbydistanceto="$Origin"/>
+            <do_for_each name="$Candidate" in="$LoanCandidates">
+              <do_if value="$Candidate.isoperational and not $Candidate.commander and not $Candidate.subordinates.count">
+                <set_value name="$Loan" exact="$Candidate"/>
+                <break/>
+              </do_if>
+            </do_for_each>
+            <do_if value="@$Loan.isoperational and player.ship == $Origin">
+              <set_value name="$LoanOwner" exact="$Loan.trueowner"/>
+              <debug_text text="'LC-PROBE loan baseline ship=%1 owner=%2 order=%3 pilot=%4'.[$Loan.idcode, $LoanOwner.id, @$Loan.order.id, @$Loan.assignedpilot.name]"/>
+              <set_owner object="$Loan" faction="faction.player" overridenpc="true"/>
+              <debug_text text="'LC-PROBE loan granted ship=%1 owner=%2 order=%3 pilot=%4'.[$Loan.idcode, $Loan.trueowner.id, @$Loan.order.id, @$Loan.assignedpilot.name]"/>
+              <do_if value="$Loan.isplayerowned">
+                <teleport_player object="$Loan" control="true" instant="true"/>
+                <signal_cue cue="InspectLoan"/>
+              </do_if>
+            </do_if>
+            <do_else>
+              <debug_text text="'LC-PROBE loan skipped: no eligible ship or player did not return to origin'"/>
+            </do_else>
+          </actions>
+        </cue>
+        <cue name="InspectLoan">
+          <conditions>
+            <event_cue_signalled/>
+          </conditions>
+          <delay exact="8s"/>
+          <actions>
+            <debug_text text="'LC-PROBE loan seat target=%1 owner=%2 context=%3 seat=%4 controlled=%5'.[@$Loan.idcode, @$Loan.trueowner.id, @player.ship.idcode, @player.occupiedship.idcode, @player.controlled.idcode]"/>
+            <do_if value="@$Origin.isoperational">
+              <teleport_player object="$Origin" control="true" instant="true"/>
+              <signal_cue cue="ReturnLoan"/>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="ReturnLoan">
+          <conditions>
+            <event_cue_signalled/>
+          </conditions>
+          <delay exact="5s"/>
+          <actions>
+            <do_if value="@$Loan.isplayerowned and player.ship == $Origin and player.controlled != $Loan">
+              <set_owner object="$Loan" faction="$LoanOwner" overridenpc="true"/>
+              <debug_text text="'LC-PROBE loan returned ship=%1 owner=%2 order=%3 pilot=%4'.[@$Loan.idcode, @$Loan.trueowner.id, @$Loan.order.id, @$Loan.assignedpilot.name]"/>
+            </do_if>
           </actions>
         </cue>
       </cues>

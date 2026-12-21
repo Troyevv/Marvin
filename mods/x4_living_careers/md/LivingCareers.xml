@@ -55,7 +55,8 @@
                 primarypurpose="purpose.fight" jobtags="tag.military" class="[class.ship_m, class.ship_l, class.ship_xl]"
                 multiple="true" sortbygatedistancefrom="player.entity"/>
               <do_for_each name="$Candidate" in="$Candidates">
-                <do_if value="@($Candidate.isoperational and $Candidate.assignedpilot and ($Candidate.order.id == 'Patrol' or $Candidate.order.id == 'Escort'))">
+                <do_if value="$Candidate.isoperational and $Candidate.assignedpilot
+                  and (@$Candidate.order.id == 'Patrol' or @$Candidate.order.id == 'Escort')">
                   <set_value name="$Commander" exact="$Candidate"/>
                   <write_to_logbook category="upkeep" title="{1950311,3}"
                     text="{1950311,6}.[$Commander.knownname, $Commander.idcode]" object="$Commander" interaction="showonmap" faction="faction.argon.name"/>
@@ -105,7 +106,7 @@
           <do_if value="not $Target">
             <set_value name="$Target" exact="@Service.$Commander.commander"/>
           </do_if>
-          <do_if value="not @($Target.isclass.ship and $Target.isoperational)">
+          <do_if value="not @$Target.isclass.ship or not @$Target.isoperational">
             <set_value name="$Target" exact="null"/>
           </do_if>
         </do_elseif>
