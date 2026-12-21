@@ -39,7 +39,8 @@ static function EventListenerReturn OnResearchCompleted(Object EventData, Object
     local XComGameState_Tech Tech;
 
     Tech = XComGameState_Tech(EventData);
-    if (Tech != none && Tech.GetMyTemplateName() == 'MagnetizedWeapons')
+    if (Tech != none && (Tech.GetMyTemplateName()=='MagnetizedWeapons' || Tech.GetMyTemplateName()=='PlasmaRifle' ||
+        Tech.GetMyTemplateName()=='PlatedArmor' || Tech.GetMyTemplateName()=='PoweredArmor'))
         class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.Publish();
 
     return ELR_NoInterrupt;

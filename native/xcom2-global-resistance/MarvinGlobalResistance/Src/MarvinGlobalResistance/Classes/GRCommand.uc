@@ -108,7 +108,7 @@ static function Display(optional int BattleID)
     local GRCommand Panel;
     local UIScreen Host;
     local GRWarState StateGR;
-    if(`HQPRES==none || `XCOMHQ==none || `XCOMHQ.CurrentlyInFlight) return;
+    if(`HQPRES==none || `XCOMHQ==none || `XCOMHQ.IsCurrentlyInFlight()) return;
     Host=`SCREENSTACK.GetCurrentScreen();
     if(Host==none || (!Host.IsA('UIStrategyMap') && !Host.IsA('UIFacilityGrid'))) return;
     StateGR=class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
@@ -126,32 +126,32 @@ static function Display(optional int BattleID)
     `SCREENSTACK.Push(Panel);
 }
 
-simulated function UIButton MakeButton(string LabelGR,int X,int Y)
+simulated function UIButton MakeButton(string LabelGR,int PosX,int PosY)
 {
     local UIButton B;
     B=Spawn(class'UIButton',self);
     B.InitButton(,LabelGR,ClickGR);
     B.SetResizeToText(true);
     B.AnchorCenter();
-    B.SetPosition(X,Y);
+    B.SetPosition(PosX,PosY);
     return B;
 }
 
-simulated function UIText MakeText(int X,int Y,int Span)
+simulated function UIText MakeText(int PosX,int PosY,int Span)
 {
     local UIText T;
     T=Spawn(class'UIText',self).InitText();
     T.AnchorCenter();
-    T.SetPosition(X,Y);
+    T.SetPosition(PosX,PosY);
     T.SetWidth(Span);
     T.DisableNavigation();
     return T;
 }
 
-simulated function Box(int X,int Y,int Span,int Depth,string Tint)
+simulated function Box(int PosX,int PosY,int Span,int Depth,string Tint)
 {
     local UIBGBox BG;
-    BG=Spawn(class'UIBGBox',self).InitBG(,X,Y,Span,Depth);
+    BG=Spawn(class'UIBGBox',self).InitBG(,PosX,PosY,Span,Depth);
     BG.AnchorCenter();
     BG.SetBGColor(Tint);
     BG.DisableNavigation();
@@ -305,15 +305,15 @@ simulated function GRWarState.GRFormation ForceAt(int I,int Slot)
 simulated function ForceRow(int I,int Slot,optional bool WithPlace)
 {
     local GRWarState.GRFormation F;
-    local string Role;
+    local string Duty;
     F=ForceAt(I,Slot);
-    Role=WithPlace ? LocationGR(I) : (Slot%2==0 ? Field : Resting);
-    AddRow((Slot<2 ? TagRF : TagAD) @ "#" $ F.Id $ "   /   " $ Role $ "   /   " $ W.Ready(F.Id) $ "/" $ F.Strength,I*4+Slot);
+    Duty=WithPlace ? LocationGR(I) : (Slot%2==0 ? Field : Resting);
+    AddRow((Slot<2 ? TagRF : TagAD) @ "#" $ F.Id $ "   /   " $ Duty $ "   /   " $ W.Ready(F.Id) $ "/" $ F.Strength,I*4+Slot);
 }
 
 simulated function int HoursLeft()
 {
-    return Clamp(Ceil(float(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInSeconds(W.NextStepTime,
+    return Clamp(FCeil(float(class'X2StrategyGameRulesetDataStructures'.static.DifferenceInSeconds(W.NextStepTime,
         class'XComGameState_GeoscapeEntity'.static.GetCurrentTime()))/3600.0),0,6);
 }
 
@@ -322,7 +322,8 @@ simulated function GRMissionSite CurrentSite()
     local GRMissionSite Site;
     if(!FromMap || RegionIndex<0 || RegionIndex>=W.Regions.Length || W.Regions[RegionIndex].Site.ObjectID<=0) return none;
     Site=GRMissionSite(`XCOMHISTORY.GetGameStateForObjectID(W.Regions[RegionIndex].Site.ObjectID));
-    return Site!=none && Site.ConflictId==ActiveBattle && Site.IsLive() ? Site : none;
+    if(Site!=none && Site.ConflictId==ActiveBattle && Site.IsLive()) return Site;
+    return none;
 }
 
 simulated function RegionPage()
@@ -372,7 +373,7 @@ simulated function RegionPage()
         {
             Speed=`XCOMHQ.MaxSpeedFlying;
             Distance=`XCOMHQ.GetDistance(`XCOMHQ.Get2DLocation(),`XCOMHQ.GetClosestWrappedCoordinate(`XCOMHQ.Get2DLocation(),Site.Get2DLocation()));
-            if(Speed>0) Body $= "<br>" $ Arrival @ Max(1,Ceil(1.414*Distance/Speed*`XCOMHQ.InFlightTimeScale/3600.0)) @ Hours;
+            if(Speed>0) Body $= "<br>" $ Arrival @ Max(1,FCeil(1.414*Distance/Speed*`XCOMHQ.InFlightTimeScale/3600.0)) @ Hours;
             Go.SetText(View==5 ? DeployTab : DetailsTab);
             Go.Show();
         }
@@ -578,7 +579,7 @@ simulated function ClickGR(UIButton B)
             W=class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
             if(W==none) return;
             Site=CurrentSite();
-            if(Site==none || `XCOMHQ.CurrentlyInFlight) return;
+            if(Site==none || `XCOMHQ.IsCurrentlyInFlight()) return;
             CloseScreen();
             Site.ConfirmSelection();
         }

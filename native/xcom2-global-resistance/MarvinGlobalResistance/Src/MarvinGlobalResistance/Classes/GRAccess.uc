@@ -20,14 +20,14 @@ function Refresh()
     local UIButton B;
     local GRWarState W;
     local int I,Count;
-    local bool First;
+
     if(`HQPRES==none || `XCOMHQ==none) return;
     Screen=`SCREENSTACK.GetCurrentScreen();
     if(Screen==none || (!Screen.IsA('UIStrategyMap') && !Screen.IsA('UIFacilityGrid'))) return;
     B=UIButton(Screen.GetChildByName('GRAccess',false));
     if(B==none) return;
     W=class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
-    if(`XCOMHQ.CurrentlyInFlight || `XCOMHQ.bReturningFromMission)
+    if(`XCOMHQ.IsCurrentlyInFlight() || `XCOMHQ.bReturningFromMission)
     {
         B.Hide();
         return;
@@ -38,14 +38,18 @@ function Refresh()
     {
         class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.UpdateDLC();
         W=class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
-        First=W!=none && W.Sectors.Length>0;
     }
     if(W==none || W.SchemaVersion!=2 || W.Sectors.Length==0 || W.Sectors.Length!=W.Regions.Length) return;
     for(I=0;I<W.Regions.Length;++I)
         if(W.Regions[I].ConflictId>0 && W.Contact(I)) ++Count;
     B.SetText(class'GRCommand'.default.TitleGR $ "  //  " $ Count);
     B.Show();
-    if(First) class'GRCommand'.static.Display();
+    if(Screen.IsA('UIStrategyMap') && class'X2DownloadableContentInfo_MarvinGlobalResistance'.default.bOpenOnMap &&
+        !class'X2DownloadableContentInfo_MarvinGlobalResistance'.default.Opened && class'CHHelpers'.static.GeoscapeReadyForUpdate())
+    {
+        class'X2DownloadableContentInfo_MarvinGlobalResistance'.default.Opened=true;
+        class'GRCommand'.static.Display();
+    }
 }
 
 function Open(UIButton Button)

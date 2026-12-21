@@ -8,6 +8,8 @@ const MaxStepsPerUpdate = 4;
 
 var config bool bExportToGameLog;
 var config bool bEnableExistingCampaign;
+var config bool bOpenOnMap;
+var config bool Opened;
 var config bool bTraceAcceptance;
 // Mutable class default for this runtime only. Reset on campaign start and load. Never call SaveConfig.
 var private config string ExportSession;
@@ -27,6 +29,7 @@ static event InstallNewCampaign(XComGameState StartState)
     War.SchemaVersion = SaveVersion;
     War.CampaignKey = `FXSLIVE.GetGUID();
     War.NextConflictId = 1;
+    default.Opened=false;
     default.TestPauseConflict = 0;
     default.ExportSession = "";
 }
@@ -60,6 +63,15 @@ static function bool IsDue(TDateTime Due, TDateTime Now)
     return !class'X2StrategyGameRulesetDataStructures'.static.LessThan(Now, Due);
 }
 
+static function bool SafeToStart()
+{
+    local XComGameState_Skyranger Transport;
+    if(`XCOMHQ==none || `XCOMHQ.IsCurrentlyInFlight() || `XCOMHQ.bReturningFromMission ||
+        !class'CHHelpers'.static.GeoscapeReadyForUpdate() || !CanStart()) return false;
+    Transport=`XCOMHQ.GetSkyranger();
+    return Transport==none || !Transport.IsCurrentlyInFlight();
+}
+
 static event UpdateDLC()
 {
     local GRWarState War;
@@ -68,8 +80,7 @@ static event UpdateDLC()
     local int Steps;
     if (`XCOMHQ == none || `XCOMHQ.bReturningFromMission) return;
     War = FindWar();
-    if (War == none && default.bEnableExistingCampaign && CanStart() && !`XCOMHQ.CurrentlyInFlight &&
-        `XCOMHQ.SelectedDestination.ObjectID==0 && !class'GRFronts'.static.Locked())
+    if (War == none && default.bEnableExistingCampaign && SafeToStart() && !class'GRFronts'.static.Locked())
     {
         Pending=class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("GR: enable in existing campaign");
         InstallNewCampaign(Pending);
@@ -88,7 +99,7 @@ static event UpdateDLC()
     Now = class'XComGameState_GeoscapeEntity'.static.GetCurrentTime();
     if (War.Sectors.Length == 0)
     {
-        if (!CanStart() || `XCOMHQ.CurrentlyInFlight || `XCOMHQ.SelectedDestination.ObjectID > 0) return;
+        if (!SafeToStart()) return;
     }
     else if (War.SchemaVersion != SaveVersion || War.Sectors.Length != War.Regions.Length ||
              !IsDue(War.NextStepTime, Now)) return;
@@ -115,6 +126,7 @@ static event UpdateDLC()
 
 static event OnLoadedSavedGameToStrategy()
 {
+    default.Opened=false;
     default.TestPauseConflict = 0;
     default.ExportSession = "";
     Publish();
@@ -126,6 +138,7 @@ static event OnLoadedSavedGameToTactical()
     local XComGameState_BattleData Battle;
 
     // A tactical rewind can return to strategy without a strategy load callback.
+    default.Opened=false;
     default.TestPauseConflict = 0;
     default.ExportSession = "";
     Battle = XComGameState_BattleData(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_BattleData', true));
@@ -150,50 +163,47 @@ static event OnLoadedSavedGameToTactical()
     }
 }
 
+static function string FormationData(GRWarState War,GRWarState.GRFormation F)
+{
+    return "[" $ F.Id $ "," $ F.Strength $ "," $ War.Ready(F.Id) $ "," $ F.Losses $ "]";
+}
+
 static function Publish()
 {
     local GRWarState War;
-    local GRWarState.GRRegion Region;
+    local GRWarState.GRRegion R;
+    local GRWarState.GRSector S;
     local string Message;
-    local bool bMagnetic;
-    local int i;
-
-    if (!default.bExportToGameLog)
-        return;
-
-    War = FindWar();
-    if (War == none || War.SchemaVersion != SaveVersion || War.Regions.Length != 2)
-        return;
-
-    if (default.ExportSession == "")
-        default.ExportSession = `FXSLIVE.GetGUID();
-
-    if (default.bTraceAcceptance)
-        class'GRWarTests'.static.TraceStrategy(War);
-    bMagnetic = MagneticResearch() != none;
-    Message = "{\"version\":1,\"campaign\":\"" $ War.CampaignKey $
-        "\",\"session\":\"" $ default.ExportSession $ "\",\"step\":" $ War.Step $
-        ",\"magnetic\":" $ (bMagnetic ? "true" : "false") $ ",\"regions\":[";
-    for (i = 0; i < War.Regions.Length; ++i)
+    local int I;
+    if(!default.bExportToGameLog) return;
+    War=FindWar();
+    if(War==none || War.SchemaVersion!=2 || War.Sectors.Length==0 || War.Sectors.Length!=War.Regions.Length) return;
+    if(default.ExportSession=="") default.ExportSession=`FXSLIVE.GetGUID();
+    Message="{\"version\":2,\"campaign\":\"" $ War.CampaignKey $ "\",\"session\":\"" $ default.ExportSession $
+        "\",\"revision\":" $ War.Revision $ ",\"step\":" $ War.Step $ ",\"capacity\":" $ War.Rules.Capacity $
+        ",\"weapon\":" $ class'GRFronts'.static.WeaponTier() $ ",\"armor\":" $ class'GRFronts'.static.ArmorTier() $
+        ",\"force_level\":" $ class'GRFronts'.static.ForceLevel() $ ",\"supply_pct\":" $ War.Rate() $ ",\"regions\":[";
+    for(I=0;I<War.Regions.Length;++I)
     {
-        Region = War.Regions[i];
-        if (i > 0)
-            Message $= ",";
-        Message $= "{\"region\":\"" $ string(Region.RegionTemplate) $ "\",\"control\":" $ Region.Control $
-            ",\"conflict\":" $ Region.ConflictId $ ",\"round\":" $ Region.CombatRound $
-            ",\"advantage\":" $ Region.Advantage $ ",\"resistance_initiated\":" $
-            (Region.bResistanceInitiated ? "true" : "false") $ ",\"last_conflict\":" $ Region.LastConflictId $
-            ",\"last_winner\":" $ Region.LastWinner $ ",\"resistance\":" $ FormationJson(Region.Resistance) $
-            ",\"advent\":" $ FormationJson(Region.Advent) $ "}";
+        R=War.Regions[I];
+        S=War.Sectors[I];
+        if(I>0) Message $= ",";
+        Message $= "{\"region\":\"" $ string(R.RegionTemplate) $ "\",";
+        if(War.Contact(I))
+        {
+            Message $= "\"control\":" $ R.Control $ ",\"conflict\":" $ R.ConflictId $ ",\"round\":" $ R.CombatRound $
+                ",\"advantage\":" $ R.Advantage $ ",\"forces\":[" $ FormationData(War,R.Resistance) $
+                "," $ FormationData(War,S.Militia.Reserve) $ "," $ FormationData(War,R.Advent) $
+                "," $ FormationData(War,S.Garrison.Reserve) $ "]}";
+        }
+        else
+        {
+            Message $= "\"as_of\":" $ S.IntelStep $ ",\"band\":" $ S.ReportControl $
+                ",\"resistance_min\":" $ (S.ReportR/5)*5 $ ",\"advent_min\":" $ (S.ReportA/5)*5 $
+                ",\"fighting\":" $ (S.ReportBattle ? "true" : "false") $ "}";
+        }
     }
-    CHReleaseLog("MARVIN_GR_V1 " $ Message $ "]}", 'MarvinGlobalResistance');
-}
-
-static function string FormationJson(GRWarState.GRFormation Formation)
-{
-    return "{\"id\":" $ Formation.Id $ ",\"strength\":" $ Formation.Strength $
-        ",\"experience\":" $ Formation.Experience $ ",\"losses\":" $ Formation.Losses $
-        ",\"recruits\":" $ Formation.Recruits $ "}";
+    if(Len(Message)<4090) CHReleaseLog("MARVIN_GR_V2 " $ Message $ "]}",'MarvinGlobalResistance');
 }
 
 exec function GRPublish()
@@ -233,6 +243,7 @@ static event OnPostMission()
     class'GRTrip'.static.Apply(FindWar());
     // A transfer can change the roster at the same six-hour step. As on
     // save load, publish the restored strategy baseline in a fresh session.
+    default.Opened=false;
     default.TestPauseConflict = 0;
     default.ExportSession = "";
     Publish();
