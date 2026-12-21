@@ -32,6 +32,8 @@ ColumnLayout {
     property string feedback:""
     readonly property bool history:tab==="history"
     readonly property bool opportunities:tab==="options" && !preview
+    readonly property bool freeFlight:assistant && plan.status==="empty" && !plan.options?.length &&
+        !plan.engineering?.length && !plan.paused?.length && !history && !preview
     readonly property bool technical:rows[0]?.kind==="acquire_materials" && !list.selecting
     readonly property bool running:active && !editing && !preview && tab==="plan"
     readonly property var materials:(preview?.materials || plan.materials || []).slice().sort((a,b)=>(b.deficit||0)-(a.deficit||0))
@@ -176,7 +178,7 @@ ColumnLayout {
                 root.preview=null
                 root.chosen=root.chosen.filter(k=>data.options.some(o=>o.key===k))
                 if(!data.options.some(o=>o.key===root.pinned && o.verified))root.pinned=""
-                if(!root.tab)root.switchTab(root.active || !root.assistant && root.paused ? "plan":"options")
+                if(!root.tab)root.switchTab(root.freeFlight || root.active || !root.assistant && root.paused ? "plan":"options")
                 if(root.opportunities)root.editing=!root.active
             } else {
                 root.preview=data
@@ -241,12 +243,13 @@ ColumnLayout {
                     Txt {
                         Layout.fillWidth:true;size:14;color:FlightTheme.ink;strong:true
                         text:root.history?"ИСТОРИЯ  /  ПАУЗА":root.preview?"ПРОВЕРКА  /  "+(root.verbs[root.operation]||"Проверка"):
-                            root.opportunities?"ЛОКАЛЬНЫЕ ВОЗМОЖНОСТИ":root.active?"ТЕКУЩЕЕ ДЕЙСТВИЕ":root.stages[root.plan.status]||""
+                            root.opportunities?"ЛОКАЛЬНЫЕ ВОЗМОЖНОСТИ":root.freeFlight?"СВОБОДНЫЙ ПОЛЁТ":root.active?"ТЕКУЩЕЕ ДЕЙСТВИЕ":root.stages[root.plan.status]||""
                     }
                     Txt {
                         objectName:"planAction";Layout.fillWidth:true;strong:true;size:root.width<990?24:root.wide?36:30;color:FlightTheme.paper
                         text:root.history?"Решения и подтверждения":root.preview?
                             (root.operation==="revise"?"Что меняется":root.technical && root.operation==="start"?(root.rows[0]?.target.title||"Инженерия"):(root.verbs[root.operation]||"Проверка")):
+                            root.freeFlight?(root.opportunities?"Нет доступных целей":"Нет активного плана"):
                             root.opportunities?(root.active?"План уже выполняется":"Выберите цель"):
                             root.editing?"Измените оставшиеся остановки":root.active?root.next?.instruction||"":
                             root.paused?"План на паузе":root.plan.status==="empty"?"Нет активного плана":root.stages[root.plan.status]||""
@@ -268,8 +271,9 @@ ColumnLayout {
                         }
                     }
                     Txt {
-                        visible:root.opportunities;Layout.fillWidth:true;color:FlightTheme.bright
-                        text:root.active?"Поставьте текущий план на паузу, чтобы начать другой.":
+                        visible:root.freeFlight || root.opportunities;Layout.fillWidth:true;color:FlightTheme.bright
+                        text:root.freeFlight?"Навигация, журнал экспедиции и полевой прибор работают без плана. Маршрут задаётся на карте Галактики в игре.":
+                            root.active?"Поставьте текущий план на паузу, чтобы начать другой.":
                             "Выберите принятые курьерские задания справа или активную инженерную цель текущего корабля."
                     }
                     Repeater {
@@ -470,7 +474,7 @@ ColumnLayout {
                         text:root.technical?"Инженерная ведомость":"Инженерия в «Корабле»";onClicked:root.ledger()
                     }
                     Txt {
-                        visible:!root.history && !root.running && !root.technical
+                        visible:!root.freeFlight && !root.history && !root.running && !root.technical
                         Layout.fillWidth:true;size:14;color:FlightTheme.muted
                         text:root.preview && root.operation==="cancel"?"Будет отменён только местный план. Миссии и цель сопровождения сохранятся.":
                             root.editing?"Можно закрепить порт первым. Затем учитываются срочность, текущая система, маршрут и число сдач. Время пути неизвестно.":
@@ -483,7 +487,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.preferredWidth:root.width*.39;Layout.minimumWidth:Math.min(315,root.width*.45);Layout.fillHeight:true;spacing:7
             Txt {
-                text:root.history?"ПОСЛЕДНИЕ РЕШЕНИЯ":root.editing && !root.preview?
+                text:root.history?"ПОСЛЕДНИЕ РЕШЕНИЯ":root.freeFlight?(root.opportunities?"ЦЕЛИ":"ЭТАПЫ ПЛАНА"):root.editing && !root.preview?
                     "К ВЫБОРУ   /   "+root.chosen.length+" ИЗ "+(root.plan.options||[]).length:
                     "ЭТАПЫ ПЛАНА   /   "+root.completed+" ИЗ "+root.rows.length
                 size:13;strong:true;color:FlightTheme.ink
@@ -508,7 +512,8 @@ ColumnLayout {
                 ScrollBar.vertical:ScrollBar {}
                 Txt {
                     anchors.fill:parent;visible:list.count===0;color:FlightTheme.muted
-                    text:root.history?"Пока нет решений":!list.selecting?"Здесь появятся этапы выбранного плана.":"Нет активных курьерских заданий с подтверждённым типом. Остальные доступны в разделе «Все миссии»."
+                    text:root.freeFlight?(root.opportunities?"Здесь появятся принятые курьерские задания и активные инженерные цели текущего корабля.":"Этапы появятся, когда вы примете план. Пробы и находки доступны в разделе «Исследования»."):
+                         root.history?"Пока нет решений":!list.selecting?"Здесь появятся этапы выбранного плана.":"Нет активных курьерских заданий с подтверждённым типом. Остальные доступны в разделе «Все миссии»."
                 }
                 delegate:FlightFrame {
                     id:station
@@ -597,7 +602,7 @@ ColumnLayout {
         }
     }
     RowLayout {
-        Layout.fillWidth:true;visible:!!root.plan.status && !root.history && (!root.opportunities || !root.active);enabled:!root.busy && !root.error
+        Layout.fillWidth:true;visible:!!root.plan.status && !root.freeFlight && !root.history && (!root.opportunities || !root.active);enabled:!root.busy && !root.error
         FlightButton {
             objectName:"planConfirm";selected:true
             text:root.preview?(root.verbs[root.operation]||"Проверка"):root.editing?"Рассчитать порядок":root.paused?"Продолжить":root.active?(root.technical?"Открыть ведомость":"Изменить план"):"Новый план"

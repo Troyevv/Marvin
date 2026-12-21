@@ -197,6 +197,18 @@ def run(panel, channel, theme, open_command):
     seed = [dict(fields, event=event) for event, fields in LOGIN]
     append(*seed, dict(event="Loadout", Ship="python", ShipID=42, Modules=[]), *visits, initial=True)
     assert not panel.flight.view()["primary"]
+    open_command()
+    panel.selectFlightSection("advice")
+    until(lambda: plan_ready() and find("planAction").isVisible(), "no plan")
+    assert overview()["status"] == "empty"
+    capture(command, "00-free-flight")
+    assert find("planAction").property("text") == "Нет активного плана"
+    assert not find("planConfirm").isVisible()
+    click("assistantTab_options")
+    assert find("planAction").property("text") == "Нет доступных целей"
+    assert not find("planConfirm").isVisible()
+    click("flightCloseButton")
+    assert not panel.flight.view()["primary"] and not overview()["history"]
     deadline = datetime.now(UTC) + timedelta(minutes=12)
     tasks = []
     for i, index in enumerate((0, 0, 4, 1, 2)):

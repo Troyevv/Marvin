@@ -449,6 +449,86 @@ class Plan(FlightFixture):
         self.assertTrue(self.page()["flight"]["assistant"]["attention"])
 
 
+class Expedition(FlightFixture):
+    def setUp(self):
+        from marvin.edgpt.descriptor import SCHEMA
+        super().setUp(schemas={"edgpt": (SCHEMA[0], SCHEMA[1][:10])})
+
+    def test_v10_open_expedition_continues_without_a_plan(self):
+        from marvin.edgpt.galaxy import GalaxySearch
+        from marvin.edgpt.live import Cockpit
+        from test_edgpt_science import SYSTEM, example
+        from test_edgpt_stations import ipc
+        from test_edgpt_surface import event, fix
+
+        def trip(action="expedition", **fields):
+            cmd = ipc(action, pilot=self.page()["flight"]["context"], **fields)
+            with patch("marvin.edgpt.knowledge.now", return_value=self.clock.isoformat()):
+                return GalaxySearch(self.module).expedition(cmd)
+
+        def archive():
+            return [self.store.db.execute(query).fetchall() for query in (
+                "SELECT seq, raw FROM observations ORDER BY seq",
+                "SELECT id, offset, events FROM generations ORDER BY id",
+                "SELECT * FROM replay_cursors ORDER BY consumer, version",
+                "SELECT revision FROM projection_control",
+                "SELECT * FROM knowledge_expeditions ORDER BY id")]
+
+        def reopen():
+            self.collector.close()
+            self.store.close()
+            self.store = self.module.store = Store(self.logs.parent, "edgpt")
+            self.addCleanup(self.store.close)
+            self.module.game = GameData(self.store)
+            self.collector = Collector(self.store, self.logs)
+            self.tracker = Cockpit(self.module)
+            self.scan()
+            reply = self.page(after=-1, context="")
+            self.assertFalse(reply["cards"])
+            self.assertIsNone(reply["flight"].get("assistant"))
+            self.assertEqual(self.plan()["status"], "empty")
+            return reply["flight"]
+
+        self.assertEqual(self.store.db.execute("PRAGMA user_version").fetchone()[0], 10)
+        key = trip("begin_expedition", trip_name="Дальний путь")["entry"]
+        route = self.route_stops()
+        route[0]["StarSystem"] = SYSTEM
+        self.append(*example(), ("NavRoute", {"Route": route}))
+        fix(self, 0, "Log")
+        fix(self, 600, "Sample")
+        fix(self, 700)
+        before = self.page()["flight"]
+        self.assertEqual(before["route"]["remaining_jumps"], 7)
+        self.assertEqual(before["exobiology"]["count"], 2)
+        original = archive()
+
+        flight = reopen()
+        self.assertEqual(self.store.db.execute("PRAGMA user_version").fetchone()[0], 11)
+        self.assertEqual(archive(), original)
+        self.assertEqual(flight["route"], before["route"])
+        self.assertEqual(trip()["summary"]["resume"]["progress"], 2)
+        self.module.state = "stopped"
+        stopped = self.page()["flight"]
+        self.assertFalse(stopped["active"])
+        self.assertIsNone(stopped["primary"])
+        with self.assertRaisesRegex(ValueError, "source_unavailable"):
+            self.plan()
+        self.module.state = "running"
+        fix(self, 1101)
+        self.assertTrue(self.page()["flight"]["exobiology"]["ready"])
+        self.append(event("Analyse"), event("Analyse"))
+        self.assertIsNone(self.page()["flight"].get("exobiology"))
+        self.assertEqual(trip()["summary"]["aboard"], 1)
+
+        self.append(("Loadout", dict(Ship="asp", ShipID=43, Modules=[])))
+        self.assertFalse(self.page()["dashboard"]["route"])
+        self.append(("NavRoute", {"Route": route}), ("FSDJump", route[1]))
+        self.assertEqual(reopen()["route"]["remaining_jumps"], 6)
+        summary = trip()["summary"]
+        self.assertEqual((summary["active"], summary["aboard"]), (key, 1))
+        self.assertFalse(self.store.db.execute("SELECT 1 FROM activity_plans").fetchone())
+
+
 class PlanTransport(unittest.TestCase):
     def test_command_guidance_and_hud_over_runtime_ipc(self):
         script = Path(__file__).with_name("test_flight_host.py").resolve()
@@ -467,4 +547,4 @@ class PlanTransport(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertTrue((output / theme / "replay.json").is_file())
-                self.assertEqual(len(list((output / theme).glob("*.png"))), 12)
+                self.assertEqual(len(list((output / theme).glob("*.png"))), 13)
