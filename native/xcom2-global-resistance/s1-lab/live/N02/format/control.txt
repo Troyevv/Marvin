@@ -1,0 +1,14 @@
+[base2]
+75570865B9A398E54B9F366BDB1C1132180C915B20653ED02241085DB88B2EBA
+X2WOTCCommunityHighlander
+DLC2CommunityHighlander
+Trial323
+base2 exit 1 lost capture samples 30 sec 11.0
+[0008.58] ScriptLog: S1T load 0
+[0010.21] Warning: Invalid movie stream data for TextureMovie CIN_Avenger.CIN_Council_loop
+
+[charge2]
+[0012.61] Warning: Invalid movie stream data for TextureMovie CIN_Avenger.CIN_Council_loop
+
+[batch]
+[0012.64] Warning: Invalid movie stream data for TextureMovie CIN_Avenger.CIN_Council_loop
