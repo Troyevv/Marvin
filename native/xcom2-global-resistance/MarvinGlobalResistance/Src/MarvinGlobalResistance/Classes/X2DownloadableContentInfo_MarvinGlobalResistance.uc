@@ -158,11 +158,12 @@ static event OnLoadedSavedGameToTactical()
     }
     CHReleaseLog("MARVIN_GR_RESUME " $ Deployment.ConflictId @ Deployment.Slots.Length @ int(Deployment.bBound), 'MarvinGlobalResistance');
     // LoadTacticalGame calls HideLoadingScreen only while a movie is playing.
-    // On a cold resume it can have ended before this tick. Restore rendering
-    // just for our saved mission without stopping any playing cinematic.
+    // Cold loads can end the movie before this tick. Use the complete
+    // presentation cleanup (including StopMovie for a loading Bink).
+    // Rendering alone leaves the loading soundtrack playing.
     if (!class'XComEngine'.static.IsAnyMoviePlaying())
     {
-        class'Helpers'.static.SetGameRenderingEnabled(true, 0);
+        `PRES.HideLoadingScreen();
         CHReleaseLog("MARVIN_GR_RENDER " $ Deployment.ConflictId, 'MarvinGlobalResistance');
     }
 }
