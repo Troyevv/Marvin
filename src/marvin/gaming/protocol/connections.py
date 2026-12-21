@@ -105,6 +105,8 @@ class Connections:
         self.lock = RLock()
         self.items = {}
         self.health = {}
+        self.file_warnings = {}
+        self.initial_offsets = {}
         self.cursors = {}
         self.changed = None
         self.active = True
@@ -244,6 +246,8 @@ class Connections:
                 else:
                     self.items[item.id] = item
                 self.health.pop(item.id, None)
+                self.file_warnings.pop(item.id, None)
+                self.initial_offsets.pop(item.id, None)
                 self.confirmed.pop(item.id, None)
                 self.offered.pop(item.id, None)
                 if self.changed:

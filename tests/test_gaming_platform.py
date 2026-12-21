@@ -117,6 +117,23 @@ def batch(end=2, count=2, **changes):
 
 
 class Flow(Profile):
+    def test_bad_json_line_does_not_skip_delta_or_hide_gap(self):
+        for adapter in ("journal", "telemetry"):
+            with self.subTest(adapter=adapter):
+                item = self.bind(adapter, producer=adapter)
+                path = Path(item.target.location)
+                read = lambda: lines(self.registry, item, self.registry.authorize(item, "collect"))
+                def row(n):
+                    return batch(n, 1, producer=adapter).model_dump_json().encode() + b"\n"
+                path.write_bytes(row(1) + b"{bad}\n" + row(2) + b"{}\n" + row(4))
+                self.assertTrue(read())
+                self.assertTrue(read())
+                old = current(self.registry, item)
+                self.assertEqual((old.position, old.offset), (2, len(row(1) + b"{bad}\n" + row(2))))
+                with self.assertRaisesRegex(ValueError, "gap"):
+                    read()
+                self.assertEqual(current(self.registry, item), old)
+
     def test_partial_rotation_gap_and_branch(self):
         item = self.grant(self.bind())
         file = Path(item.target.location)
@@ -185,6 +202,77 @@ def xcom_frame(step, *, campaign="10000000-0000-0000-0000-000000000001",
 
 
 class XcomJournal(Profile):
+    def test_bad_prefix_and_failed_commit_are_retryable(self):
+        path = self.root / "Launch.log"
+        path.write_bytes(b"MARVIN_GR_V1 \xff\n")
+        sid = self.registry.configure(command("connect", adapter="journal", producer="global_resistance",
+                                                game_id="steam:268500", folder=str(path)))["source_id"]
+        item = self.registry.items[sid]
+        generation = self.registry.authorize(item, "collect")
+        read = lambda: lines(self.registry, item, generation)
+        with self.assertLogs("marvin.gaming.protocol", "WARNING"):
+            self.assertFalse(read())
+        self.assertIsNone(current(self.registry, item))
+        with path.open("ab") as out:
+            out.write(xcom_frame(1)[1].encode() + b"MARVIN_GR_V1 {}\n" + xcom_frame(2)[1].encode())
+        self.assertTrue(read())
+        old = current(self.registry, item)
+        with patch("marvin.gaming.protocol.collect.suffix", side_effect=OSError("read failure")):
+            with self.assertRaisesRegex(OSError, "read failure"):
+                read()
+        with patch("marvin.gaming.protocol.stream.compact", side_effect=ValueError("commit failed")):
+            with self.assertRaisesRegex(ValueError, "commit failed"):
+                read()
+        self.assertEqual(current(self.registry, item), old)
+        self.assertTrue(read())
+        self.assertEqual(current(self.registry, item).position, 2)
+        self.grant(item, "collect", False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            read()
+
+    def test_bad_between_good_restart_and_unfinished_tail(self):
+        path = self.root / "Launch.log"
+        def good(n):
+            return xcom_frame(n)[1].encode()
+        bad = b"MARVIN_GR_V1 private-invalid\n"
+        prefix = good(1) + bad + good(2)
+        tail = bad * 20 + b"MARVIN_GR_V1 " + b"x" * 4097 + b"\r\n"
+        path.write_bytes(prefix + tail + good(3)[:-1])
+        sid = self.registry.configure(command("connect", adapter="journal", producer="global_resistance",
+                                                game_id="steam:268500", folder=str(path)))["source_id"]
+        def read(reg):
+            item = reg.items[sid]
+            return lines(reg, item, reg.authorize(item, "collect"))
+        item = self.registry.items[sid]
+        self.assertTrue(read(self.registry))
+        with self.assertLogs("marvin.gaming.protocol", "WARNING") as logs:
+            self.assertTrue(read(self.registry))
+            second = current(self.registry, item)
+            self.assertEqual((second.position, second.revision, second.offset), (2, 4, len(prefix)))
+            self.assertFalse(read(self.registry))
+            saved = current(self.registry, item)
+            self.assertEqual(saved.offset, len(prefix + tail))
+            self.assertEqual(saved.view_revision, second.view_revision)
+            self.assertFalse(read(self.registry))
+        self.assertEqual(len(logs.output), 1)
+        self.assertNotIn("private-invalid", logs.output[0])
+        self.assertNotIn(str(path), logs.output[0])
+        self.store.close()
+        with closing(Store(self.root / "profile", "gaming")) as store:
+            restored = Connections(store, self.access, file_scope=self.registry.file_scope)
+            restored.open_file = self.registry.open_file
+            with self.assertNoLogs("marvin.gaming.protocol", "WARNING"):
+                self.assertFalse(read(restored))
+            self.assertEqual(current(restored, restored.items[sid]), saved)
+            with path.open("ab") as out:
+                out.write(b"\n" + good(3))
+            self.assertTrue(read(restored))
+            self.assertTrue(read(restored))
+            self.assertFalse(read(restored))
+            point = current(restored, restored.items[sid])
+            self.assertEqual((point.position, point.revision, point.offset), (3, 6, path.stat().st_size))
+            self.assertEqual(store.db.execute("SELECT COUNT(*) FROM live_facts").fetchone()[0], 3)
+
     def test_partial_duplicate_reload_rotation_and_revocation(self):
         path = self.root / "Launch.log"
         path.write_text("[0000.50] Log: unrelated\n")
@@ -257,9 +345,11 @@ class XcomJournal(Profile):
         example["version"] = 2
         with path.open("a") as out:
             out.write("MARVIN_GR_V1 " + json.dumps(example) + "\n")
-        with self.assertRaises(ValueError):
-            lines(self.registry, item, generation)
-        self.assertEqual(current(self.registry, item), original)
+        with self.assertLogs("marvin.gaming.protocol", "WARNING"):
+            self.assertFalse(lines(self.registry, item, generation))
+        updated = current(self.registry, item)
+        self.assertEqual(updated.offset, path.stat().st_size)
+        self.assertEqual(updated.model_copy(update=dict(offset=original.offset, prefix=original.prefix)), original)
         docs = Path(__file__).parents[1] / "docs/integration/Marvin-Gaming"
         self.assertEqual(json.loads((docs / "xcom2-frame-v1.json").read_text(encoding="utf-8")),
                          xcom2.Frame.model_json_schema())

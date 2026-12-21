@@ -80,12 +80,9 @@ def is_log(game, producer):
     return game == GAME and producer == PRODUCER
 
 
-def batch_from_line(raw, point, stream, seen):
+def batch_from_frame(frame, point, stream, seen):
     from .stream import Batch
 
-    if len(raw) > 4096:
-        raise ValueError("resource_limit")
-    frame = Frame.model_validate_json(raw)
     campaign, session = frame.campaign.hex, frame.session.hex
     revision = frame.step * 2 + int(frame.magnetic)
     same_session = point and (campaign, session) == (point.campaign, point.session)
@@ -102,22 +99,12 @@ def batch_from_line(raw, point, stream, seen):
     )
 
 
-def next_frame(stream, offset, size, point, name, seen):
-    """Scan only the bounded tail if the previous log cursor is unavailable."""
-    if size - offset > MAX_SCAN:
-        stream.seek(size - MAX_SCAN - 1)
-        if stream.read(1) != b"\n":
-            stream.readline(MAX_SCAN)
-    else:
-        stream.seek(offset)
-    while stream.tell() < size:
-        start = stream.tell()
-        raw = stream.readline(MAX_SCAN)
-        if not raw.endswith(b"\n"):
-            return None, start
-        marker = MARKER.match(raw.removeprefix(b"\xef\xbb\xbf"))
-        if marker:
-            found = batch_from_line(marker.string[marker.end():], point, name, seen)
-            if found:
-                return found, stream.tell()
-    return None, stream.tell()
+def start_offset(stream, offset, size):
+    """Align the bounded tail with a real line boundary, even during appends."""
+    if size - offset <= MAX_SCAN:
+        return offset
+    stream.seek(size - MAX_SCAN - 1)
+    if stream.read(1) != b"\n":
+        if not stream.readline(MAX_SCAN).endswith(b"\n"):
+            return offset
+    return stream.tell()
