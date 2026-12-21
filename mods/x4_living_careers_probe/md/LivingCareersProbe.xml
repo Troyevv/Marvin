@@ -151,7 +151,7 @@
           <actions>
             <set_value name="$Representative" exact="@md.$FactionData.{faction.argon}.$Representative"/>
             <do_if value="@$Representative.exists and not @md.LivingCareers.Service.$Active">
-              <signal_cue_instantly cue="md.LivingCareers.Service.Toggle" param="$Representative"/>
+              <signal_cue_instantly cue="md.LivingCareers.Toggle" param="$Representative"/>
               <debug_text text="'LC-PROBE service hired=%1'.[@md.LivingCareers.Service.$Active]"/>
               <signal_cue cue="InspectService"/>
             </do_if>
@@ -167,7 +167,7 @@
           <delay exact="25s"/>
           <actions>
             <debug_text text="'LC-PROBE service assigned=%1 order=%2 hasMission=%3'.[@md.LivingCareers.Service.$Commander.idcode, @md.LivingCareers.Service.$Commander.order.id, md.LivingCareers.Service.hasmission]"/>
-            <signal_cue_instantly cue="md.LivingCareers.Service.Toggle" param="$Representative"/>
+            <signal_cue_instantly cue="md.LivingCareers.Toggle" param="$Representative"/>
             <debug_text text="'LC-PROBE service resigned active=%1 hasMission=%2'.[@md.LivingCareers.Service.$Active, md.LivingCareers.Service.hasmission]"/>
           </actions>
         </cue>
