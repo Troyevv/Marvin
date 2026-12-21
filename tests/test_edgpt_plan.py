@@ -1,4 +1,5 @@
 """EDGPT plans. The Windows job owns these scenarios and the native IPC replay."""
+import json
 import os
 import subprocess
 import sys
@@ -160,6 +161,13 @@ class Plan(FlightFixture):
             while prior.run(advance):
                 pass
             prior.run(lambda db: db.execute("INSERT INTO engineering_plans VALUES('pilot','build',1,'{}')"))
+            # A real v10 history has multiple "active" editions and no head flags.
+            step = dict(key="42", kind="courier", target=dict(system="Sol", station="Galileo"))
+            for revision in (1, 2):
+                content = dict(plan_id="courier", status="active", revision=revision, steps=[step],
+                               action="start" if revision == 1 else "revise", constraints={"pinned":"42"})
+                prior.run(lambda db: db.execute("INSERT INTO activity_plans VALUES(?,?,?,?,?)",
+                           ("pilot", revision, str(revision), "digest", json.dumps(content))))
             seq = prior.db.execute("SELECT max(seq) FROM observations").fetchone()[0]
         finally:
             prior.close()
@@ -168,6 +176,10 @@ class Plan(FlightFixture):
         try:
             self.assertTrue(backup.is_file())
             migrated.restore(backup)
+            self.assertEqual(migrated.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            rows = migrated.db.execute("SELECT revision,request,digest,head,content FROM activity_plans ORDER BY revision").fetchall()
+            self.assertEqual([tuple(row[:4]) for row in rows], [(1, "1", "digest", 0), (2, "2", "digest", 1)])
+            self.assertEqual(json.loads(rows[1][4]), content)
             self.assertEqual(migrated.db.execute("SELECT id FROM engineering_plans").fetchone()[0], "build")
             self.assertEqual(migrated.db.execute("SELECT revision FROM projection_control").fetchone()[0], seq)
             self.assertFalse(Collector(migrated, self.logs).tick(0))

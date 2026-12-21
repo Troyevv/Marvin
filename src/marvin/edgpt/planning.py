@@ -195,8 +195,11 @@ def command(module, cmd, authorize, clock=None, provider=None):
                         context=flight["context"])
         if cmd.context != flight["context"]:
             raise ValueError("conflict")
-        request = signature([cmd.context, cmd.revision, cmd.operation, cmd.selection, cmd.pinned, cmd.digest,
-                             cmd.plan_id, cmd.engineering_id, cmd.obstacle])
+        # Keep v10 receipts replayable for an unchanged courier command.
+        payload = [cmd.context, cmd.revision, cmd.operation, cmd.selection, cmd.pinned, cmd.digest]
+        if cmd.plan_id or cmd.engineering_id or cmd.obstacle:
+            payload.extend([cmd.plan_id, cmd.engineering_id, cmd.obstacle])
+        request = signature(payload)
         if cmd.action == "apply":
             if not (cmd.key and cmd.digest):
                 raise ValueError("invalid_argument")
@@ -220,8 +223,14 @@ def command(module, cmd, authorize, clock=None, provider=None):
             plan = dict(json.loads(saved[0]), revision=cmd.revision)
             review = reviewer(plan)
             current = describe(plan, review, flight)
-        if op == "start" and plan["status"] == "active":
+        if ((op == "start" and plan["status"] == "active")
+                or (op in ("revise", "pause", "block", "unblock") and plan["status"] != "active")
+                or (op == "resume" and plan["status"] != "paused")
+                or (op == "cancel" and plan["status"] not in ("active", "paused"))):
             raise ValueError("conflict")
+        if ((cmd.engineering_id and op != "start") or (cmd.obstacle and op != "block")
+                or (cmd.selection and op not in ("start", "revise"))):
+            raise ValueError("invalid_argument")
         if cmd.pinned and cmd.pinned not in cmd.selection:
             raise ValueError("invalid_argument")
         obstacle = None
@@ -245,7 +254,7 @@ def command(module, cmd, authorize, clock=None, provider=None):
             steps = steps_of(plan)
         rows = evaluate(steps, review.rules)
         materials = getattr(review, "materials", [])
-        focus = engineering.ledger and engineering.ledger.focus
+        focus = engineering.ledger and engineering.ledger.focus if op == "start" else None
         digest = signature([flight["context"], flight["system_address"], flight["docked_market"],
                             session["ship"], flight["vehicle"], current, op, cmd.pinned, rows,
                             materials, obstacle, focus])
