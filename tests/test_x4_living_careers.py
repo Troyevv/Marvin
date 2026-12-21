@@ -1,3 +1,4 @@
+import re
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -8,66 +9,122 @@ CAREERS = MODS / "x4_living_careers" / "md"
 
 
 class LivingCareersTests(unittest.TestCase):
-    def test_external_signals_address_the_toggle_cue_by_script_name(self):
-        # X4 resolves external cues as md.Script.Cue, even for nested cues.
-        script = ET.parse(CAREERS / "LivingCareers.xml").getroot()
-        toggle = script.find("./cues/cue[@name='Service']/cues/cue[@name='Toggle']")
-        self.assertIsNotNone(toggle)
-        self.assertIsNotNone(toggle.find("./conditions/event_cue_signalled"))
-        address = f"md.{script.attrib['name']}.{toggle.attrib['name']}"
+    def setUp(self):
+        self.md = ET.parse(CAREERS / "LivingCareers.xml")
+        self.ui = ET.parse(CAREERS / "npc_factionrepresentative.xml")
+        self.probe = ET.parse(MODS / "x4_living_careers_probe" / "md" / "LivingCareersProbe.xml")
 
-        dialog = ET.parse(CAREERS / "npc_factionrepresentative.xml")
-        choice = dialog.find(".//add_player_choice_sub[@section='cLivingCareers_Toggle']")
-        self.assertIsNotNone(choice)
-        signal = dialog.find(".//signal_cue_instantly[@param='$FactionRepresentative']")
-        self.assertIsNotNone(signal)
-        self.assertEqual(signal.get("cue"), address)
+    def library(self, name):
+        return self.md.find(f".//library[@name='{name}']/actions")
 
-        probe = ET.parse(MODS / "x4_living_careers_probe" / "md" / "LivingCareersProbe.xml")
-        signals = probe.findall(".//signal_cue_instantly[@param='$Representative']")
-        self.assertEqual([item.get("cue") for item in signals], [address, address])
+    def exact(self, element, variable):
+        return element.find(f".//set_value[@name='{variable}']").get("exact")
 
-    def test_participation_requires_manual_control_and_two_samples(self):
-        md = ET.parse(CAREERS / "LivingCareers.xml")
-        duty = md.find(".//library[@name='ObserveDuty']/actions")
-        check = duty.find(".//set_value[@name='$Participating']").get("exact")
-        for guard in ("not @player.autopilottarget", "player.controlled == player.ship",
-                      "player.ship.speed gt 5m", "le 20km"):
+    def test_connections_resolve_and_enlistment_is_not_a_toggle(self):
+        cues = {f"md.LivingCareers.{cue.get('name')}" for cue in self.md.iter('cue')
+                if cue.find('./conditions/event_cue_signalled') is not None}
+        for source in (self.ui, self.probe):
+            self.assertEqual({signal.get('cue') for signal in source.iter('signal_cue_instantly')}, cues)
+        for node in self.md.iter("run_actions"):
+            lib = self.md.find(f".//library[@name='{node.get('ref')}']")
+            self.assertIsNotNone(lib)
+            args = {p.get("name") for p in node.iter("param")}
+            defaults = {p.get("name"): p.get("default") for p in lib.findall("./params/param")}
+            self.assertTrue(args <= defaults.keys())
+            self.assertTrue(all(v is not None or k in args for k, v in defaults.items()))
+        join = self.md.find(".//cue[@name='Toggle']")
+        self.assertIsNone(join.find(".//run_actions[@ref='Release']"))
+        check = self.md.find(".//cue[@name='Personnel']//check_value").get("value")
+        for guard in ("$Active", "event.param.{2} == $Contract", "owner == $Employer"):
             self.assertIn(guard, check)
-        increments = duty.findall(".//set_value[@name='Service.$Elapsed'][@operation='add']")
-        self.assertEqual(len(increments), 1)
-        self.assertIn(increments[0], duty.findall(
-            ".//do_if[@value='$Participating and @Service.$SampleShip == player.ship']/set_value"))
-        restore = md.find(".//cue[@name='Restore']")
-        self.assertIsNotNone(restore.find(".//set_value[@name='$SampleShip'][@exact='null']"))
-        self.assertFalse(any(n.get("name") == "$Elapsed" for n in restore.iter()))
 
-    def test_unstable_orders_suspend_progress_before_closing_the_mission(self):
-        md = ET.parse(CAREERS / "LivingCareers.xml")
-        duty = md.find(".//library[@name='ObserveDuty']/actions")
-        pause = duty.find("./do_if[@value='$Transient']")
-        self.assertIsNotNone(pause)
-        self.assertIsNotNone(pause.find("./set_value[@name='Service.$SampleShip'][@exact='null']"))
-        self.assertIsNone(pause.find(".//write_to_logbook"))
-        self.assertIsNone(pause.find(".//run_actions"))
-        self.assertIsNone(duty.find(".//write_to_logbook"))
-        self.assertIsNotNone(duty.find("./do_else//run_actions[@ref='CloseDuty']"))
-        self.assertEqual(len(duty.findall("./do_else//create_mission")), 1)
-        for cue in ("Toggle", "Observe"):
-            self.assertIsNotNone(md.find(f".//cue[@name='{cue}']//remove_value[@name='$MissingSince']"))
+    def test_dialog_and_translation_integrity(self):
+        choices = {n.get("section") for n in self.ui.iter() if n.get("section")}
+        sections = {n.get("value").split("'")[1] for n in self.ui.iter("do_elseif")
+                    if n.get("value").startswith("event.param ==")}
+        self.assertEqual(choices, sections)
+        self.assertGreaterEqual(len(sections), 10)
+        translations = []
+        for lang in ("007", "044"):
+            xml = ET.parse(CAREERS.parent / "t" / f"0001-L{lang}.xml")
+            rows = xml.findall("./page[@id='1950311']/t")
+            keys = {row.get("id"): row.text.count("%s") for row in rows}
+            self.assertEqual(len(keys), len(rows))
+            translations.append(keys)
+        self.assertEqual(*translations)
+        for tree in (self.md, self.ui):
+            ids = set(re.findall(r"\{1950311,(\d+)\}", ET.tostring(tree.getroot(), encoding="unicode")))
+            self.assertLessEqual(ids, translations[0].keys())
 
-    def test_only_one_payment_path_and_one_mission_per_contract(self):
-        md = ET.parse(CAREERS / "LivingCareers.xml")
-        observe = md.find(".//cue[@name='Observe']")
-        self.assertEqual(len(md.findall(".//reward_player")), 1)
-        pay = observe.find(".//do_if[@value='@$Commander.isoperational']/"
-                           "do_if[@value='$Active and player.age ge $NextPay']")
-        self.assertEqual(pay.find("reward_player").get("money"), "1000Cr")
-        self.assertEqual(pay.find("set_value[@name='$NextPay']").get("exact"), "player.age + 5min")
-        self.assertEqual(len(md.findall(".//create_mission")), 1)
-        guard = next(n for n in md.iter("do_if") if n.find("create_mission") is not None)
+    def test_migration_and_restoration_do_not_pay_or_reset_the_dossier(self):
+        patch = self.md.find(".//cue[@name='Service']/patch[@sinceversion='3']")
+        self.assertEqual(patch.find("do_if").get("value"), "not $Schema?")
+        self.assertIsNotNone(patch.find(".//remove_value[@name='$NextPay']"))
+        self.assertIsNone(patch.find(".//run_actions[@ref='Credit']"))
+        restore = self.md.find(".//cue[@name='Restore']")
+        self.assertIsNotNone(restore.find(".//remove_value[@name='$SampleShip']"))
+        self.assertIsNone(restore.find(".//run_actions"))
+        self.assertIsNone(self.library("Release").find(".//remove_value[@name='Service.$Files']"))
+        self.assertIn("Service.$Employer", self.exact(self.library("Sign"), "Service.$File"))
+
+    def test_grade_thresholds_are_distinct_from_pay_for_the_accepted_post(self):
+        init = self.library("InitRecords")
+        for key, expected in {
+            "Rates": [120000, 180000, 270000, 400000, 600000, 850000, 1200000],
+            "Reputations": [10, 10, 15, 20, 20, 25, 27],
+            "Thresholds": [0, 6, 16, 30, 50, 75, 105],
+        }.items():
+            values = self.exact(init, f"Service.${key}")
+            self.assertEqual([int(n) for n in re.findall(r"\d+", values)], expected)
+        self.assertEqual(self.exact(self.library("Participation"), "$Rate"), "Service.$Rates.{Service.$Post}")
+        self.assertIsNone(self.library("Review").find(".//set_value[@name='Service.$Post']"))
+
+    def test_participation_requires_manual_control_and_evidence(self):
+        duty = self.library("Participation")
+        valid = self.exact(duty, "$Valid")
+        for guard in ("not @player.autopilottarget", "$Ship == player.ship",
+                      "$Ship.speed gt 5m", "le 20km", "Service.$Personal"):
+            self.assertIn(guard, valid)
+        self.assertIn("$Continuity", self.exact(duty, "$Moving"))
+        self.assertIn("$T.lastattacker == $Ship", self.exact(duty, "$Engaged"))
+        objectives = [n.get("value") for n in duty.iter("do_if")
+                      if n.find("run_actions[@ref='Conclude']") is not None]
+        self.assertTrue(any("zone != Service.$FirstZone" in v and "5km" in v for v in objectives))
+        self.assertTrue(any("$Here != Service.$OriginSector" in v for v in objectives))
+        kill = self.md.find(".//cue[@name='ConfirmedKill']//check_value").get("value")
+        self.assertIn("event.param == $SeenTarget", kill)
+        self.assertIn("$Useful", kill)
+
+    def test_order_and_mission_guards(self):
+        read = ET.tostring(self.library("ReadOrder"), encoding="unicode")
+        for guard in ("$primarytarget", "$station", "lastattacker", "mayattack", "ishostileto", "isknown"):
+            self.assertIn(guard, read)
+        self.assertEqual(len(self.md.findall(".//create_mission")), 1)
+        duty = self.library("ObserveDuty")
+        guard = next(n for n in duty.iter() if n.find("create_mission") is not None)
         self.assertIn("not Service.hasmission", guard.get("value"))
-        self.assertIn("player.age ge Service.$OfferAgainAt", guard.get("value"))
+        self.assertIn("$DutyOpen", guard.get("value"))
+        self.assertIn("Service.$Ledger", self.exact(duty, "Service.$DutyOpen"))
+        self.assertNotIn("player.age", self.exact(self.library("ReadOrder"), "$Key"))
+        pause = duty.find("./do_if[@value='not $R.$Family']")
+        self.assertIsNotNone(pause.find("./remove_value[@name='Service.$SampleShip']"))
+        self.assertIsNone(pause.find("./run_actions"))
+
+    def test_payment_intent_precedes_only_transfer_and_xp_is_limited(self):
+        self.assertEqual(len(self.md.findall(".//reward_player")), 1)
+        credit = self.library("Credit").find("do_if")
+        self.assertIn("not Service.$Ledger.{$Key}?", credit.get("value"))
+        nodes = list(credit)
+        self.assertLess(nodes.index(credit.find("set_value[@exact=\"'pending'\"]")),
+                        nodes.index(credit.find("reward_player")))
+        for lib, prefix in (("Settle", "salary:"), ("Conclude", "bonus:")):
+            key = self.library(lib).find(".//run_actions[@ref='Credit']/param[@name='Key']")
+            self.assertIn(prefix, key.get("value"))
+        end = self.library("Conclude")
+        self.assertIn("90min", end.find(".//do_while").get("value"))
+        self.assertIsNotNone(end.find(".//do_if[@value='$Times.count lt 2']//set_value[@name='$F.$XP']"))
+        self.assertIn("not $Refused", self.exact(end, "$Partial"))
+
 
     def test_research_probe_operates_only_on_a_new_hull(self):
         game = ET.parse(CAREERS / "LivingCareers.xml")
