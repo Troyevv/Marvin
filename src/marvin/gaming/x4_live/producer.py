@@ -152,9 +152,8 @@ class Producer:
         self.receipts[request.operation_id] = receipt.model_dump()
         while len(self.receipts) > 256:
             del self.receipts[next(iter(self.receipts))]
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.receipts), "utf8")
-        tmp.replace(self.path)
+        from .install import write_json
+        write_json(self.path, self.receipts)
         return receipt
 
     def effect(self, route, req):
@@ -177,7 +176,7 @@ class Producer:
         if req.expires <= time.time():
             return self.save(req, "rejected")
         args = dict(operation_id=req.operation_id, campaign=self.campaign,
-                    token=self.token, effect=req.effect.model_dump(exclude_none=True))
+                    token=self.token, expires=req.expires, effect=req.effect.model_dump(exclude_none=True))
         self.observed = 0
         result = self.bridge.call("action", args, session=req.session)
         if result.get("status") == "rejected":
@@ -197,6 +196,9 @@ class Producer:
                           side="buy" if loading else "sell", quantity=a.quantity)
             if len(self.pending) < 64:
                 self.pending[evidence] = record, self.amounts(record)
+        self.sample()
+        if self.epoch != req.epoch or self.session != req.session:
+            return unknown
         return self.save(req, "applied", feed.revision, evidence)
 
     def request(self, route, req):

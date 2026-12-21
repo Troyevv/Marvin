@@ -10,7 +10,7 @@ if ffi_ok then
 	pcall(ffi.cdef, [[ uint32_t GetNumAllFactionShips(const char* factionid); ]])
 	pcall(ffi.cdef, [[ uint32_t GetAllFactionShips(UniverseID* result, uint32_t resultlen, const char* factionid); ]])
 	pcall(ffi.cdef, [[ uint32_t GetNumAllFactionStations(const char* factionid); ]])
- pcall(ffi.cdef, [[ uint32_t GetAllFactionStations(UniverseID* result, uint32_t resultlen, const char* factionid); ]])
+	pcall(ffi.cdef, [[ uint32_t GetAllFactionStations(UniverseID* result, uint32_t resultlen, const char* factionid); ]])
 	pcall(ffi.cdef, [[ bool IsKnownToPlayer(UniverseID componentid); ]])
 end
 
@@ -40,7 +40,10 @@ end
 local function id_str(uid)
 	if uid == nil then return nil end
 	local s = norm(uid)
-	if type(s) == "number" then return string.format("%d", s) end
+	if type(s) == "number" then
+        if s >= 2^53 or s ~= math.floor(s) then return nil end
+        return string.format("%.0f", s)
+    end
 	return s
 end
 
@@ -103,6 +106,7 @@ RegisterEvent("MarvinX4Reload", function()
 end)
 
 local function id(v)
+    if type(v) == "boolean" then return end
     local s = id_str(v)
     if s and s:match("^[1-9]%d*$") and #s <= 20 then return s end
 end
@@ -551,6 +555,7 @@ M.ops.action = function(args, session, deadline)
         return active == session and last and world and world == last.world and args.token == last.token
             and args.campaign == world and M.native.ticks() <= deadline and not M.state().paused
     end
+    if not valid() then return {status="rejected"} end
     local current = sample(last.args)
     if not valid() or current.incomplete or not equal(last.rows, current.control) then return {status="rejected"} end
     local rows = index_rows(last.rows)

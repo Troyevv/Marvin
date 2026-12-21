@@ -134,3 +134,134 @@ class Plans(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_effect(effect.model_copy(update={"arguments":effect.arguments.model_copy(
                         update={"unit_price_limit":149})}), rows)
+
+
+class DeploymentCases(unittest.TestCase):
+    def setUp(self):
+        from marvin.gaming.x4_live.install import Deployment
+        base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.game = base/"common"/"Тест X4"
+        self.game.mkdir(parents=True)
+        (base/"appmanifest_392160.acf").write_text(
+            '"appid" "392160"\n"buildid" "27093066"\n"installdir" "Тест X4"', encoding="utf-8")
+        (self.game/"X4.exe").touch()
+        (self.game/"lua51_64.dll").touch()
+        (base/"profile").mkdir()
+        self.deployment = Deployment(base/"profile")
+        self.mod = self.game/"extensions/marvin_x4"
+
+    def change(self, verb="install"):
+        self.deployment.change(str(self.game), verb, lambda: None)
+
+    def test_change_and_rollback(self):
+        self.change()
+        original = self.deployment.read()["hashes"]
+        self.change()
+        self.assertNotEqual(self.deployment.read()["hashes"], original)
+        self.change("rollback")
+        self.assertEqual(self.deployment.read()["hashes"], original)
+        self.change("remove")
+        self.assertFalse(self.mod.exists())
+        self.assertEqual({p.name for p in self.game.iterdir()}, {"extensions","X4.exe","lua51_64.dll"})
+
+    def test_failed_swap(self):
+        from unittest.mock import patch
+        self.change()
+        before = self.deployment.read()
+        rename = Path.rename
+        def fail(path, dest):
+            if dest == self.mod and path.name != before.get("saved") and not hasattr(self, "failed"):
+                self.failed = True
+                raise OSError("locked")
+            return rename(path, dest)
+        with patch.object(Path, "rename", fail), self.assertRaises(OSError):
+            self.change()
+        self.deployment.verify(self.game, before)
+        self.assertFalse(self.deployment.tx.exists())
+
+    def test_foreign_content(self):
+        self.mod.mkdir(parents=True)
+        with self.assertRaises(ValueError):
+            self.change()
+        self.mod.rmdir()
+        self.change()
+        foreign = self.mod/"foreign"
+        foreign.write_text("owner")
+        with self.assertRaises(ValueError):
+            self.change("remove")
+        self.assertEqual(foreign.read_text(),"owner")
+
+
+from test_probe import WireHarness
+
+
+class X4Gateway(WireHarness):
+    runtime_jobs = True
+
+    async def test_authorized_docking_and_scope(self):
+        import asyncio
+        from collections import deque
+        from http.server import HTTPServer
+        import threading
+        from unittest.mock import patch
+        from marvin.core.ipc import GamingRequest
+        from marvin.gaming.protocol.live_tools import Query, execute
+        from marvin.gaming.x4_live.producer import Handler
+
+        await self.registry.change("gaming", True)
+        self.addAsyncCleanup(self.registry.change, "gaming", False)
+        self.access.configure({"gaming_read", "operations", "jobs"})
+        module = self.registry.modules["gaming"]
+        registry, manager = module.connections, module.x4
+        host = HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(host.server_close)
+        host.secret = b"x"*32
+        host.seen = deque(maxlen=32)
+        game = Peer()
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()))/"receipts"
+        host.producer = Producer(game, path, {}, ["x4_queue_dock"])
+        threading.Thread(target=host.serve_forever, daemon=True).start()
+        self.addCleanup(host.shutdown)
+        for method, result in (("sync", None), ("key", host.secret), ("allowed", ["x4_queue_dock"])):
+            self.enterContext(patch.object(manager,method,return_value=result))
+
+        def command(verb, **kw):
+            return registry.configure(GamingRequest(op="gaming",panel_token="1"*64,action=verb,**kw))
+
+        sid = command("connect", adapter="x4_live", producer="marvin_x4", streams=["control"],
+                      game_id="x4", folder=f"http://127.0.0.1:{host.server_port}")["source_id"]
+        selector = dict(source_id=sid,stream="control")
+        for right in ("external","x4_queue_dock"):
+            command("permit",**selector,right=right,enabled=True)
+        async with asyncio.timeout(8):
+            while registry.health.get(sid) != "ready":
+                await asyncio.sleep(.05)
+        async with self.connect() as peer:
+            async def call(name, **args):
+                reply = await peer.call_tool("marvin_gaming_"+name, selector | args)
+                self.assertFalse(reply.isError, reply.content)
+                return reply.structuredContent["data"]
+
+            state = await call("query_state")
+            self.assertEqual(len(state["items"]),2)
+            info = await call("list_actions")
+            self.assertEqual(info["origin"]["actions"],["x4_queue_dock"])
+            intent = dict(effect="x4_queue_dock",subject="18446744073709551614",arguments={"station_id":"2"},
+                          idempotency_key="test",view_revision=state["origin"]["view_revision"])
+            plan = await call("prepare_action",**intent)
+            self.assertEqual(game.writes,0)
+            oid = plan["operation_id"]
+            self.ops.decide(oid,plan["digest"],True)
+            self.jobs.wake.set()
+            async with asyncio.timeout(8):
+                while self.ops.get(oid).state in ("approved","running"):
+                    await asyncio.sleep(.05)
+            result = await call("get_action",operation_id=oid)
+            self.assertEqual(result["state"],"succeeded",result)
+            self.assertEqual(result["receipt"]["evidence"],"310")
+            self.assertEqual(game.writes,1)
+            with self.assertRaises(ValueError):
+                execute(registry,Query(**selector,scope="unknown"),delivery=False)
+            command("permit", **selector,right="external",enabled=False)
+            with self.assertRaises(ValueError):
+                execute(registry,Query(**selector),delivery=False)

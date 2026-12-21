@@ -204,7 +204,8 @@ ColumnLayout {
             }
             if (page.action === "disconnect") page.removingStream = page.expandedStream = ""
             page.warning = false
-            page.notice = ({connect:"Подключение добавлено.", disconnect:"Доступ отозван.", budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
+            page.notice = ({x4_install:"Мод установлен. Запустите X4 и загрузите копию сохранения.", x4_rollback:"Предыдущий комплект восстановлен.",
+                x4_remove:"Мод удалён. Сохранения не изменены.", x4_focus:"Выбор обновлён. Ожидаем новый снимок.",connect:"Подключение добавлено.", disconnect:"Доступ отозван.", budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
                 revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:"Установка проверена."})[page.action]
                 || ({unchanged:"Изменений файлов нет", waiting_for_save:"Ожидание сохранения",
                      queued:"Импорт в очереди", already_running:"Задание выполняется", deferred:"Обработка отложена"})[result.disposition] || ""
@@ -684,6 +685,80 @@ ColumnLayout {
             description: page.gameStatus(page.game)
             Action { visible: page.supported; text:"Указать папку игры"; onClicked: page.chooseFolder(true) }
         }
+        ColumnLayout {
+            id: x4
+            objectName: "gamingX4"
+            visible: page.gameId === "x4" && !!page.dataSet.x4
+            Layout.fillWidth: true
+            spacing: 9
+            property string confirm: ""
+            property string targetPath: ""
+            readonly property var info: page.dataSet.x4 || ({})
+            readonly property bool installed: !!info.root
+            readonly property string path: info.root || (info.paths?.length === 1 ? info.paths[0] : installations.currentText)
+            function plan(verb) { targetPath = path; confirm = verb }
+            onVisibleChanged: if (!visible) confirm = ""
+            Rule {}
+            RowLayout {
+                Layout.fillWidth: true
+                Tile { glyph:"gaming"; implicitWidth:30; implicitHeight:30 }
+                ColumnLayout {
+                    Layout.fillWidth:true; spacing:2
+                    Title { text:"X4 · Живые данные" + (x4.installed ? "  ·  "+x4.info.version : "") }
+                    Note { text:x4.info.status || ""; color: Theme.blue }
+                }
+            }
+            Note {
+                text:x4.info.testing ? "PR Testing · выберите отдельную установку или виртуальную машину и копию сохранения. Удалите мод до выхода из тестового профиля."
+                                     : "Тестовый комплект для Steam 9.00 Hotfix 1. До проверки в игре доступны только чтения."
+            }
+            Choice {
+                id: installations
+                visible: !x4.installed && model.length > 1
+                Layout.fillWidth:true; Layout.minimumWidth:0
+                model:x4.info.paths || []
+                currentIndex:-1
+                displayText:currentIndex < 0 ? "Выберите установку X4" : currentText
+            }
+            Note { text:x4.path || "Укажите папку с X4.exe кнопкой выше."; wrapMode:Text.WrapAnywhere }
+            Flow {
+                Layout.fillWidth:true; spacing:6; visible:!x4.confirm
+                Action { text:"Восстановить"; visible:!!x4.info.repair; onClicked:x4.plan("repair") }
+                Action { objectName:"x4Install"; selected:true; visible:!x4.info.repair && !!x4.path
+                    text:x4.installed ? "Обновить мод" : "Установить мод"; onClicked:x4.plan("install") }
+                Action { visible:x4.installed && !x4.info.repair; text:x4.info.enabled ? "Отключить мост" : "Включить мост"
+                    onClicked:page.issue(x4.info.enabled ? "x4_disable" : "x4_enable") }
+                Action { visible:!!x4.info.rollback && !x4.info.repair; text:"Откатить"; onClicked:x4.plan("rollback") }
+                Action { visible:x4.installed && !x4.info.repair; variant:"danger"; text:"Удалить мод"; onClicked:x4.plan("remove") }
+            }
+            ColumnLayout {
+                visible:!!x4.confirm; Layout.fillWidth:true
+                Title { text:({install:"Установить комплект 1.0.0-rc1 и включить сбор?", rollback:"Вернуть предыдущую версию?",
+                        remove:"Удалить мод, DLL и историю подключения?", repair:"Завершить восстановление?"})[x4.confirm] || "" }
+                Note { text:"Закройте X4. Изменятся только extensions/marvin_x4 и MarvinX4.dll рядом с X4.exe. Сохраните резервную копию игры. Возможна отметка modified. Удаление её не снимает." }
+                Note { text:"Для загрузки DLL требуется выключенный Protected UI Mode. Эта настройка влияет на все моды. Marvin не меняет её. С включённой защитой используйте сохранения." }
+                Flow {
+                    Layout.fillWidth:true; spacing:6
+                    Action { text:"Подтвердить"; selected:true; enabled:x4.targetPath === x4.path
+                        onClicked:{ page.issue("x4_"+x4.confirm, {folder:x4.targetPath}); x4.confirm="" } }
+                    Action { text:"Отмена"; onClicked:x4.confirm="" }
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth:true; visible:x4.installed && !x4.info.repair
+                Note { text:"Для ChatGPT раскройте нужные потоки ниже и включите выдачу через MCP. Для приказов нужны «Управление», разрешение Operations и локальное решение. Рыночные сделки закрыты до проверки цены." }
+                Note { text:"В фокусе до двух кораблей и двух станций. Укажите игровые числовые ID через запятую. Первым укажите перевозчика. Пустое поле оставляет автоматический выбор." }
+                GridLayout {
+                    Layout.fillWidth:true; columns:page.narrow ? 1 : 2
+                    Entry { id:ships; Layout.fillWidth:true; Layout.minimumWidth:0; placeholderText:"Корабли"; Accessible.name:placeholderText; text:(x4.info.focus?.ships || []).join(",") }
+                    Entry { id:stations; Layout.fillWidth:true; Layout.minimumWidth:0; placeholderText:"Станции"; Accessible.name:placeholderText; text:(x4.info.focus?.stations || []).join(",") }
+                    Entry { id:ware; Layout.fillWidth:true; Layout.minimumWidth:0; placeholderText:"Код товара"; Accessible.name:placeholderText; text:x4.info.focus?.ware || "" }
+                    Entry { id:production; Layout.fillWidth:true; Layout.minimumWidth:0; placeholderText:"ID модуля"; Accessible.name:placeholderText; text:x4.info.focus?.module || "" }
+                }
+                Action { text:"Обновить выбор"; onClicked:page.issue("x4_focus",{condition:{
+                    ships:ships.text.trim(),stations:stations.text.trim(),ware:ware.text.trim(),module:production.text.trim()}}) }
+            }
+        }
         Rule {}
         SettingRow {
             Layout.fillWidth: true; title:"Потоки данных"; titleSize:14; descriptionSize:12
@@ -749,7 +824,7 @@ ColumnLayout {
                             RowLayout {
                                 required property var modelData
                                 Layout.fillWidth:true; spacing:8
-                                Note { text:modelData.subject; wrapMode:Text.WrapAnywhere }
+                                Note { text:modelData.subject; wrapMode:Text.WrapAnywhere; visible:line.modelData.producer !== "marvin_x4" }
                                 Title { text:String(modelData.value)+" "+modelData.unit; color:Theme.blue; size:14; wrapMode:Text.WrapAnywhere }
                             }
                         }

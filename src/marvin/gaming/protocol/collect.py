@@ -245,6 +245,8 @@ async def private(client, registry, item, generation):
     updated = await asyncio.to_thread(ingest, registry, item, generation, batch,
                                       actions=hello.actions, expected=point)
     registry.authorize(item, "collect", generation)
+    if item.adapter == "x4_live":
+        registry.x4_points[item.id] = updated
     if updated.position >= hello.last:
         registry.offered[item.id] = (sorted(set(hello.actions).intersection(item.driver.actions)), generation)
     return updated != point
@@ -374,6 +376,8 @@ class Supervisor:
                     if changed and item.permit.notify:
                         self.pending.set()
                     delay = 0.01 if changed else min(3, max(0.25, delay * 1.5))
+                    if item.adapter == "x4_live":
+                        delay = .65
                     if driver == "lines":
                         delay = min(delay, 0.75)
                     if driver == "api":
@@ -383,6 +387,9 @@ class Supervisor:
                     registry.health[item.id] = {"gap":"gap", "permission_denied":"denied",
                         "unsupported_version":"incompatible", "resource_limit":"limited"}.get(str(exc), "error")
                     delay = min(60, max(1, delay * 2))
+                    if item.adapter == "x4_live":
+                        delay = 1.5
+                        registry.offered.pop(item.id, None)
                     if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
                         delay = max(delay, retry_after(exc.response.headers.get("Retry-After", "")))
                         registry.health[item.id] = "limited"

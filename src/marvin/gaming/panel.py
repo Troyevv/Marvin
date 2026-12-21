@@ -7,6 +7,21 @@ from .read import capabilities, filtered, status
 
 
 def configure(service, cmd):
+    if cmd.action.startswith("x4_"):
+        messages = {"x4_build":"Нужна отдельная установка Steam X4 9.00 Hotfix 1 (27093066). Проверьте папку и манифест Steam.",
+                    "x4_conflict":"Папка мода или DLL изменена. Чужие файлы не заменены.",
+                    "x4_abi":"Не найдена игровая lua51_64.dll. Проверьте установку X4.",
+                    "x4_running":"Закройте X4 перед изменением файлов.",
+                    "x4_bundle":"Контрольная сумма комплекта неверна. Обновите Marvin.",
+                    "stale_target":"Папка игры изменилась. Выберите её заново."}
+        try:
+            return service.x4.command(cmd)
+        except OSError:
+            return {"error":"Нет доступа к файлам. Закройте игру и проверьте права на папку."}
+        except ValueError as exc:
+            return {"error":messages.get(str(exc), "Проверьте выбранную установку, идентификаторы и права Gaming.")}
+    if cmd.action == "connect" and cmd.adapter == "x4_live":
+        raise ValueError("permission_denied")
     if cmd.action in ("connect", "permit", "disconnect"):
         return service.connections.configure(cmd)
     if cmd.action in ("allow", "install"):
@@ -100,6 +115,8 @@ def command(service, cmd):
         from .protocol.adapters import choices
         reply["adapters"] = choices()
         reply["connections"] = service.connections.panel()
+        if cmd.game_id == "x4":
+            reply["x4"] = service.x4.panel()
     game = service.games.get(cmd.game_id)
     if cmd.catalog_offset or not game or cmd.catalog_revision != service.catalog_revision:
         if service.catalog_cards is None:

@@ -260,6 +260,11 @@ class GameBridge:
                 raise GameNotConnected("stale_target")
             self.replies.clear()
             until = self.ticks + 2000
+            if op == "action":
+                remaining = int((args["expires"] - time.time()) * 1000)
+                if remaining <= 0:
+                    raise GameNotConnected("expired_plan")
+                until = min(until, self.ticks + remaining)
             self.seq += 1
             seq = self.seq
         payload = {"t": "req", "v": 1, "session": session, "until_ms": until, "seq": seq, "op": op, "args": args or {}}
@@ -280,6 +285,8 @@ class GameBridge:
                         f"{op} did not answer within {timeout}s. The game may be "
                         f"in the background and not rendering frames.")
                 self.cv.wait(timeout=min(0.5, remaining))
+            if self.conn is not conn or session != self.session:
+                raise GameNotConnected("stale_target")
             reply = self.replies.pop(seq)
 
         if not reply.get("ok"):

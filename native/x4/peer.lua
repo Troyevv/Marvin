@@ -1,0 +1,123 @@
+-- Lua 5.1 synthetic X4 surface. Exercise shipped scripts, never a game install.
+local C, events, scripts, output, input = {}, {}, {}, {}, {}
+local ship, station, module = "18446744073709551614", "2", "11"
+local ms, connected, paused, production, rule, transfer = 1000, false, false, false, 1, false
+local queue = {{id="99", orderdef="MoveWait", state="started"}}
+local function same(a) return a end
+local function zero() return 0 end
+local function yes() return true end
+local function noop() end
+local function id() return 1 end
+ConvertStringTo64Bit, ConvertStringToLuaID = same, same
+GetPlayerMoney = function() return 500 end
+GetCommander = noop
+IsDockingPossible, CanTradeWith = yes, yes
+Helper = {traderuleOptions={{id=1,text="Все"},{id=2,text="Свои"}}}
+function GetComponentData(key, ...)
+    local data = {pilot="20", sectorid="5", isplayerowned=true, name="Модуль", ispausedmanually=production, isfunctional=true}
+    local result = {}
+    for i=1,select("#",...) do result[i] = data[select(i,...)] end
+    return unpack(result, 1, select("#",...))
+end
+function GetProductionModules() return {module} end
+function GetProductionModuleData() return {state="waitingforresources",products={}} end
+function GetLibraryEntry() return {products={}} end
+GetMacroData = noop
+function GetWareData() return "solid", 2 end
+function GetFreeCargoAfterTradeOrders() return 10 end
+function GetWareExchangeTradeList() return {{ware="ore", id="77",amount=6,isselloffer=true}} end
+function GetOrderParams(_,i) return {{value=queue[i].target}} end
+function SetOrderParam(_,i,n,_,target) if n==1 then queue[i].target=target end end
+function AddTradeToShipQueue() C.CreateOrder(ship,"Trade"); transfer=true end
+C.GetCurrentGameTime = zero
+C.GetPlayerID, C.GetNumAllFactionShips, C.GetNumAllFactionStations = id, id, id
+C.GetNumCargoTransportTypes, C.GetCargoTransportTypes, C.GetPlayerOccupiedShipID = zero, zero, zero
+C.GetNumCargo = id
+function C.GetCargo(buf,_,key) buf[0]={ware="ore",amount=key==station and 6 or 0}; return 1 end
+function C.GetNumContainerWareReservations2(key) return transfer and key==station and 1 or 0 end
+function C.GetContainerWareReservations2(buf,n)
+    buf[0]={ware="ore", amount=2, reserverid=ship, tradedealid="72", isbuyreservation=false}
+    return n
+end
+function C.GetContainerTradeRuleID(_,side) return side=="sell" and rule or 0 end
+function C.SetContainerTradeRule(_,value) rule=value end
+function C.PauseProductionModule(_,value) production=value end
+function C.IsGamePaused() return paused end
+function C.GetSubordinateGroupAssignment() return "" end
+function C.GetOrders3(buf,n) for i=1,n do buf[i-1]=queue[i] end; return n end
+function C.GetNumOrders() return #queue end
+function C.GetOrderID(_,i) return queue[i].id end
+function C.CreateOrder(_,name)
+    table.insert(queue,{id=tostring(100+#queue), orderdef=name,state="setup"})
+    return #queue
+end
+function C.RemoveOrder(_,i,_,test) if not test then table.remove(queue,i) end; return true end
+C.IsComponentClass, C.IsKnownToPlayer, C.IsOrderSelectableFor, C.EnableOrder = yes, yes, yes, noop
+package.loaded.ffi = {C=C, cdef=noop, new=function() return {} end, string=same}
+function RegisterEvent(name,fn) events[name]=fn end
+function SetScript(name,fn) scripts[name]=fn end
+function AddUITriggeredEvent() events.MarvinX4World(nil,"m123_456") end
+DebugError=print
+MarvinX4Pair="fixture"
+dofile("mod/ui/json.lua")
+local json = MarvinX4Json
+package.loadlib=function()
+    return function() return {
+        _VERSION="marvin-x4-1",ticks=function() return ms end, update=noop,
+        state=function() return connected and "connected" or "disconnected" end,
+        open=function() connected=true; return true end,close=function() connected=false;input={} end,
+        send=function(s) local row=assert(json.decode(s)); if row.t=="resp" then output[row.seq]=row end; return true end,
+        recv=function() return table.remove(input,1) end
+    } end
+end
+dofile("mod/ui/transport.lua")
+dofile("mod/ui/game.lua")
+local seq=0
+local function request(op,args,delay)
+    seq=seq+1
+    table.insert(input,json.encode({t="req",pair="fixture",v=1,session="s",seq=seq,
+                    op=op, args=args or {},until_ms=ms+1900}))
+    ms=ms+(delay or 16)
+    scripts.onUpdate()
+    return output[seq]
+end
+scripts.onUpdate()
+assert(request("ping").ok)
+assert(not request("eval").ok)
+local function sample()
+    local result=request("sample",{ships={ship},stations={station},token="t"})
+    assert(result.ok and not result.data.incomplete)
+    assert(result.data.fleet[1].ship_id==ship)
+end
+local function run(key,action,args,delay)
+    local actionargs={token="t",campaign="m123_456", operation_id="op",
+        effect={effect="x4_"..action,subject=key,arguments=args}}
+    sample()
+    local response=request("action",actionargs,delay)
+    if not response then return "closed" end
+    assert(response.ok,action)
+    if response.data.status=="accepted" then
+        local verify = request("verify",{operation_id="op"})
+        assert(verify.ok,action)
+        return verify.data.status
+    end
+    return response.data.status
+end
+local dock = {station_id=station}
+assert(run(ship,"queue_dock",dock)=="applied" and queue[1].id=="99" and queue[2].target==station)
+assert(run(ship,"cancel_pending_order",{order_id="101"})=="applied" and #queue==1)
+assert(run(ship,"queue_move",{sector_id="5"})=="applied")
+assert(run(ship,"assign_commander",{commander_id=station,assignment="trade",group=1})=="applied")
+assert(run(module,"set_production_paused",{paused=true})=="applied" and production)
+assert(run(module,"set_production_paused",{paused=false})=="applied" and not production)
+assert(run(station,"set_trade_rule",{ware_id="ore",side="sell",rule_id=2})=="applied" and rule==2)
+assert(run(ship,"queue_transfer",{from_id=station,to_id=ship,ware_id="ore",quantity=2})=="applied")
+local n=#queue
+paused=true
+assert(run(ship,"queue_dock",dock)=="rejected")
+paused=false
+assert(run(ship,"queue_dock",dock,1950)=="rejected")
+assert(run(ship,"queue_dock",dock,6000)=="closed")
+scripts.onUpdate()
+assert(#queue==n)
+print("Synthetic queue, assignment, rules, production, transfer, pause and focus OK")

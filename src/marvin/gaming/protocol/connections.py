@@ -213,6 +213,9 @@ class Connections:
                 item = self.resolve(cmd.source_id, stream)
                 if not item:
                     raise ValueError("permission_denied")
+                if (item.adapter == "x4_live" and cmd.right in item.driver.actions and cmd.enabled
+                        and (item.target.stream != "control" or cmd.right not in self.x4.allowed())):
+                    raise ValueError("permission_denied")
                 if cmd.right in item.driver.actions:
                     effects = set(item.permit.effects)
                     (effects.add if cmd.enabled else effects.discard)(cmd.right)
@@ -241,6 +244,8 @@ class Connections:
                     del self.items[item.id]
                 else:
                     self.items[item.id] = item
+                if item.adapter == "x4_live" and hasattr(self, "x4_points"):
+                    self.x4_points.pop(item.id, None)
                 self.health.pop(item.id, None)
                 self.confirmed.pop(item.id, None)
                 self.offered.pop(item.id, None)
@@ -284,11 +289,19 @@ class Connections:
                 if point:
                     for (body,) in db.execute("SELECT body FROM live_state WHERE source=? ORDER BY subject LIMIT 4",
                                               (item.id,)):
-                        facts.append(summary(RECORD.validate_json(body)))
+                        fact = RECORD.validate_json(body)
+                        rendered = summary(fact)
+                        if item.adapter == "x4_live":
+                            rendered["value"] += " · " + fact.subject if fact.subject.isdigit() else ""
+                        facts.append(rendered)
                 yield dict(id=item.id, source_id=item.source, game=item.game, title=item.driver.title,
-                           label=item.driver.feeds[item.target.stream].title if item.driver.feeds else item.game,
+                           label=({"fleet":"Флот", "stations":"Станции", "economy":"Экономика",
+                                   "control":"Управление"}.get(item.target.stream) if item.adapter == "x4_live"
+                                  else item.driver.feeds[item.target.stream].title if item.driver.feeds else item.game),
                            producer=item.target.producer, stream=item.target.stream,
-                           status=status, rights=item.permit.public(), actions=list(item.driver.actions),
+                           status=status, rights=item.permit.public(), actions=(
+                               list(item.driver.actions) if item.adapter != "x4_live" else
+                               self.x4.allowed() if item.target.stream == "control" and hasattr(self, "x4") else []),
                            labels={name:EFFECTS[name][1] for name in item.driver.actions},
                            facts=facts, point=point.model_dump(include={
                                "observed", "campaign", "branch", "session", "gap", "complete", "position"

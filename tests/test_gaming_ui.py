@@ -537,6 +537,29 @@ class GamingUI(unittest.TestCase):
                 if width == 470:
                     self.assertEqual((window.width(), window.height()), (width, height))
                 self.assertEqual(frame.deviceIndependentSize().toSize(), window.size())
+        data = dict(ready, game=dict(games[0], game_id="x4"),
+                    x4=dict(testing=True, root="", paths=["D:/Games/X4"], status="Расширение не установлено"))
+        for theme, width in (("marvin", 1120), ("covas", 620)):
+            panel.preference("assistant", theme)
+            panel.preference("scale", 100)
+            window.resize(width, 840)
+            value("mainLoader.item.switchTab(2)")
+            QTest.qWait(120)
+            block = visual(window.contentItem(), "gamingX4")
+            install = visual(window.contentItem(), "x4Install")
+            self.assertTrue(block.isVisible() and install.isVisible())
+            self.assertLessEqual(install.width(), block.width())
+            scroll = window.findChild(QObject, "pageScroll")
+            scroll.setProperty("contentY", scroll.property("contentY") + block.mapToItem(scroll, 0, 0).y() - 8)
+            QTest.qWait(60)
+            QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier,
+                             install.mapToScene(install.boundingRect().center()).toPoint())
+            QTest.qWait(60)
+            self.assertEqual(block.property("confirm"), "install")
+            self.assertEqual(block.property("targetPath"), "D:/Games/X4")
+            if target := os.getenv("MARVIN_X4_RENDER"):
+                window.grabWindow().save(str(Path(target) / (theme + ".png")))
+            block.setProperty("confirm", "")
         # The same page renders the actual descriptors of each new profile.
         profiles = load(profile)[0]
         for key, raw in paradox_saves(newer=True).items():

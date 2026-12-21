@@ -1,0 +1,272 @@
+"""Desktop lifecycle. No executable, URL or secret is supplied by the MCP client."""
+from pathlib import Path
+import json
+import re
+import secrets
+import subprocess
+import sys
+import time
+from uuid import uuid4
+
+import psutil
+
+from marvin.pr_testing.isolation import is_test_profile
+from .. import discovery
+from ..protocol.stream import current
+from ..protocol.x4 import STREAMS, EFFECTS
+from .install import Deployment, BUILD, build_id, write_json
+
+URL = "http://127.0.0.1:48766"
+TOOLS = ["marvin_gaming_query_state", "marvin_gaming_query_history"]
+
+
+def choices(manual):
+    result = []
+    if "x4" in manual:
+        result.append(str(manual["x4"]))
+    from marvin.steam.activity import installations
+    for library in discovery.libraries():
+        try:
+            result.extend(str(path) for path, app in installations([library]).items() if app == 392160)
+        except (OSError, ValueError, KeyError):
+            continue
+    return list(dict.fromkeys(result))
+
+
+def focus(fields):
+    result = {}
+    for name in ("ships", "stations", "ware", "module"):
+        text = (fields or {}).get(name, "")
+        if not text:
+            continue
+        if not isinstance(text, str) or not re.fullmatch(
+                r"[1-9][0-9]{0,19}(,[1-9][0-9]{0,19})?" if name in ("ships", "stations")
+                else r"[a-zA-Z0-9_-]{1,64}" if name == "ware" else r"[1-9][0-9]{0,19}", text):
+            raise ValueError("invalid_argument")
+        if name in ("ships", "stations"):
+            group = text.split(",")
+            if len(set(group)) != len(group) or max(map(int, group)) >= 2**64:
+                raise ValueError("invalid_argument")
+            result[name] = group
+        else:
+            result[name] = text
+    return result
+
+
+class Manager:
+    def __init__(self, service):
+        self.service = service
+        self.deploy = Deployment(service.repo.directory)
+        self.testing = is_test_profile(self.deploy.profile)
+        self.child = self.secret = self.pid = None
+        self.checked = self.retry = 0
+        self.status = ""
+        self.scopes = {}
+        self.paths = []
+        self.root = None
+
+    def bindings(self):
+        return [i for i in tuple(self.service.connections.items.values()) if i.adapter == "x4_live"]
+
+    def key(self, item):
+        if (not self.secret or not self.child or self.child.poll() is not None
+                or item.target.location != URL or item.target.producer != "marvin_x4" or item.game != "x4"
+                or item.target.stream not in STREAMS):
+            raise ValueError("source_unavailable")
+        return self.secret
+
+    def close(self):
+        child, self.child = self.child, None
+        self.secret = self.pid = None
+        self.scopes.clear()
+        for item in self.bindings():
+            self.service.connections.offered.pop(item.id, None)
+            self.service.connections.health[item.id] = "paused"
+        if child:
+            try:
+                child.stdin.close()
+                child.wait(timeout=1)
+            except (OSError, subprocess.TimeoutExpired):
+                child.terminate()
+                child.wait(timeout=2)
+
+    def sync(self):
+        items = self.bindings()
+        try:
+            self.service.authorize()
+            enabled = any(i.permit.collect for i in items)
+        except ValueError:
+            enabled = False
+        if not enabled:
+            if self.child:
+                self.close()
+            return
+        if time.monotonic() < self.checked:
+            return
+        self.checked = time.monotonic() + 2
+        try:
+            state = self.deploy.read()
+            if not state or not state["enabled"] or self.deploy.tx.exists():
+                if self.child:
+                    self.close()
+                return
+            with self.deploy.target(state["root"], state["identity"]) as (root, _):
+                self.deploy.verify(root, state)
+                if build_id(root) != BUILD:
+                    self.close()
+                    self.status = "Несовместимая или неизвестная сборка Steam. Доступны сохранения."
+                    return
+                self.root = root
+                current_pid = self.match(root)
+                if self.pid != current_pid and self.child:
+                    self.close()
+                    self.retry = 0
+                self.pid = current_pid
+                if not current_pid:
+                    self.status = ""
+                    return
+                if self.child and self.child.poll() is None:
+                    return
+                if time.monotonic() < self.retry:
+                    return
+                self.retry = time.monotonic() + 10
+                pair = (root/"extensions/marvin_x4/ui/pair.lua").read_text("utf8").split('"')[1]
+                self.secret = secrets.token_bytes(32)
+                config = dict(root=str(root), pair=pair, secret=self.secret.hex(),
+                              journal=str(self.deploy.profile/"x4-receipts.json"), focus=state["focus"],
+                              allowed=self.allowed())
+                self.child = subprocess.Popen([sys.executable, "-I", "-m", "marvin.gaming.x4_live.producer"],
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=sys.prefix)
+                self.child.stdin.write(json.dumps(config).encode()+b"\n")
+                self.child.stdin.flush()
+                self.status = ""
+        except (ValueError, KeyError, OSError, IndexError):
+            self.close()
+            self.status = "Проверьте папку игры, целостность мода и доступ к ней."
+
+    def allowed(self):
+        # Native qualification is deliberately limited to the isolated test profile.
+        return sorted(set(EFFECTS) - {"x4_queue_trade"}) if self.testing else []
+
+    @staticmethod
+    def match(root):
+        found = []
+        for proc in psutil.process_iter(["name"]):
+            if (proc.info["name"] or "").casefold() == "x4.exe":
+                try:
+                    if (root/"X4.exe").samefile(proc.exe()):
+                        found.append(proc.pid)
+                except (psutil.Error, OSError):
+                    continue
+        return found[0] if len(found) == 1 else None
+
+    def panel(self):
+        state = self.deploy.read()
+        status = self.status
+        if not state:
+            status = "Расширение не установлено"
+        elif not state["enabled"] or not self.bindings():
+            status = "Мост отключён"
+        elif not status:
+            if not self.pid:
+                status = "Ожидание запуска X4"
+            elif not self.child or self.child.poll() is not None:
+                status = "Мост недоступен. Проверьте порты 48765 и 48766."
+            else:
+                status = "Подключение. Если связи нет, проверьте Protected UI Mode."
+                for item in self.bindings():
+                    reg = self.service.connections
+                    if item.permit.local and item.permit.collect:
+                        point = current(reg, item)
+                        if point:
+                            status = ("Последние данные · X4 не отвечает на игровые запросы"
+                                      if reg.freshness(item, point)[1] else "Телеметрия подключена")
+                            if item.target.stream == "control":
+                                if not reg.freshness(item, point)[1]:
+                                    available = reg.offered.get(item.id, ([], None))[0]
+                                    if any(item.permit.allows(k) for k in available) and item.permit.external:
+                                        status += " · доступны планы"
+                                    elif not point.complete:
+                                        status += " · неполные данные, приказы закрыты"
+                                break
+        if self.deploy.tx.exists():
+            status = "Замена прервана. Закройте X4 и восстановите комплект."
+        return dict(status=status, testing=self.testing, paths=self.paths, root=state.get("root", ""),
+                    version=state.get("version", ""), enabled=bool(state.get("enabled") and self.bindings()),
+                    rollback=bool(state.get("previous")), repair=self.deploy.tx.exists(),
+                    focus=state.get("focus", {}), supported=self.allowed())
+
+    def command(self, cmd):
+        generation = self.service.authorize()
+        verb = cmd.action.removeprefix("x4_")
+        state = self.deploy.read()
+        authorize = lambda: self.service.authorize(generation=generation)
+        if cmd.game_id != "x4":
+            raise ValueError("invalid_argument")
+        if verb in ("install", "remove", "rollback", "repair"):
+            repair = self.deploy.tx.exists()
+            if (verb == "repair") != repair:
+                raise ValueError("stale_target")
+            if not repair and (not cmd.folder or cmd.folder not in (
+                    [state["root"]] if state else choices(self.service.manual))):
+                raise ValueError("stale_target")
+            self.close()
+            self.deploy.change(cmd.folder, verb, authorize)
+            state = self.deploy.read()
+        elif state and verb in ("enable", "disable", "focus"):
+            self.close()
+            if verb == "focus":
+                state["focus"] = focus(cmd.condition)
+            else:
+                state["enabled"] = verb == "enable"
+            authorize()
+            write_json(self.deploy.path, state)
+        else:
+            raise ValueError("invalid_argument")
+        reg = self.service.connections
+        if state and state["enabled"] and not self.bindings():
+            reg.configure(cmd.model_copy(update=dict(action="connect", game_id="x4", adapter="x4_live",
+                folder=URL, producer="marvin_x4", streams=list(STREAMS))))
+        if not state and self.bindings():
+            reg.configure(cmd.model_copy(update=dict(action="disconnect", source_id=self.bindings()[0].source)))
+        self.checked = self.retry = 0
+        self.sync()
+        return {}
+
+    def assistant(self, pid):
+        reg = self.service.connections
+        if not self.pid or self.pid != pid or not self.child or self.child.poll() is not None:
+            return None
+        generation = self.service.authorize()
+        items = [i for i in self.bindings() if i.permit.external and i.permit.local and i.permit.collect]
+        points = {i.target.stream:current(reg, i) for i in items}
+        items = [i for i in items if points[i.target.stream] and not reg.freshness(i, points[i.target.stream])[1]]
+        if not items:
+            return None
+        first = items[0]
+        point = points[first.target.stream]
+        world = point.world()
+        if not all(world) or any(points[i.target.stream].world() != world or i.source != first.source for i in items):
+            return None
+        token = uuid4().hex
+        streams = {i.target.stream: i for i in items}
+        child = self.child
+
+        def guard():
+            self.service.authorize(generation=generation)
+            if child is not self.child or child.poll() is not None or self.pid != pid:
+                raise ValueError("permission_denied")
+            for item in items:
+                reg.authorize(item, "external", generation)
+                latest = reg.x4_points.get(item.id)
+                if (not latest or latest.world() != world or latest.stream_epoch != point.stream_epoch
+                        or reg.freshness(item, latest)[1]):
+                    raise ValueError("permission_denied")
+
+        guard()
+        info = dict(game_id="x4", available=True, source_type="live", source_id=first.source, scope=token,
+                    streams=list(streams), source_time=point.observed, observed_at=point.observed,
+                    campaign=point.campaign, branch=point.branch, session=point.session,
+                    freshness="live", completeness="partial", views=["state.v1", "history.v1"], tools=TOOLS)
+        return (generation, first.source, world, tuple(streams)), info, guard

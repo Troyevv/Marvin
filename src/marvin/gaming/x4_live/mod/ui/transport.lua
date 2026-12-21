@@ -43,7 +43,7 @@ local PORT     = 48765
 
 local RECONNECT_INTERVAL = 2.0   -- seconds between connection attempts
 local HEARTBEAT_INTERVAL = 1.0   -- seconds between heartbeats
-local MAX_MSGS_PER_TICK  = 2     -- parse ceiling per frame, to protect the FPS
+local MAX_MSGS_PER_TICK  = 1     -- parse ceiling per frame, to protect the FPS
 
 local Json = MarvinX4Json
 
@@ -223,7 +223,7 @@ local function ensure_native()
 	if M.native ~= nil then return true end
 	if M.load_error ~= nil then return false end   -- do not retry in a loop
 
-	if package == nil then
+	if package == nil or not package.loadlib then
 		M.load_error = "package == nil: Protected UI Mode is on"
 		log("ABORT: %s", M.load_error)
 		return false
