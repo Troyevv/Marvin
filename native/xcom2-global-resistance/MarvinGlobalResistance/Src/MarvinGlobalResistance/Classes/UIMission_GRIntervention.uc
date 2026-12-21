@@ -10,7 +10,7 @@ var bool bLeaving;
 
 static function Present(GRMissionSite Selected)
 {
-    local UIMission_GRIntervention Screen;
+    local UIMission_GRIntervention Blades;
     local GRMissionSite Current;
     local GRWarState War;
     local int Index;
@@ -23,10 +23,10 @@ static function Present(GRMissionSite Selected)
     Index=War.Regions.Find('ConflictId',Current.ConflictId);
     if(Index==INDEX_NONE || Index>=War.Sectors.Length) return;
 
-    Screen=`HQPRES.Spawn(class'UIMission_GRIntervention',`HQPRES);
-    Screen.MissionRef=Current.GetReference();
-    Screen.Describe(War,War.Regions[Index]);
-    `SCREENSTACK.Push(Screen);
+    Blades=`HQPRES.Spawn(class'UIMission_GRIntervention',`HQPRES);
+    Blades.MissionRef=Current.GetReference();
+    Blades.Describe(War,War.Regions[Index]);
+    `SCREENSTACK.Push(Blades);
     if(`GAME.GetGeoscape().IsScanning())
         `HQPRES.StrategyMap2D.ToggleScan();
 }
@@ -40,7 +40,7 @@ simulated function Describe(GRWarState War,GRWarState.GRRegion Front)
     ObjectiveGR=Front.bResistanceInitiated ? AttackGoal : DefenseGoal;
     Allies=War.Ready(Front.Resistance.Id);
     Enemies=War.Ready(Front.Advent.Id);
-    Divisor=Min(Allies,Enemies);
+    Divisor=Max(1,Min(Allies,Enemies));
     while(Divisor>1 && (Allies%Divisor!=0 || Enemies%Divisor!=0)) --Divisor;
     Trend=class'GRFronts'.static.Outlook(War,Front);
     Odds=Trend>1 ? FavoredR : (Trend< -1 ? FavoredA : EvenOdds);
