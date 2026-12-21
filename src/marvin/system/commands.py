@@ -2,7 +2,7 @@
 
 import asyncio
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import os
 import re
@@ -16,17 +16,18 @@ from pydantic import Field, StrictBool
 
 from marvin.core.command_plan import (
     Command, CommandOutput, CommandPlan, CommandStep, CommandSummary, Directory, Shell, Timeout,
+    session_minutes,
 )
 from marvin.core.config import Model
 from marvin.core.file_plan import Identifier
 from marvin.core.operations import canonical, sha
+from marvin.core.storage import audit
 from marvin.mcp.probe import Key, READ, Result, result
 
 from . import command_uac
 
 
 WINDOWS = os.name == "nt"
-SESSION_SECONDS = 600
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class CommandSession:
     expires: float
     deadline: float
     generation: str
+    revision: int = 0
 
     def remaining(self):
         return min(self.deadline - time.monotonic(), self.expires - time.time())
@@ -67,14 +69,15 @@ class Commands:
         tunnel = getattr(self.module.probe.window, "tunnel", None)
         return bool(tunnel and tunnel.command_current(generation))
 
-    def new_session(self, plan, epoch):
+    def new_session(self, plan, epoch, minutes):
+        seconds = session_minutes(minutes) * 60
         if self.session:
             raise ValueError("busy")
         if not plan.tunnel_generation or not self._current(plan.tunnel_generation):
             raise ValueError("permission_denied")
         self.check(epoch)
         return CommandSession(plan.operation_id, plan.verification_code, epoch,
-                              time.time() + SESSION_SECONDS, time.monotonic() + SESSION_SECONDS,
+                              time.time() + seconds, time.monotonic() + seconds,
                               plan.tunnel_generation)
 
     def _require_session(self, root):
@@ -83,6 +86,24 @@ class Commands:
             raise ValueError("cancelled")
         self.check(active.epoch)
         return active
+
+    def extend_session(self, root, revision, minutes):
+        """One local decision adds time to this exact live session, never to its jobs."""
+        seconds = session_minutes(minutes) * 60
+        core = self.module.jobs.core
+
+        def extend(db):
+            active = self._require_session(root)
+            if revision != active.revision:
+                raise ValueError("conflict")
+            audit(db, "operation.session_extended", root)
+            return replace(active, deadline=active.deadline + seconds,
+                           expires=active.expires + seconds, revision=revision + 1)
+
+        # As for opening, publish only after commit, under the same lock as
+        # revocation, admission and the running worker's authorization checks.
+        with core.lock:
+            self.session = core.run(extend)
 
     def session_state(self, stop=None):
         """Called by the existing local panel event loop and the stop action."""
@@ -99,7 +120,8 @@ class Commands:
                 except ValueError:
                     pass
                 else:
-                    return dict(id=active.root, code=active.code, seconds=math.ceil(active.remaining()))
+                    return dict(id=active.root, code=active.code, revision=active.revision,
+                                seconds=math.ceil(active.remaining()))
             self.session = None
             self.module.jobs.operations.stop_command_session(db, active.root, reason)
             return {}
@@ -269,8 +291,8 @@ def register(gateway, commands):
         ),
     ) -> Result[CommandResult]:
         """Run one CMD or Windows PowerShell 5.1 command. Marvin automatically applies a
-        locally approved 10-minute session to ordinary commands through the same personal
-        tunnel on this PC. No client key or session argument is needed. If awaiting_approval,
+        locally approved session (10, 30, 60 or 120 minutes) to ordinary commands through the same personal
+        tunnel on this PC. Only the local user can grant or extend access. No session argument is needed. If awaiting_approval,
         show verification_code when present for local comparison. On denial stop without retry.
         Requires system_command, operations and jobs.
         Default elevated=false uses ordinary user rights. Only set
@@ -294,7 +316,7 @@ def register(gateway, commands):
     ), annotations=READ)
     async def system_get_command_result(operation_id: Identifier) -> Result[CommandResult]:
         """Read one system_prepare_command operation. Requires system_command, operations and jobs.
-        session_expires is the fixed Unix deadline of an active local session for this operation,
+        session_expires is the current Unix deadline in seconds of an active local session for this operation,
         otherwise null. Marvin automatically checks the tunnel on each command. Elevation
         always needs separate consent. Administrative results also require system_command_admin. uac_cancelled means the
         Windows prompt was declined. Never retry needs_review. Awaiting approval has no task. Terminal summary contains status and shell exit_code (null

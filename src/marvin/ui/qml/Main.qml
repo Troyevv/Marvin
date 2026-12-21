@@ -425,14 +425,23 @@ ApplicationWindow {
                 objectName: "commandSessionBar"
                 readonly property var session: panel.commandSession
                 readonly property int seconds: session.seconds || 0
-                readonly property string remaining: Math.floor(seconds/60) + ":" + String(seconds % 60).padStart(2, "0")
+                readonly property string remaining: (seconds >= 3600 ? Math.floor(seconds / 3600) + ":" : "")
+                    + String(Math.floor(seconds / 60) % 60).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0")
+                readonly property string sessionId: session.id || ""
+                readonly property int revision: session.revision ?? -1
+                property bool extending: false
+                onSessionIdChanged: extending = false
+                onRevisionChanged: extending = false
+                onExtendingChanged: extensionDuration.currentIndex = 0
                 visible: !!session.id
                 Layout.fillWidth: true
-                Layout.preferredHeight: sessionActions.implicitHeight + 14
+                Layout.preferredHeight: sessionActions.implicitHeight + 14 + (extending ? extension.implicitHeight + 7 : 0)
                 color: Theme.surface
                 RowLayout {
                     id: sessionActions
-                    anchors.fill: parent
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
                     anchors.margins: 7
                     spacing: 8
                     Glyph {
@@ -446,23 +455,65 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         strong: true
                         color: Theme.amber
-                        text: (frame.width >= 660 ? "Автономная сессия · " + (commandBar.session.code || "") :
-                               "Сессия команд") + " · " + commandBar.remaining
+                        text: (frame.width >= 900 ? "Автономная сессия · " + (commandBar.session.code || "") :
+                               "Команды") + " · " + commandBar.remaining
                     }
                     MarvinButton {
                         objectName: "commandSessionHistory"
                         glyph: "clock-counter-clockwise"
-                        text: frame.width >= 600 ? "История команд" : ""
+                        text: frame.width >= 800 ? "История команд" : ""
                         hint: "История команд"
                         onClicked: shell.go("history", "", 1)
+                    }
+                    MarvinButton {
+                        objectName: "extendCommandSession"
+                        text: commandBar.extending ? "Отмена" : "Продлить…"
+                        enabled: commandBar.revision >= 0
+                        onClicked: commandBar.extending = !commandBar.extending
                     }
                     MarvinButton {
                         objectName: "stopCommandSession"
                         variant: "danger"
                         glyph: "stop-circle"
-                        text: frame.width >= 500 ? "Отозвать доступ к командам" : "Стоп"
+                        text: frame.width >= 900 ? "Отозвать доступ к командам" : "Отозвать"
                         hint: "Остановить команды и отозвать допуск для этого туннеля"
                         onClicked: panel.stopCommandSession()
+                    }
+                }
+                RowLayout {
+                    id: extension
+                    visible: commandBar.extending
+                    anchors.top: sessionActions.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.margins: 7
+                    spacing: 8
+                    Txt {
+                        Layout.fillWidth: true
+                        text: "Для всех пользователей туннеля"
+                        color: Theme.muted
+                        size: 14
+                    }
+                    CommandDuration {
+                        id: extensionDuration
+                        objectName: "commandExtensionDuration"
+                    }
+                    MarvinButton {
+                        objectName: "confirmCommandExtension"
+                        text: "Добавить " + extensionDuration.currentText
+                        property string pressedId: ""
+                        property int pressedRevision: -1
+                        property int pressedMinutes: 0
+                        onPressed: {
+                            pressedId = commandBar.sessionId
+                            pressedRevision = commandBar.revision
+                            pressedMinutes = extensionDuration.minutes
+                        }
+                        onClicked: {
+                            if (commandBar.extending && pressedMinutes === extensionDuration.minutes)
+                                panel.extendCommandSession(pressedId, pressedRevision, pressedMinutes)
+                            commandBar.extending = false
+                        }
                     }
                 }
             }

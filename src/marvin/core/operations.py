@@ -561,7 +561,7 @@ class Operations:
         )
         audit(db, "operation.session_authorized" if session else "operation.approved", oid)
 
-    def decide(self, oid, digest, allow, *, start_session=False):
+    def decide(self, oid, digest, allow, *, start_session=False, minutes=10):
         def decide(db):
             op = self._view(db, oid)
             if op.state != "awaiting_approval" or op.digest != digest:
@@ -580,7 +580,7 @@ class Operations:
             self._enqueue(db, oid, digest)
             if start_session:
                 provider = self.providers["windows_command"]
-                session = provider.new_session(op.plan, epoch)
+                session = provider.new_session(op.plan, epoch, minutes)
                 audit(db, "operation.session_started", oid)
                 return provider, session
 

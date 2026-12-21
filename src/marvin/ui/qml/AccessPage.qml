@@ -100,7 +100,7 @@ ColumnLayout {
             GrantRow {
                 Layout.fillWidth: true
                 grantName: "operations"
-                description: "Для обычных команд можно открыть сессию на 10 минут в окне подтверждения."
+                description: "Для обычных команд в окне подтверждения можно выбрать срок сессии от 10 минут до 2 часов."
             }
             GrantRow {
                 Layout.fillWidth: true

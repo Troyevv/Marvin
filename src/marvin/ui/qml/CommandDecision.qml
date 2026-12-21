@@ -8,6 +8,8 @@ ColumnLayout {
     readonly property var summary: operation.command_result || ({})
     readonly property bool admin: operation.plan?.elevation === true
     readonly property bool review: operation.kind === "plan"
+    readonly property string digest: operation.digest || ""
+    onDigestChanged: duration.currentIndex = 0
     spacing: 12
     SectionTitle {
         Layout.fillWidth: true
@@ -47,21 +49,32 @@ ColumnLayout {
         }
         Txt {
             Layout.fillWidth: true
-            text: "Все приложения и пользователи этого туннеля смогут 10 минут выполнять обычные команды на этом ПК без подтверждения, менять файлы и обращаться к сети. Используйте только личный туннель."
+            text: "Все приложения и пользователи этого туннеля смогут выполнять обычные команды на этом ПК без подтверждения, менять файлы и обращаться к сети. Используйте только личный туннель."
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Txt { Layout.fillWidth: true; text: "Срок доступа"; strong: true }
+            CommandDuration {
+                id: duration
+                objectName: "commandSessionDuration"
+            }
         }
         MarvinButton {
             objectName: "approveCommandSession"
             Layout.fillWidth: true
-            text: "Разрешить на 10 минут"
+            text: "Разрешить на " + duration.currentText
             enabled: !!decision.operation.digest && panel.presentedDecision === decision.operation.digest
                      && !panel.commandSession.id
             property string pressedId: ""
             property string pressedDigest: ""
+            property int pressedMinutes: 0
             onPressed: {
+                pressedMinutes = duration.minutes
                 pressedId = decision.operation.plan.operation_id
                 pressedDigest = decision.operation.digest
             }
-            onClicked: panel.startCommandSession(pressedId, pressedDigest)
+            onClicked: if (pressedMinutes === duration.minutes)
+                panel.startCommandSession(pressedId, pressedDigest, pressedMinutes)
         }
     }
     Pair {

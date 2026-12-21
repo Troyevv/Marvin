@@ -1095,14 +1095,18 @@ class Management:
                 transition = self.registry.temporary if temporary else self.registry.configure
                 await transition(cmd.name, cmd.running)
                 return self.module_status(module)
-            case "command_session_stop":
+            case "command_session_stop" | "command_session_extend":
                 commands = self.jobs.operations.providers.get("windows_command")
                 if not commands:
                     raise ValueError("unsupported")
-                await asyncio.to_thread(commands.session_state, stop=cmd.id)
+                if cmd.op == "command_session_extend":
+                    await asyncio.to_thread(commands.extend_session, cmd.id, cmd.revision, cmd.minutes)
+                else:
+                    await asyncio.to_thread(commands.session_state, stop=cmd.id)
             case "operation_decide":
                 await asyncio.to_thread(
-                    self.jobs.operations.decide, cmd.id, cmd.digest, cmd.allow, start_session=cmd.start_session
+                    self.jobs.operations.decide, cmd.id, cmd.digest, cmd.allow,
+                    start_session=cmd.start_session, minutes=cmd.minutes,
                 )
                 self.jobs.wake.set()
             case "job_start":

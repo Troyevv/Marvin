@@ -523,6 +523,93 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                             while self.ops.get(data["operation_id"]).state in ("approved", "running"):
                                 await asyncio.sleep(.02)
 
+    async def test_local_durations_and_expiry(self):
+        module = self.system.commands
+        step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
+        for minutes in (10, 30, 60, 120):
+            with self.subTest(minutes=minutes), patch("marvin.system.commands.time") as clock:
+                clock.time.return_value = time.time()
+                clock.monotonic.return_value = 100
+                root = module.prepare(step, f"open-{minutes}", generation=self.generation).operation_id
+                digest = self.ops.get(root).digest
+                with self.assertRaisesRegex(ValueError, "invalid_argument"):
+                    self.ops.decide(root, digest, True, start_session=True, minutes=121)
+                self.assertIsNone(self.ops.get(root).task_id)
+                self.ops.decide(root, digest, True, start_session=True, minutes=minutes)
+                self.assertEqual(module.session_state()["seconds"], minutes * 60)
+                self.assertEqual(module.session.expires, clock.time.return_value + minutes * 60)
+                clock.monotonic.return_value += minutes * 60 - 1
+                self.assertEqual(module.session_state()["seconds"], 1)
+                clock.monotonic.return_value += 1
+                with self.assertRaisesRegex(ValueError, "cancelled"):
+                    module.extend_session(root, 0, 30)
+                with self.assertRaisesRegex(ValueError, "permission_denied"):
+                    module.prepare(step, f"late-{minutes}", generation=self.generation, require_session=True)
+                self.assertFalse(module.session_state())
+                self.assertEqual(self.ops.get(root).state, "cancelled")
+
+    async def test_extension_preserves_running_and_queued_work(self):
+        module = self.system.commands
+        step = CommandStep(**{k: v for k, v in self.args.items() if k != "idempotency_key"})
+        root = module.prepare(step, "start", generation=self.generation).operation_id
+        self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
+        initial = module.session
+        queued = module.prepare(step, "next", generation=self.generation, require_session=True)
+
+        def running(step, check):
+            check()
+            module.extend_session(root, 0, 30)
+            self.assertEqual(module.session.deadline, initial.deadline + 1800)
+            self.assertEqual(module.session.expires, initial.expires + 1800)
+            with patch("marvin.system.commands.time", wraps=time) as clock:
+                clock.monotonic.return_value = initial.deadline
+                check()
+            return CommandOutput(status="exited", exit_code=0)
+
+        with patch.object(command_windows, "run", side_effect=running) as run:
+            self.ops.execute(self.ops.get(root).task_id)
+            run.assert_called_once()
+        self.assertEqual(self.ops.get(root).state, "succeeded")
+        self.assertEqual(self.ops.get(queued.operation_id).state, "approved")
+        self.assertEqual(self.ops.get(queued.operation_id).task_id, queued.task_id)
+        module.session_state(stop=root)
+        self.assertEqual(self.ops.get(queued.operation_id).state, "cancelled")
+        with self.assertRaisesRegex(ValueError, "cancelled"):
+            module.extend_session(root, 1, 120)
+
+    async def test_extension_and_wall_expiry_over_http_without_panel_poll(self):
+        module = self.system.commands
+        prepare = "system_prepare_command"
+        with patch.object(command_windows, "run", return_value=CommandOutput(status="exited", exit_code=0)):
+            async with self.client() as client:
+                tools = {t.name: t for t in (await client.list_tools()).tools}
+                self.assertNotIn("command_session_extend", tools)
+                self.assertNotIn("minutes", tools[prepare].inputSchema["properties"])
+                first = await client.call_tool(prepare, self.args)
+                root = first.structuredContent["data"]["operation_id"]
+                self.ops.decide(root, self.ops.get(root).digest, True, start_session=True, minutes=30)
+                initial = module.session
+                module.extend_session(root, 0, 60)
+                renewed = module.session
+                follow = dict(self.args, idempotency_key="follow", use_session=True)
+                reply = await client.call_tool(prepare, follow, meta={"minutes": 120, "extend": True})
+                self.assertEqual(reply.structuredContent["data"]["session_expires"], int(initial.expires) + 3600)
+                self.assertIs(module.session, renewed)
+                with patch("marvin.system.commands.time", wraps=time) as clock:
+                    clock.time.return_value = renewed.expires
+                    late = dict(follow, idempotency_key="late")
+                    denied = await client.call_tool(prepare, late)
+                    self.assertEqual(denied.structuredContent["code"], "permission_denied")
+                    pending = await client.call_tool(prepare, dict(late, use_session=False))
+                    data = pending.structuredContent["data"]
+                    self.assertEqual(data["state"], "awaiting_approval")
+                    self.assertIsNone(data["task_id"])
+                    result = await client.call_tool("system_get_command_result", {"operation_id": root})
+                    self.assertIsNone(result.structuredContent["data"]["session_expires"])
+                    with self.assertRaisesRegex(ValueError, "cancelled"):
+                        module.extend_session(root, 1, 10)
+                    self.assertFalse(module.session_state())
+
     async def test_session_queue_and_restart(self):
         from marvin.system.commands import Commands
 
@@ -531,6 +618,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         first = module.prepare(step, "start", generation=self.generation)
         root = first.operation_id
         self.ops.decide(root, self.ops.get(root).digest, True, start_session=True)
+        module.extend_session(root, 0, 120)
         for i in range(15):
             follow = module.prepare(step, f"follow-{i}", generation=self.generation, require_session=True)
         with self.assertRaisesRegex(ValueError, "queue_full"):
@@ -543,6 +631,8 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.ops.providers["windows_command"] = restarted
         self.jobs.recover_queue()
         self.assertFalse(restarted.session_state())
+        with self.assertRaisesRegex(ValueError, "cancelled"):
+            restarted.extend_session(root, 1, 10)
         with self.assertRaisesRegex(ValueError, "permission_denied"):
             restarted.prepare(step, "follow-14", generation=self.generation, require_session=True)
         with patch.object(command_windows, "run") as run:
@@ -551,7 +641,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ops.get(follow.operation_id).state, "needs_review")
 
     async def test_session_requires_trusted_panel(self):
-        from marvin.core.ipc import Decision, StopCommandSession
+        from marvin.core.ipc import Decision, ExtendCommandSession, StopCommandSession
         from marvin.runtime import Management
 
         module = self.system.commands
@@ -563,11 +653,25 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         decision = Decision(op="operation_decide", id=oid, digest=self.ops.get(oid).digest,
                             panel_token=panel.panel_token, allow=True, start_session=True)
         stop = StopCommandSession(op="command_session_stop", id=oid, panel_token=panel.panel_token)
-        for action in (decision, stop):
+        extension = ExtendCommandSession(op="command_session_extend", id=oid, panel_token=panel.panel_token,
+                                         revision=0, minutes=120)
+        for invalid in (0, 15, 121, "10", 10.0, True):
+            with self.assertRaises(ValueError):
+                ExtendCommandSession.model_validate(extension.model_dump() | {"minutes": invalid})
+        for action in (decision, extension, stop):
             with self.assertRaisesRegex(ValueError, "permission_denied"):
                 await Management.dispatch(runtime, action.model_copy(update={"panel_token": "b"*64}))
-            self.assertEqual(bool(module.session_state()), action is stop)
+            self.assertEqual(bool(module.session_state()), action is not decision)
             await Management.dispatch(runtime, action)
+            if action is decision:
+                opened = module.session
+                self.assertTrue(0 < opened.remaining() <= 600)
+            if action is extension:
+                self.assertEqual(module.session.deadline, opened.deadline + 7200)
+                with self.assertRaisesRegex(ValueError, "conflict"):
+                    await Management.dispatch(runtime, extension)
+                self.assertEqual(module.session_state()["revision"], 1)
+                self.assertIn("operation.session_extended", {e["event"] for e in self.ops.history(0, 100)["items"]})
         self.assertFalse(module.session_state())
         self.assertEqual(self.ops.get(oid).state, "cancelled")
 
@@ -600,6 +704,8 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             elif mode == "revoke":
                 self.access.set_grant("system_command", False)
                 self.access.set_grant("system_command", True)
+                with self.assertRaises(ValueError):
+                    module.extend_session(root, 0, 10)
                 self.assertFalse(module.session_state())
             else:
                 module.stop_session()
@@ -832,6 +938,12 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
             )
             self.addCleanup(handle.Close)
             self.assertTrue(child.is_running())
+            self.assertEqual(win32event.WaitForSingleObject(handle, 0), win32event.WAIT_TIMEOUT)
+            await asyncio.to_thread(self.system.commands.extend_session, root, 0, 30)
+            extended = await client.call_tool("system_get_command_result", {"operation_id": oid})
+            current = extended.structuredContent["data"]
+            self.assertEqual(current["state"], "running")
+            self.assertEqual(current["session_expires"], third.structuredContent["data"]["session_expires"] + 1800)
             self.assertEqual(win32event.WaitForSingleObject(handle, 0), win32event.WAIT_TIMEOUT)
             await asyncio.to_thread(self.system.commands.stop_session)
             result = await completed(oid)
