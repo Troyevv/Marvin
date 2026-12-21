@@ -105,6 +105,19 @@ static function GRWarState.GRFormation NewForce(GRWarState W,bool Ally,int Count
     return F;
 }
 
+static function bool ValidFormation(GRWarState W,GRWarState.GRFormation F)
+{
+    local int N,I;
+    if(F.Losses<0 || F.Strength<0) return false;
+    for(I=0;I<W.Roster.Length;++I)
+    {
+        if(W.Roster[I].Formation!=F.Id) continue;
+        if(W.Roster[I].Serial>F.Losses+F.Strength) return false;
+        ++N;
+    }
+    return N==F.Strength;
+}
+
 static function bool Bootstrap(GRWarState W,TDateTime Now)
 {
     local XComGameState_WorldRegion World;
@@ -133,6 +146,7 @@ static function bool Bootstrap(GRWarState W,TDateTime Now)
         if(Ids.Find(R.WorldRegion.ObjectID)<0 || W.FindSector(R.WorldRegion.ObjectID)!=I ||
             Abs(R.Control)>100 || R.Resistance.Strength<0 || R.Advent.Strength<0 ||
             R.Resistance.Strength>12 || R.Advent.Strength>12) return false;
+        W.Rules.Capacity=Max(W.Rules.Capacity,Max(R.Resistance.Strength,R.Advent.Strength));
         for(Side=0;Side<2;++Side)
         {
             K=Side==0 ? R.Resistance.Id : R.Advent.Id;
@@ -153,6 +167,11 @@ static function bool Bootstrap(GRWarState W,TDateTime Now)
         Identify(M,Ally);
         if(M.Wounds>0) M.Wounds=M.Wounds<=2 ? 4 : (M.Wounds<=4 ? 8 : 16);
         W.Roster[I]=M;
+    }
+    for(I=0;I<OldCount;++I)
+    {
+        R=W.Regions[I];
+        if(!ValidFormation(W,R.Resistance) || !ValidFormation(W,R.Advent)) return false;
     }
     if(OldCount==0)
     {

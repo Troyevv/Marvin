@@ -10,6 +10,7 @@ var config bool bExportToGameLog;
 var config bool bEnableExistingCampaign;
 var config bool bOpenOnMap;
 var config bool Opened;
+var private config bool MigrationFailed;
 var config bool bTraceAcceptance;
 // Mutable class default for this runtime only. Reset on campaign start and load. Never call SaveConfig.
 var private config string ExportSession;
@@ -29,6 +30,7 @@ static event InstallNewCampaign(XComGameState StartState)
     War.SchemaVersion = SaveVersion;
     War.CampaignKey = `FXSLIVE.GetGUID();
     War.NextConflictId = 1;
+    default.MigrationFailed=false;
     default.Opened=false;
     default.TestPauseConflict = 0;
     default.ExportSession = "";
@@ -78,7 +80,7 @@ static event UpdateDLC()
     local XComGameState Pending;
     local TDateTime Now;
     local int Steps;
-    if (`XCOMHQ == none || `XCOMHQ.bReturningFromMission) return;
+    if (default.MigrationFailed || `XCOMHQ == none || `XCOMHQ.bReturningFromMission) return;
     War = FindWar();
     if (War == none && default.bEnableExistingCampaign && SafeToStart() && !class'GRFronts'.static.Locked())
     {
@@ -88,7 +90,8 @@ static event UpdateDLC()
         Now=class'XComGameState_GeoscapeEntity'.static.GetCurrentTime();
         if(War==none || !class'GRFronts'.static.Bootstrap(War,Now))
         {
-            `XCOMHISTORY.CleanupPendingGameState(Pending);
+            default.MigrationFailed=true;
+        `XCOMHISTORY.CleanupPendingGameState(Pending);
             return;
         }
         `GAMERULES.SubmitGameState(Pending);
@@ -108,6 +111,7 @@ static event UpdateDLC()
     War = GRWarState(Pending.ModifyStateObject(class'GRWarState', War.ObjectID));
     if (War.Sectors.Length == 0 && !class'GRFronts'.static.Bootstrap(War, Now))
     {
+        default.MigrationFailed=true;
         `XCOMHISTORY.CleanupPendingGameState(Pending);
         return;
     }
@@ -126,6 +130,7 @@ static event UpdateDLC()
 
 static event OnLoadedSavedGameToStrategy()
 {
+    default.MigrationFailed=false;
     default.Opened=false;
     default.TestPauseConflict = 0;
     default.ExportSession = "";
@@ -138,6 +143,7 @@ static event OnLoadedSavedGameToTactical()
     local XComGameState_BattleData Battle;
 
     // A tactical rewind can return to strategy without a strategy load callback.
+    default.MigrationFailed=false;
     default.Opened=false;
     default.TestPauseConflict = 0;
     default.ExportSession = "";
@@ -243,6 +249,7 @@ static event OnPostMission()
     class'GRTrip'.static.Apply(FindWar());
     // A transfer can change the roster at the same six-hour step. As on
     // save load, publish the restored strategy baseline in a fresh session.
+    default.MigrationFailed=false;
     default.Opened=false;
     default.TestPauseConflict = 0;
     default.ExportSession = "";
