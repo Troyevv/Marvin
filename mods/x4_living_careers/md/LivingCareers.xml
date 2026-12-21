@@ -35,7 +35,7 @@
       </patch>
       <patch sinceversion="4">
         <do_if value="@$Schema == 3 and not $Ledger.$Keys?">
-          <set_value name="$EarnedUnits" exact="0F"/>
+          <set_value name="$EarnedUnits" exact="0.0f"/>
           <set_value name="$Ledger.$Keys" exact="[]"/>
           <set_value name="$Ledger.$State" exact="table[]"/>
           <do_if value="@$DutyOpen and @$Family == 2">
@@ -202,7 +202,7 @@
         <set_value name="Service.$Period" exact="1"/>
         <set_value name="Service.$PayDue" exact="player.age + 30min"/>
         <set_value name="Service.$Wages" exact="0Cr"/>
-        <set_value name="Service.$EarnedUnits" exact="0F"/>
+        <set_value name="Service.$EarnedUnits" exact="0.0f"/>
         <set_value name="Service.$DutyOpen" exact="false"/>
         <set_value name="Service.$Standing" exact="faction.player.relation.{Service.$Employer.relationto.{faction.player}}.uivalue"/>
         <run_actions ref="Record"><param name="Text" value="if $Legacy then {1950311,63} else {1950311,4}.[Service.$Employer.name]"/></run_actions>
@@ -286,7 +286,7 @@
       <actions>
         <do_if value="Service.$Active and Service.$DutyOpen and $Span gt 0s">
           <set_value name="$Rate" exact="Service.$Rates.{Service.$Post}"/>
-          <set_value name="Service.$EarnedUnits" operation="add" exact="($Rate)F * ($Span)F"/>
+          <set_value name="Service.$EarnedUnits" operation="add" exact="($Rate)f * ($Span)f"/>
           <set_value name="Service.$Wages" exact="(Service.$EarnedUnits / 3600)ct"/>
           <set_value name="Service.$File.$Hours" operation="add" exact="$Span"/>
         </do_if>
@@ -301,7 +301,7 @@
           <param name="Bonus" value="false"/>
         </run_actions>
         <set_value name="Service.$Wages" exact="0Cr"/>
-        <set_value name="Service.$EarnedUnits" exact="0F"/>
+        <set_value name="Service.$EarnedUnits" exact="0.0f"/>
         <set_value name="Service.$Period" operation="add" exact="1"/>
         <set_value name="Service.$PayDue" operation="add" exact="30min"/>
         <do_if value="Service.$PayDue le player.age">

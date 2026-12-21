@@ -136,7 +136,7 @@ class LivingCareersTests(unittest.TestCase):
         self.assertIsNotNone(pay.find(".//append_to_list[@name='Service.$Ledger.$Keys']"))
         self.assertNotIn("Service.$Ledger.{", ET.tostring(self.md.getroot(), encoding="unicode"))
         accrual = self.library("Accrue")
-        self.assertEqual(self.exact(accrual, "Service.$EarnedUnits"), "($Rate)F * ($Span)F")
+        self.assertEqual(self.exact(accrual, "Service.$EarnedUnits"), "($Rate)f * ($Span)f")
         self.assertEqual(self.exact(accrual, "Service.$Wages"), "(Service.$EarnedUnits / 3600)ct")
         self.assertIn("$T.sector.macro.id", self.exact(self.library("ReadOrder"), "$Key"))
 
