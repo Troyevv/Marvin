@@ -3,6 +3,8 @@
 Reads only native audit records. Supply one attempt, from the last ROSTER before
 DEPART through the first ROSTER after TRANSFER. Reject repeated launches rather
 than combining different outcomes of a reloaded save. HP assumes stock militia.
+The deployment-only check ends before settlement and additionally requires
+an independent count from GR307QA's tactical history scan.
 """
 import argparse
 from pathlib import Path
@@ -21,8 +23,11 @@ def roster(row):
     return members
 
 
-def check(path, conflict, require_wound=False):
+def check(path, conflict, require_wound=False, *, deployment_only=False):
+    if deployment_only and require_wound:
+        raise ValueError("A wound check needs a transfer")
     stage = "strategy"
+    scans = 0
     baseline = result = None
     identities = {}
     objects = set()
@@ -32,6 +37,15 @@ def check(path, conflict, require_wound=False):
         for record in stream:
             if not record.endswith(b"\n"):
                 continue
+            if deployment_only:
+                if b"Critical:" in record:
+                    raise ValueError("Critical error during deployment")
+                _, counted, totals = record.partition(b"ScriptLog: GR307QA TOTAL ")
+                if counted:
+                    if stage != "bound" or list(map(int, totals.split())) != [expected, 0]:
+                        raise ValueError("Unexpected tactical headcount or turret")
+                    scans += 1
+                    continue
             _, marker, payload = record.partition(b"MarvinGlobalResistance: MARVIN_GR_")
             if not marker:
                 continue
@@ -119,6 +133,11 @@ def check(path, conflict, require_wound=False):
                     raise ValueError("Unexpected transfer")
                 stage = "transferred"
 
+    if deployment_only:
+        if stage != "bound" or not scans:
+            raise ValueError("Expected one deployment and an independent count before settlement")
+        return dict(bound=len(units), identified=sum(v[2] for v in identities.values()),
+                    scans=scans, turrets=0)
     if stage != "done":
         raise ValueError(f"Incomplete evidence at {stage}")
     returning = allies.keys() & result.keys()
@@ -139,9 +158,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--conflict", type=int, required=True)
-    parser.add_argument("--require-wound", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--require-wound", action="store_true")
+    mode.add_argument("--deployment-only", action="store_true")
     options = parser.parse_args()
     try:
-        print(check(options.log, options.conflict, options.require_wound))
+        print(check(options.log, options.conflict, options.require_wound,
+                    deployment_only=options.deployment_only))
     except ValueError as exc:
         parser.exit(1, f"GR roster: {exc}\n")
