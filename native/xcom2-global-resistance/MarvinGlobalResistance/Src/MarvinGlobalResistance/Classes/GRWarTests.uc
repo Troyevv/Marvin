@@ -2,7 +2,7 @@ class GRWarTests extends Object dependson(GRWarState);
 
 static function Run()
 {
-    local GRRegion First, Second;
+    local GRWarState.GRRegion First, Second;
     local StateObjectReference Ref;
     local int StateA, StateB, NextA, NextB, Step, Losses, Completed;
     local bool bPassed, bResistanceWon, bAdventWon;

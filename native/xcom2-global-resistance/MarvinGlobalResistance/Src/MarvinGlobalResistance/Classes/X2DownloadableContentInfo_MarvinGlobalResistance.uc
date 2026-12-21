@@ -7,7 +7,8 @@ const StepHours = 6;
 const MaxStepsPerUpdate = 4;
 
 var config bool bExportToGameLog;
-var private string ExportSession;
+// Mutable class default for this runtime only. Reset on campaign start and load. Never call SaveConfig.
+var private config string ExportSession;
 
 static function GRWarState FindWar()
 {
@@ -145,7 +146,7 @@ static event OnLoadedSavedGameToTactical()
 static function Publish()
 {
     local GRWarState War;
-    local GRRegion Region;
+    local GRWarState.GRRegion Region;
     local string Message;
     local bool bMagnetic;
     local int i;
@@ -179,7 +180,7 @@ static function Publish()
     CHReleaseLog("MARVIN_GR_V1 " $ Message $ "]}", 'MarvinGlobalResistance');
 }
 
-static function string FormationJson(GRFormation Formation)
+static function string FormationJson(GRWarState.GRFormation Formation)
 {
     return "{\"id\":" $ Formation.Id $ ",\"strength\":" $ Formation.Strength $
         ",\"experience\":" $ Formation.Experience $ ",\"losses\":" $ Formation.Losses $

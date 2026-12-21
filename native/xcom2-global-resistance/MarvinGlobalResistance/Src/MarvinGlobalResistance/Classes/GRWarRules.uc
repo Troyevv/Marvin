@@ -5,9 +5,9 @@ const ReserveStrength = 10;
 const RoundsPerConflict = 4;
 const MagneticBonus = 3;
 
-static function GRRegion CreateRegion(StateObjectReference RegionRef, name TemplateName, int Slot)
+static function GRWarState.GRRegion CreateRegion(StateObjectReference RegionRef, name TemplateName, int Slot)
 {
-    local GRRegion Region;
+    local GRWarState.GRRegion Region;
 
     Region.WorldRegion = RegionRef;
     Region.RegionTemplate = TemplateName;
@@ -21,14 +21,14 @@ static function GRRegion CreateRegion(StateObjectReference RegionRef, name Templ
     return Region;
 }
 
-static function int Roll(out int State, int Bound)
+static function int Roll(out int Seed, int Bound)
 {
-    // State and multiplication stay inside signed UnrealScript int.
-    State = (State * 25173 + 13849) % 65536;
-    return (State / 256) % Bound;
+    // Seed and multiplication stay inside signed UnrealScript int.
+    Seed = (Seed * 25173 + 13849) % 65536;
+    return (Seed / 256) % Bound;
 }
 
-static function int Power(GRFormation Formation, bool bMagnetic)
+static function int Power(GRWarState.GRFormation Formation, bool bMagnetic)
 {
     if (Formation.Strength <= 0)
         return 0;
@@ -41,7 +41,7 @@ static function name ResistanceWeapon(bool bMagnetic)
     return bMagnetic ? 'AssaultRifle_MG' : 'AssaultRifle_CV';
 }
 
-static function Recover(out GRFormation Formation)
+static function Recover(out GRWarState.GRFormation Formation)
 {
     if (Formation.Strength < MaxStrength)
     {
@@ -50,7 +50,7 @@ static function Recover(out GRFormation Formation)
     }
 }
 
-static function LoseMember(out GRFormation Formation)
+static function LoseMember(out GRWarState.GRFormation Formation)
 {
     if (Formation.Strength > 0)
     {
@@ -59,7 +59,7 @@ static function LoseMember(out GRFormation Formation)
     }
 }
 
-static function CompleteConflict(out GRRegion Region, int Winner, int Step)
+static function CompleteConflict(out GRWarState.GRRegion Region, int Winner, int Step)
 {
     Region.LastConflictId = Region.ConflictId;
     Region.LastWinner = Winner;
@@ -71,7 +71,7 @@ static function CompleteConflict(out GRRegion Region, int Winner, int Step)
     Region.bResistanceInitiated = false;
 }
 
-static function Advance(out GRRegion Region, int Step, bool bMagnetic, out int RandomState, out int NextConflictId)
+static function Advance(out GRWarState.GRRegion Region, int Step, bool bMagnetic, out int RandomState, out int NextConflictId)
 {
     local int Margin, Winner;
 
@@ -122,7 +122,7 @@ static function Advance(out GRRegion Region, int Step, bool bMagnetic, out int R
 static function Tick(GRWarState War, bool bMagnetic)
 {
     local int i;
-    local GRRegion Region;
+    local GRWarState.GRRegion Region;
 
     ++War.Step;
     for (i = 0; i < War.Regions.Length; ++i)

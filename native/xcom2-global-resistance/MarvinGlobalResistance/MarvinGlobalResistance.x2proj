@@ -10,6 +10,7 @@
     <ProjectGuid>{99EE237A-6022-4402-934D-A87318B0E4AC}</ProjectGuid>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="Config\XComEditor.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComEngine.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComGame.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComMarvinGlobalResistance.ini"><SubType>Content</SubType></Content>
