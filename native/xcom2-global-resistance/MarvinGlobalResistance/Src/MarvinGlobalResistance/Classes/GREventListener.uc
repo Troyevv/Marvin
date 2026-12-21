@@ -14,6 +14,7 @@ static function array<X2DataTemplate> CreateTemplates()
 
     `CREATE_X2TEMPLATE(class'CHEventListenerTemplate', Tactical, 'GRDeploymentListener');
     Tactical.RegisterInTactical = true;
+    Tactical.AddCHEvent('PostMissionObjectivesSpawned', AlignInterventionMap, ELD_Immediate);
     Tactical.AddCHEvent('PostAliensSpawned', BindDeployment, ELD_Immediate);
     Tactical.AddCHEvent('OnDistributeTacticalGameEndXp', SettleDeployment, ELD_Immediate);
     Templates.AddItem(Tactical);
@@ -64,6 +65,45 @@ static function EventListenerReturn TraceFixture(Object EventData, Object EventS
                 string(Group.TeamName) @ string(Group.EncounterID) @ string(Group.PrePlacedEncounterTag) @
                 string(Group.m_arrMembers.Length), 'MarvinGlobalResistance');
     }
+    return ELR_NoInterrupt;
+}
+
+// Seamless travel can leave the parcel manager pointing at a different
+// instance of the same BattleData. Phase 4 calls ChooseSoldierSpawn just
+// after this event. Its two line-of-play anchors must reach the start
+// state that SpawnAllAliens and subsequent tactical saves will read.
+static function EventListenerReturn AlignInterventionMap(Object EventData, Object EventSource,
+    XComGameState GameState, Name EventID, Object CallbackData)
+{
+    local XComGameState StartState;
+    local GRDeployment Deployment;
+    local XComParcelManager Parcels;
+    local XComGameState_BattleData Generated, Current;
+
+    StartState = `XCOMHISTORY.GetStartState();
+    if (StartState == none)
+        return ELR_NoInterrupt;
+    foreach StartState.IterateByClassType(class'GRDeployment', Deployment)
+        break;
+    if (Deployment == none || Deployment.bBound || Deployment.SiteId <= 0)
+        return ELR_NoInterrupt;
+
+    Parcels = `PARCELMGR;
+    if (Parcels == none)
+        return ELR_NoInterrupt;
+    Generated = Parcels.BattleDataState;
+    if (Generated == none || Generated.m_iMissionID != Deployment.SiteId)
+        return ELR_NoInterrupt;
+    Current = XComGameState_BattleData(StartState.GetGameStateForObjectID(Generated.ObjectID));
+    if (Current == none || Current == Generated || Current.m_iMissionID != Deployment.SiteId ||
+        Current.iLevelSeed != Generated.iLevelSeed || Current.MapData.PlotMapName != Generated.MapData.PlotMapName)
+        return ELR_NoInterrupt;
+
+    // Layer selection runs after the transition. Preserve it for reload
+    // without replacing the mission, objectives or the selected schedule.
+    Current.MapData.ActiveLayers = Generated.MapData.ActiveLayers;
+    Parcels.BattleDataState = Current;
+    CHReleaseLog("MARVIN_GR_PARCEL " $ Deployment.ConflictId @ Deployment.SiteId @ Current.iLevelSeed, 'MarvinGlobalResistance');
     return ELR_NoInterrupt;
 }
 
