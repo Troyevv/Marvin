@@ -1,0 +1,22 @@
+[facility1]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+facility1 exit 1 limit samples 2871 sec 96.5
+[0015.89] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.89] ScriptLog: S1T site 6845 20 MissionSource_AlienNetwork SabotageAlienFacility Plot_WLD_Sabotage_MdObj_Stream Xenoform 1
+[0019.88] ScriptLog: S1T fly 6845 SabotageAlienFacility Sabotage_D4_Standard 3
+[0019.90] GRS1Facility: S1-04 depart 6845 20 6847 498208372 0 0 0 1
+
+[relay1]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+relay1 exit 1 limit samples 1494 sec 53.5
+[0015.80] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.81] ScriptLog: S1T site 6845 20 MissionSource_GuerillaOp DestroyRelay Plot_TUN_SubwayExit_Guerilla_TLE  0
+[0019.80] ScriptLog: S1T fly 6845 DestroyRelay Guerilla_D2_Standard 3
+
+[facility2]
+C8B4AAD6CF6C22B4336F0E457D60A80663A02A64806FE00C631FB71C4766F83C
+facility2 exit 1 limit samples 2101 sec 72.6
+[0015.80] ScriptLog: S1T loaded 0 175 0 0 0 0 424
+[0016.79] ScriptLog: S1T site 6845 20 MissionSource_AlienNetwork SabotageAlienFacility Plot_WLD_Sabotage_LgObj_Ravine Arid 1
+[0019.79] ScriptLog: S1T fly 6845 SabotageAlienFacility Sabotage_D4_Standard 3
+[0019.79] GRS1Facility: S1-04 depart 6845 20 6847 775872726 0 0 0 1
