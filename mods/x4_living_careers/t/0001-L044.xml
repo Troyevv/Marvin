@@ -91,5 +91,14 @@
     <t id="122">Confirm resignation</t>
     <t id="123">Cancels current duty and pays accrued wages. Your record stays with the employer.</t>
     <t id="124">Check your service log</t>
+    <t id="125">Offensive support · %s</t>
+    <t id="126">Sector defence · %s</t>
+    <t id="127">Request flight command</t>
+    <t id="128">Lieutenant, +15. Up to three personal S ships for this duty. Defence and interception required. 270,000 Cr/h starts after muster in flight.</t>
+    <t id="129">Flight application accepted for this duty. Assign your S ships to defend and intercept on the map and fly together.</t>
+    <t id="130">Flight assembled. You command your personal flight until this assignment ends.</t>
+    <t id="131">Flight mandate ended. Senior pilot duties resumed.</t>
+    <t id="132">Flight completed its objective and regrouped in the next sector.</t>
+    <t id="133">Lead two successful flight operations. Regroup beyond a gate in at least one of them.</t>
   </page>
 </language>

@@ -76,7 +76,7 @@ class LivingCareersTests(unittest.TestCase):
         }.items():
             values = self.exact(init, f"Service.${key}")
             self.assertEqual([int(n) for n in re.findall(r"\d+", values)], expected)
-        self.assertEqual(self.exact(self.library("Participation"), "$Rate"), "Service.$Rates.{Service.$Post}")
+        self.assertEqual(self.exact(self.library("Accrue"), "$Rate"), "Service.$Rates.{Service.$Post}")
         self.assertIsNone(self.library("Review").find(".//set_value[@name='Service.$Post']"))
 
     def test_participation_requires_manual_control_and_evidence(self):
@@ -113,10 +113,10 @@ class LivingCareersTests(unittest.TestCase):
     def test_payment_intent_precedes_only_transfer_and_xp_is_limited(self):
         self.assertEqual(len(self.md.findall(".//reward_player")), 1)
         credit = self.library("Credit").find("do_if")
-        self.assertIn("not Service.$Ledger.{$Key}?", credit.get("value"))
+        self.assertIn("not Service.$Ledger.$Keys.indexof.{$Key}", credit.get("value"))
         nodes = list(credit)
         self.assertLess(nodes.index(credit.find("set_value[@exact=\"'pending'\"]")),
-                        nodes.index(credit.find("reward_player")))
+                        nodes.index(credit.find("do_if")))
         for lib, prefix in (("Settle", "salary:"), ("Conclude", "bonus:")):
             key = self.library(lib).find(".//run_actions[@ref='Credit']/param[@name='Key']")
             self.assertIn(prefix, key.get("value"))
@@ -125,6 +125,43 @@ class LivingCareersTests(unittest.TestCase):
         self.assertIsNotNone(end.find(".//do_if[@value='$Times.count lt 2']//set_value[@name='$F.$XP']"))
         self.assertIn("not $Refused", self.exact(end, "$Partial"))
 
+
+    def test_native_unit_conversion_and_ledger_key_types(self):
+        pay = self.library("Credit")
+        pending = pay.find(".//set_value[@name='Service.$Ledger.$State.{$Slot}']")
+        self.assertEqual(pending.get("exact"), "'pending'")
+        guard = next(n for n in pay.iter("do_if") if n.find("reward_player") is not None)
+        self.assertIn("$Slot gt 0", guard.get("value"))
+        self.assertIn("== 'pending'", guard.get("value"))
+        self.assertIsNotNone(pay.find(".//append_to_list[@name='Service.$Ledger.$Keys']"))
+        self.assertNotIn("Service.$Ledger.{", ET.tostring(self.md.getroot(), encoding="unicode"))
+        accrual = self.library("Accrue")
+        self.assertEqual(self.exact(accrual, "Service.$EarnedUnits"), "($Rate)F * ($Span)F")
+        self.assertEqual(self.exact(accrual, "Service.$Wages"), "(Service.$EarnedUnits / 3600)ct")
+        self.assertIn("$T.sector.macro.id", self.exact(self.library("ReadOrder"), "$Key"))
+
+    def test_war_attribution_requires_the_live_faction_goal_and_assigned_ship(self):
+        front = self.library("Front")
+        source = ET.tostring(front, encoding="unicode")
+        for token in ("global.$FactionManagers.{Service.$Employer}.$Goals",
+                      "FactionGoal_Invade_Space.Start", "FactionGoal_Hold_Space.Start",
+                      "$G.$Target == $Target.sector", "$G.$CurrentPhaseSubGoals",
+                      "$Unit.$OwnerGoal == $G", "$Unit.$Ships.indexof.{$Ship}",
+                      "$G.$Phase == 'beachhead'", "$G.$Phase == 'retreat'"):
+            self.assertIn(token, source)
+        for action in self.md.iter("set_value"):
+            self.assertFalse(action.get("name").startswith(("global.", "$G.", "$Unit.", "$Row.")))
+
+    def test_temporary_personal_wing_has_a_revision_roster_and_revocation(self):
+        wing = ET.tostring(self.library("Wing"), encoding="unicode")
+        for token in ("assignment.interception", "assignment.defence", "$Ship.allsubordinates.count le 3",
+                      "$Member.isclass.ship_s", "$Member.isplayerowned", "Service.$WingOffer == Service.$Revision"):
+            self.assertIn(token, wing)
+        validate = ET.tostring(self.library("ValidateWing"), encoding="unicode")
+        self.assertIn("$M.{4} != Service.$Revision", validate)
+        self.assertIn("Service.$Standing lt 15", validate)
+        self.assertIsNotNone(self.library("Conclude").find(".//run_actions[@ref='EndWing']"))
+        self.assertEqual(self.exact(self.library("EndWing"), "Service.$Post"), "2")
 
     def test_research_probe_operates_only_on_a_new_hull(self):
         game = ET.parse(CAREERS / "LivingCareers.xml")

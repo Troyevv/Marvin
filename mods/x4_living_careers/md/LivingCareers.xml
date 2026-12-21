@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <mdscript name="LivingCareers" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
   <cues>
-    <cue name="Service" namespace="this" version="3">
+    <cue name="Service" namespace="this" version="4">
       <actions>
         <set_value name="$Active" exact="false"/>
         <run_actions ref="InitRecords"/>
@@ -33,6 +33,16 @@
           </do_elseif>
         </do_if>
       </patch>
+      <patch sinceversion="4">
+        <do_if value="@$Schema == 3 and not $Ledger.$Keys?">
+          <set_value name="$EarnedUnits" exact="0F"/>
+          <set_value name="$Ledger.$Keys" exact="[]"/>
+          <set_value name="$Ledger.$State" exact="table[]"/>
+          <do_if value="@$DutyOpen and @$Family == 2">
+            <set_value name="$Episode" exact="'escort:%1:%2'.[$SeenTarget.idcode,$OriginSector.macro.id]"/>
+          </do_if>
+        </do_if>
+      </patch>
       <cues>
         <!-- Retained as an external cue for old conversations and the separate trial. -->
         <cue name="Toggle" instantiate="true">
@@ -62,6 +72,13 @@
                 <run_actions ref="Record"><param name="Text" value="{1950311,60}.[$Ranks.{$Post}]"/></run_actions>
               </do_if>
             </do_if>
+            <do_elseif value="event.param.{3} == 'wing' and @event.param.{4} == $Revision and @$DutyOpen
+              and $Personal and $Post == 2 and $File.$Rank ge 3 and @$Commander.isoperational and not @$WingOffer
+              and faction.player.relation.{$Employer.relationto.{faction.player}}.uivalue ge 15">
+              <set_value name="$WingOffer" exact="$Revision"/>
+              <remove_value name="$Wing"/>
+              <run_actions ref="Record"><param name="Text" value="{1950311,129}"/></run_actions>
+            </do_elseif>
             <do_elseif value="event.param.{3} == 'personal' and not $Personal">
               <set_value name="$Personal" exact="true"/>
               <run_actions ref="Record"><param name="Text" value="{1950311,61}"/></run_actions>
@@ -97,6 +114,11 @@
                 <remove_value name="$Commander"/>
                 <remove_value name="$MissingSince"/>
                 <set_value name="$NextSearch" exact="player.age"/>
+                <remove_value name="$SeenType"/>
+                <remove_value name="$SeenTarget"/>
+              </do_if>
+              <do_if value="$File.$Rank lt 7 and $File.$XP ge $Thresholds.{$File.$Rank + 1} and $Standing ge $Reputations.{$File.$Rank + 1} and @$ReviewedStanding != $Standing">
+                <run_actions ref="Review"/>
               </do_if>
               <do_if value="not @$Commander and player.age ge $NextSearch">
                 <run_actions ref="Assign"/>
@@ -144,7 +166,7 @@
       <actions>
         <set_value name="Service.$Schema" exact="3"/>
         <set_value name="Service.$Files" exact="table[]"/>
-        <set_value name="Service.$Ledger" exact="table[]"/>
+        <set_value name="Service.$Ledger" exact="table[$Keys=[], $State=table[]]"/>
         <set_value name="Service.$Contract" exact="0"/>
         <set_value name="Service.$Revision" exact="0"/>
         <set_value name="Service.$Ranks" exact="[{1950311,21},{1950311,22},{1950311,23},{1950311,24},{1950311,25},{1950311,26},{1950311,27}]"/>
@@ -162,7 +184,7 @@
         <do_if value="not Service.$Files.{Service.$Employer}?">
           <set_value name="Service.$Files.{Service.$Employer}" exact="table[
             $Rank=1, $Highest=1, $XP=0, $History=[], $Hours=0s, $Paid=0Cr, $Bonuses=0Cr,
-            $Success=0, $Partial=0, $Cancelled=0, $Scores=[0,0,0,0], $Kills=0, $Families=table[], $Credits=table[],
+            $WingOps=0, $Regrouped=false, $Success=0, $Partial=0, $Cancelled=0, $Scores=[0,0,0,0], $Kills=0, $Families=table[], $Credits=table[],
             $Arrived=false, $Trial=false, $Escorted=false, $Tours=0, $Time=0s]"/>
         </do_if>
         <set_value name="Service.$File" exact="Service.$Files.{Service.$Employer}"/>
@@ -170,6 +192,9 @@
         <set_value name="Service.$File.$Tours" operation="add" exact="1"/>
         <set_value name="Service.$Active" exact="true"/>
         <set_value name="Service.$Personal" exact="false"/>
+        <remove_value name="Service.$WingOffer"/>
+        <remove_value name="Service.$Mandate"/>
+        <remove_value name="Service.$ReviewedStanding"/>
         <set_value name="Service.$Post" exact="1"/>
         <set_value name="Service.$Started" exact="player.age"/>
         <set_value name="Service.$NextSearch" exact="player.age"/>
@@ -177,6 +202,7 @@
         <set_value name="Service.$Period" exact="1"/>
         <set_value name="Service.$PayDue" exact="player.age + 30min"/>
         <set_value name="Service.$Wages" exact="0Cr"/>
+        <set_value name="Service.$EarnedUnits" exact="0F"/>
         <set_value name="Service.$DutyOpen" exact="false"/>
         <set_value name="Service.$Standing" exact="faction.player.relation.{Service.$Employer.relationto.{faction.player}}.uivalue"/>
         <run_actions ref="Record"><param name="Text" value="if $Legacy then {1950311,63} else {1950311,4}.[Service.$Employer.name]"/></run_actions>
@@ -206,6 +232,16 @@
         <remove_value name="Service.$Commander"/>
         <remove_value name="Service.$SeenType"/>
         <remove_value name="Service.$SeenTarget"/>
+        <remove_value name="Service.$Front"/>
+        <remove_value name="Service.$Opponent"/>
+        <remove_value name="Service.$Observed"/>
+        <remove_value name="Service.$Wing"/>
+        <remove_value name="Service.$Episode"/>
+        <remove_value name="Service.$OriginSector"/>
+        <remove_value name="Service.$Family"/>
+        <remove_value name="Service.$Task"/>
+        <remove_value name="Service.$MissionName"/>
+        <remove_value name="Service.$Reward"/>
         <remove_value name="Service.$MissingSince"/>
         <remove_value name="Service.$Post"/>
         <remove_value name="Service.$PayDue"/>
@@ -217,27 +253,46 @@
     <library name="Credit" purpose="run_actions">
       <params><param name="Key"/><param name="Amount"/><param name="Bonus"/></params>
       <actions>
-        <do_if value="$Amount gt 0Cr and not Service.$Ledger.{$Key}?">
-          <set_value name="Service.$Ledger.{$Key}" exact="'pending'"/>
-          <set_value name="$Before" exact="player.money"/>
-          <reward_player money="$Amount"/>
-          <do_if value="player.money == $Before + $Amount">
-            <set_value name="Service.$Ledger.{$Key}" exact="'paid'"/>
-            <do_if value="$Bonus">
-              <set_value name="Service.$File.$Bonuses" operation="add" exact="$Amount"/>
+        <do_if value="Service.$Active and $Amount gt 0Cr and not Service.$Ledger.$Keys.indexof.{$Key}">
+          <append_to_list name="Service.$Ledger.$Keys" exact="$Key"/>
+          <set_value name="$Slot" exact="Service.$Ledger.$Keys.indexof.{$Key}"/>
+          <set_value name="Service.$Ledger.$State.{$Slot}" exact="'pending'"/>
+          <do_if value="$Slot gt 0 and @Service.$Ledger.$State.{$Slot} == 'pending'">
+            <set_value name="$Before" exact="player.money"/>
+            <reward_player money="$Amount"/>
+            <do_if value="player.money == $Before + $Amount">
+              <set_value name="Service.$Ledger.$State.{$Slot}" exact="'paid'"/>
+              <do_if value="$Bonus">
+                <set_value name="Service.$File.$Bonuses" operation="add" exact="$Amount"/>
+              </do_if>
+              <do_else>
+                <set_value name="Service.$File.$Paid" operation="add" exact="$Amount"/>
+              </do_else>
+              <run_actions ref="Record"><param name="Text" value="if $Bonus then {1950311,64}.[$Amount.formatted.default] else {1950311,65}.[$Amount.formatted.default]"/></run_actions>
             </do_if>
-            <do_else>
-              <set_value name="Service.$File.$Paid" operation="add" exact="$Amount"/>
-            </do_else>
-            <run_actions ref="Record"><param name="Text" value="if $Bonus then {1950311,64}.[$Amount.formatted.default] else {1950311,65}.[$Amount.formatted.default]"/></run_actions>
           </do_if>
-          <do_else>
+          <do_if value="@Service.$Ledger.$State.{$Slot} != 'paid'">
             <set_value name="Service.$File.$Review" exact="[$Key,$Amount]"/>
             <run_actions ref="Record"><param name="Text" value="{1950311,66}"/></run_actions>
-          </do_else>
+          </do_if>
         </do_if>
       </actions>
     </library>
+
+    <!-- Accumulate centi-credit seconds and round once per period. MD retains
+         the time unit on time/time, so cast the operands before arithmetic. -->
+    <library name="Accrue" purpose="run_actions">
+      <params><param name="Span"/></params>
+      <actions>
+        <do_if value="Service.$Active and Service.$DutyOpen and $Span gt 0s">
+          <set_value name="$Rate" exact="Service.$Rates.{Service.$Post}"/>
+          <set_value name="Service.$EarnedUnits" operation="add" exact="($Rate)F * ($Span)F"/>
+          <set_value name="Service.$Wages" exact="(Service.$EarnedUnits / 3600)ct"/>
+          <set_value name="Service.$File.$Hours" operation="add" exact="$Span"/>
+        </do_if>
+      </actions>
+    </library>
+
     <library name="Settle" purpose="run_actions">
       <actions>
         <run_actions ref="Credit">
@@ -246,6 +301,7 @@
           <param name="Bonus" value="false"/>
         </run_actions>
         <set_value name="Service.$Wages" exact="0Cr"/>
+        <set_value name="Service.$EarnedUnits" exact="0F"/>
         <set_value name="Service.$Period" operation="add" exact="1"/>
         <set_value name="Service.$PayDue" operation="add" exact="30min"/>
         <do_if value="Service.$PayDue le player.age">
@@ -258,6 +314,7 @@
       <actions>
         <set_value name="$F" exact="Service.$File"/>
         <set_value name="$Next" exact="$F.$Rank + 1"/>
+        <set_value name="Service.$ReviewedStanding" exact="Service.$Standing"/>
         <set_value name="Service.$Standing" exact="faction.player.relation.{Service.$Employer.relationto.{faction.player}}.uivalue"/>
         <do_if value="$Next le 7 and $F.$XP ge Service.$Thresholds.{$Next} and Service.$Standing ge Service.$Reputations.{$Next}
           and (($Next == 2 and $F.$Families.keys.count ge 2 and $F.$Arrived)
@@ -281,6 +338,9 @@
         <set_value name="$T" exact="null"/>
         <set_value name="$Kind" exact="@$O.id"/>
         <set_value name="$Family" exact="0"/>
+        <do_if value="not @$O.isrunning">
+          <set_value name="$Kind" exact="null"/>
+        </do_if>
         <do_if value="$Kind == 'Escort'">
           <set_value name="$T" exact="if @$O.$target then $O.$target else @$Ship.commander"/>
           <do_if value="@$T.isclass.ship and $T.isoperational">
@@ -297,6 +357,10 @@
           <set_value name="$T" exact="@$O.$primarytarget"/>
           <set_value name="$Family" exact="4"/>
         </do_elseif>
+        <do_elseif value="$Kind == 'TacticalOrder'">
+          <set_value name="$T" exact="@$O.$selectedtarget"/>
+          <set_value name="$Family" exact="4"/>
+        </do_elseif>
         <do_elseif value="$Kind == 'ProtectStation' or $Kind == 'ProtectShip' or $Kind == 'ProtectPosition'">
           <set_value name="$Anchor" exact="if $Kind == 'ProtectStation' then @$O.$station else (if $Kind == 'ProtectShip' then @$O.$target else $Ship)"/>
           <do_if value="@$Anchor.isoperational and $Anchor.lastattacktime ge player.age - 2min and $Anchor.lastattacktime ge 0s">
@@ -307,12 +371,47 @@
           </do_if>
         </do_elseif>
         <do_if value="$Family ge 3 and (not @$T.isoperational or not @$T.isknown or not @$T.isclass.ship
-          or not @$Ship.mayattack.{$T} or not @Service.$Employer.ishostileto.{$T.trueowner} or @$T.isplayerowned)">
+          or not @$T.canbeattacked or not @$Ship.mayattack.{$T} or not @Service.$Employer.ishostileto.{$T.trueowner} or @$T.isplayerowned)">
           <set_value name="$Family" exact="0"/>
         </do_if>
         <set_value name="$Key" exact="if $Family ge 3 then 'combat:%1'.[$T.idcode]
-          else (if $Family == 2 then 'escort:%1:%2'.[$T.idcode, $T.sector] else 'patrol:%1:%2'.[$Ship.idcode, $T])"/>
-        <set_value name="Service.$Observed" exact="table[$Type=$Kind, $Target=$T, $Family=$Family, $Key=$Key]"/>
+          else (if $Family == 2 then 'escort:%1:%2'.[$T.idcode, $T.sector.macro.id] else 'patrol:%1:%2'.[$Ship.idcode, @$T.macro.id])"/>
+        <set_value name="Service.$Observed" exact="table[$Type=$Kind, $Target=$T, $Family=$Family, $Key=$Key, $Front=null]"/>
+        <do_if value="$Family ge 3">
+          <run_actions ref="Front"><param name="Ship" value="$Ship"/><param name="Target" value="$T"/></run_actions>
+        </do_if>
+      </actions>
+    </library>
+
+    <!-- Read only the employer's current phase. A neighbouring fleet or a
+         contested sector alone does not establish membership in an operation. -->
+    <library name="Front" purpose="run_actions">
+      <params><param name="Ship"/><param name="Target"/></params>
+      <actions>
+        <set_value name="$Goals" exact="@global.$FactionManagers.{Service.$Employer}.$Goals"/>
+        <do_if value="@$Goals.count gt 0">
+          <do_for_each name="$G" in="$Goals">
+            <set_value name="$Invading" exact="@$G.staticbase == md.FactionGoal_Invade_Space.Start"/>
+            <do_if value="($Invading or @$G.staticbase == md.FactionGoal_Hold_Space.Start) and @$G.$Faction == Service.$Employer
+              and @$G.$Target == $Target.sector and @$G.$CurrentPhaseSubGoals.count gt 0">
+              <do_for_each name="$Row" in="$G.$CurrentPhaseSubGoals">
+                <set_value name="$Unit" exact="@$Row.$Cue"/>
+                <do_if value="@$Unit.$OwnerGoal == $G and @$Unit.$Ships.indexof.{$Ship} gt 0">
+                  <do_if value="$Invading and @$G.$Phase == 'retreat'">
+                    <set_value name="Service.$Observed.$Family" exact="0"/>
+                    <set_value name="Service.$Observed.$Type" exact="'Flee'"/>
+                  </do_if>
+                  <do_elseif value="not $Invading or @$G.$Phase == 'beachhead'">
+                    <set_value name="Service.$Observed.$Front" exact="$G"/>
+                    <set_value name="Service.$Observed.$Family" exact="if $Invading then 4 else 3"/>
+                  </do_elseif>
+                  <break/>
+                </do_if>
+              </do_for_each>
+            </do_if>
+            <do_if value="@Service.$Observed.$Front or Service.$Observed.$Family == 0"><break/></do_if>
+          </do_for_each>
+        </do_if>
       </actions>
     </library>
 
@@ -330,7 +429,7 @@
           <do_if value="$Candidate.isoperational and $Candidate.assignedpilot">
             <run_actions ref="ReadOrder"><param name="Ship" value="$Candidate"/></run_actions>
             <set_value name="$Found" exact="Service.$Observed"/>
-            <do_if value="$Found.$Family gt $Best and not Service.$Ledger.{$Found.$Key}? and (not $Best or $Found.$Target.sector == player.sector)">
+            <do_if value="$Found.$Family gt $Best and not Service.$Ledger.$Keys.indexof.{$Found.$Key} and (not $Best or $Found.$Target.sector == player.sector)">
               <set_value name="Service.$Commander" exact="$Candidate"/>
               <set_value name="$Best" exact="$Found.$Family"/>
               <do_if value="$Best ge 3"><break/></do_if>
@@ -365,7 +464,9 @@
         </do_if>
         <do_else>
           <remove_value name="Service.$MissingSince"/>
-          <set_value name="$Changed" exact="$R.$Type != @Service.$SeenType or $R.$Target != @Service.$SeenTarget
+          <set_value name="$Changed" exact="($R.$Type != @Service.$SeenType and not ($R.$Family ge 3 and @Service.$Family ge 3))
+            or $R.$Target != @Service.$SeenTarget
+            or ($R.$Family ge 3 and ($R.$Target.trueowner != @Service.$Opponent or $R.$Front != @Service.$Front))
             or (not @Service.$DutyOpen and $R.$Family == 2 and $R.$Target.sector != @Service.$OriginSector)"/>
           <do_if value="$Changed">
             <run_actions ref="Conclude"><param name="Reason" value="{1950311,13}"/></run_actions>
@@ -374,12 +475,16 @@
             <set_value name="Service.$Family" exact="$R.$Family"/>
             <set_value name="Service.$Revision" operation="add" exact="1"/>
             <set_value name="Service.$OriginSector" exact="@$R.$Target.sector"/>
-            <set_value name="Service.$Opponent" exact="@$R.$Target.trueowner"/>
+            <set_value name="Service.$Opponent" exact="if $R.$Family ge 3 then $R.$Target.trueowner else null"/>
+            <set_value name="Service.$Front" exact="$R.$Front"/>
             <set_value name="Service.$Episode" exact="$R.$Key"/>
             <set_value name="Service.$Reward" exact="if $R.$Family ge 3 then 500000Cr else (if $R.$Family == 2 then 200000Cr else 80000Cr)"/>
             <set_value name="Service.$MissionName" exact="if $R.$Family == 1 then {1950311,8} else (if $R.$Family == 2 then {1950311,9} else (if $R.$Family == 3 then {1950311,69} else {1950311,70}))"/>
+            <do_if value="@$R.$Front.exists">
+              <set_value name="Service.$MissionName" exact="if $R.$Family == 4 then {1950311,125}.[$R.$Target.sector.knownname] else {1950311,126}.[$R.$Target.sector.knownname]"/>
+            </do_if>
             <set_value name="Service.$Task" exact="if $R.$Family == 1 then {1950311,17} else (if $R.$Family == 2 then {1950311,18} else {1950311,71})"/>
-            <set_value name="Service.$DutyOpen" exact="not Service.$Ledger.{Service.$Episode}?"/>
+            <set_value name="Service.$DutyOpen" exact="not Service.$Ledger.$Keys.indexof.{Service.$Episode}"/>
             <set_value name="Service.$Reassign" exact="player.age + 2min"/>
             <set_value name="Service.$Milestone" exact="false"/>
             <set_value name="Service.$Useful" exact="false"/>
@@ -420,6 +525,9 @@
           and not @$Ship.dock and not @player.autopilottarget and $Ship.speed gt 5m
           and @$Here.exists and $Here == $Near.sector and $Ship.distanceto.{$Near} le 20km
           and ($Family != 1 or $Here == (if $T.isclass.sector then $T else $T.sector))"/>
+        <do_if value="Service.$Post == 3">
+          <run_actions ref="ValidateWing"><param name="Ship" value="$Ship"/></run_actions>
+        </do_if>
         <do_if value="$Valid">
           <set_value name="$P" exact="$Ship.relativeposition.{$Here}"/>
           <set_value name="$Q" exact="$Near.relativeposition.{$Here}"/>
@@ -430,15 +538,13 @@
           <set_value name="$Engaged" exact="$Family ge 3 and $T.lastattacker == $Ship and $T.lastattacktime gt Service.$LastSample"/>
           <do_if value="($Family le 2 and $Moving and ($Family == 2 or ($Near.zone and $Near.zone == player.zone))) or ($Engaged and $Continuity)">
             <set_value name="$Span" exact="[player.age - Service.$LastSample,10s].min"/>
-            <set_value name="$Rate" exact="Service.$Rates.{Service.$Post}"/>
             <set_value name="$End" exact="[player.age,Service.$PayDue].min"/>
             <set_value name="$First" exact="[0s, $End - (player.age - $Span)].max"/>
-            <set_value name="Service.$Wages" operation="add" exact="$Rate * ($First / 3600s)"/>
+            <run_actions ref="Accrue"><param name="Span" value="$First"/></run_actions>
             <do_if value="player.age ge Service.$PayDue">
               <run_actions ref="Settle"/>
-              <set_value name="Service.$Wages" operation="add" exact="$Rate * (($Span - $First) / 3600s)"/>
+              <run_actions ref="Accrue"><param name="Span" value="$Span - $First"/></run_actions>
             </do_if>
-            <set_value name="Service.$File.$Hours" operation="add" exact="$Span"/>
             <do_if value="not Service.$Milestone">
               <set_value name="Service.$Milestone" exact="true"/>
               <set_value name="Service.$FirstZone" exact="$Near.zone"/>
@@ -478,6 +584,40 @@
       </actions>
     </library>
 
+    <library name="EndWing" purpose="run_actions">
+      <actions>
+        <remove_value name="Service.$Mandate"/>
+        <remove_value name="Service.$WingOffer"/>
+        <remove_value name="Service.$Wing"/>
+        <set_value name="Service.$TeamReady" exact="false"/>
+        <do_if value="Service.$Post == 3">
+          <set_value name="Service.$Post" exact="2"/>
+          <run_actions ref="Record"><param name="Text" value="{1950311,131}"/></run_actions>
+        </do_if>
+      </actions>
+    </library>
+
+    <library name="ValidateWing" purpose="run_actions">
+      <params><param name="Ship"/></params>
+      <actions>
+        <set_value name="$M" exact="@Service.$Mandate"/>
+        <do_if value="not @$M or not @$Ship.isplayerowned or $M.{1} != $Ship or $M.{4} != Service.$Revision
+          or Service.$Standing lt 15 or $Ship.allsubordinates.count != $M.{5}.count
+          or @$M.{2}.commander != $Ship or @$M.{3}.commander != $Ship or @$M.{2}.assignment != assignment.defence
+          or @$M.{3}.assignment != assignment.interception">
+          <run_actions ref="EndWing"/>
+        </do_if>
+        <do_else>
+          <do_for_each name="$Unit" in="$M.{5}">
+            <do_if value="not @$Unit.isoperational or not $Unit.isplayerowned or not $Unit.assignedpilot or not $Ship.allsubordinates.indexof.{$Unit}">
+              <run_actions ref="EndWing"/>
+              <break/>
+            </do_if>
+          </do_for_each>
+        </do_else>
+      </actions>
+    </library>
+
     <!-- Observe the player's own assignments. Do not write to a Job or to fleet AI. -->
     <library name="Wing" purpose="run_actions">
       <params><param name="Ship"/></params>
@@ -496,6 +636,20 @@
             and $Guard.relativeposition.{player.sector}.distanceto.{Service.$Wing.{6}} gt 50m
             and $Cover.relativeposition.{player.sector}.distanceto.{Service.$Wing.{7}} gt 50m">
             <set_value name="Service.$TeamReady" exact="true"/>
+            <set_value name="$Roster" exact="$Ship.allsubordinates"/>
+            <do_for_each name="$Member" in="$Roster">
+              <do_if value="not $Member.isclass.ship_s or not $Member.isplayerowned or not $Member.assignedpilot
+                or $Member.dock or $Member.sector != player.sector or $Member.distanceto.{$Ship} gt 20km">
+                <set_value name="Service.$TeamReady" exact="false"/>
+                <break/>
+              </do_if>
+            </do_for_each>
+            <do_if value="Service.$TeamReady and Service.$Post == 2 and @Service.$WingOffer == Service.$Revision
+              and Service.$Standing ge 15 and Service.$File.$Rank ge 3">
+              <set_value name="Service.$Mandate" exact="[$Ship,$Guard,$Cover,Service.$Revision,$Roster,player.sector]"/>
+              <set_value name="Service.$Post" exact="3"/>
+              <run_actions ref="Record"><param name="Text" value="{1950311,130}"/></run_actions>
+            </do_if>
           </do_if>
           <set_value name="Service.$Wing" exact="[$Ship,$Guard,$Cover,player.age,player.sector,
             $Guard.relativeposition.{player.sector},$Cover.relativeposition.{player.sector}]"/>
@@ -521,8 +675,9 @@
           <set_value name="$F" exact="Service.$File"/>
           <set_value name="$Family" exact="Service.$Family"/>
           <set_value name="$Partial" exact="not $Refused and not $Success and @Service.$Useful"/>
-          <do_if value="not Service.$Ledger.{Service.$Episode}?">
-            <set_value name="Service.$Ledger.{Service.$Episode}" exact="if $Success then 'complete' else (if $Partial then 'partial' else 'closed')"/>
+          <do_if value="not Service.$Ledger.$Keys.indexof.{Service.$Episode}">
+            <append_to_list name="Service.$Ledger.$Keys" exact="Service.$Episode"/>
+            <set_value name="Service.$Ledger.$State.{Service.$Ledger.$Keys.count}" exact="if $Success then 'complete' else (if $Partial then 'partial' else 'closed')"/>
             <run_actions ref="Record"><param name="Text" value="$Reason"/></run_actions>
             <do_if value="$Success or $Partial">
               <do_if value="$Success">
@@ -530,7 +685,19 @@
                 <set_value name="$F.$Families.{$Family}" exact="true"/>
                 <do_if value="$Family le 2"><set_value name="$F.$Arrived" exact="true"/></do_if>
                 <do_if value="$Family == 2 or $Family == 3"><set_value name="$F.$Escorted" exact="true"/></do_if>
-                <do_if value="@Service.$TeamReady and Service.$Post ge 2">
+                <set_value name="$Qualified" exact="@Service.$TeamReady and Service.$Post ge 2 and @Service.$Wing.{1} == player.controlled
+                  and player.age - @Service.$Wing.{4} le 20s and @Service.$Wing.{2}.commander == player.controlled
+                  and @Service.$Wing.{3}.commander == player.controlled and @Service.$Wing.{2}.sector == player.sector
+                  and @Service.$Wing.{3}.sector == player.sector and @Service.$Wing.{2}.distanceto.{player.ship} le 20km
+                  and @Service.$Wing.{3}.distanceto.{player.ship} le 20km"/>
+                <do_if value="$Qualified and Service.$Post == 3 and @Service.$Mandate.{4} == Service.$Revision">
+                  <set_value name="$F.$WingOps" operation="add" exact="1"/>
+                  <do_if value="$Family == 2 and Service.$Mandate.{6} != player.sector">
+                    <set_value name="$F.$Regrouped" exact="true"/>
+                    <run_actions ref="Record"><param name="Text" value="{1950311,132}"/></run_actions>
+                  </do_if>
+                </do_if>
+                <do_if value="$Qualified and not $F.$Trial">
                   <set_value name="$F.$Trial" exact="true"/>
                   <run_actions ref="Record"><param name="Text" value="{1950311,76}"/></run_actions>
                 </do_if>
@@ -567,6 +734,7 @@
               <set_value name="$F.$Cancelled" operation="add" exact="1"/>
             </do_else>
           </do_if>
+          <run_actions ref="EndWing"/>
           <remove_value name="Service.$Actor"/>
           <remove_value name="Service.$FirstZone"/>
           <remove_value name="Service.$LastSector"/>

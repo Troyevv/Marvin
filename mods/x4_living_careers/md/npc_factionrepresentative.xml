@@ -95,11 +95,17 @@
       <set_value name="$LCNext" exact="$LCFile.$Rank + 1"/>
       <do_if value="$LCNext le 7">
         <add_player_choice section="cLivingCareers_Post" text="{1950311,112}.[md.LivingCareers.Service.$Ranks.{$LCNext},md.LivingCareers.Service.$Thresholds.{$LCNext},md.LivingCareers.Service.$Reputations.{$LCNext}]"
-          tooltip="if $LCNext == 2 then {1950311,113} else (if $LCNext == 3 then {1950311,114} else {1950311,115})" selectable="false"/>
+          tooltip="if $LCNext == 2 then {1950311,113} else (if $LCNext == 3 then {1950311,114} else (if $LCNext == 4 then {1950311,133} else {1950311,115}))" selectable="false"/>
       </do_if>
       <do_if value="md.LivingCareers.Service.$Post == 1">
         <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,116}" tooltip="{1950311,117}"
           selectable="$LCFile.$Rank ge 2 and @md.LivingCareers.Service.$Commander.isoperational" choiceparam="[$LCSerial,'post']"/>
+      </do_if>
+      <do_if value="md.LivingCareers.Service.$Post == 2">
+        <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,127}" tooltip="{1950311,128}"
+          selectable="$LCFile.$Rank ge 3 and md.LivingCareers.Service.$Personal and @md.LivingCareers.Service.$DutyOpen
+            and @md.LivingCareers.Service.$Standing ge 15 and not @md.LivingCareers.Service.$WingOffer"
+          choiceparam="[$LCSerial,'wing',md.LivingCareers.Service.$Revision]"/>
       </do_if>
       <add_player_choice_return text="{1002,20}" position="bottom_right"/>
     </do_elseif>
@@ -116,7 +122,7 @@
       <add_player_choice_return text="{1002,20}" position="bottom_right"/>
     </do_elseif>
     <do_elseif value="event.param == 'cLivingCareers_Action'">
-      <signal_cue_instantly cue="md.LivingCareers.Personnel" param="[$FactionRepresentative,event.param2.{1},event.param2.{2}]"/>
+      <signal_cue_instantly cue="md.LivingCareers.Personnel" param="[$FactionRepresentative,event.param2.{1},event.param2.{2},@event.param2.{3}]"/>
       <add_player_choice section="cLivingCareers_Action" text="{1950311,124}" selectable="false"/>
       <add_player_choice_return text="{1002,20}" position="bottom_right"/>
     </do_elseif>
