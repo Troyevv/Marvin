@@ -163,9 +163,12 @@ REQUESTS = {"hello": Request, "snapshot": SnapshotRequest, "changes": ChangesReq
             "action": ActionRequest, "receipt": ReceiptRequest}
 
 
-def signed(item, route, payload):
+def signed(item, route, payload, registry=None):
     target = item.target
-    key = os.environ.get("MARVIN_GAMING_" + target.producer, "").encode()
+    if item.adapter == "x4_live":
+        key = registry.x4.key(item)
+    else:
+        key = os.environ.get("MARVIN_GAMING_" + target.producer, "").encode()
     if len(key) < 32:
         raise ValueError("permission_denied")
     nonce = uuid4().hex
@@ -205,7 +208,7 @@ async def receive(response):
 async def private(client, registry, item, generation):
     async def request(route, **data):
         registry.authorize(item, "collect", generation)
-        options, verify = signed(item, route, data)
+        options, verify = signed(item, route, data, registry)
         async with client.stream("POST", **options) as response:
             return verify(response, await receive(response))
 

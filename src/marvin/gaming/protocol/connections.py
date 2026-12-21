@@ -139,7 +139,7 @@ class Connections:
 
     def bind(self, game, adapter, location="", producer="", stream="main"):
         driver = ADAPTERS.get(adapter)
-        if not driver or driver.transport == "jobs":
+        if not driver or driver.transport == "jobs" or adapter == "x4_live" and not getattr(self, "x4", None):
             raise ValueError("invalid_argument")
         identity = None
         if driver.transport == "lines":
@@ -268,7 +268,7 @@ class Connections:
         verified = self.confirmed.get(item.id, point.observed)
         age = (datetime.now(UTC) - datetime.fromisoformat(verified)).total_seconds()
         feed = item.driver.feeds.get(item.target.stream)
-        if not 0 <= age <= (2*feed.seconds if feed else 60):
+        if not 0 <= age <= (5 if item.adapter == "x4_live" else 2*feed.seconds if feed else 60):
             return "stale", True
         return status, False
 

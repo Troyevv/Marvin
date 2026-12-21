@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter
 
-from . import gw2, standard
+from . import gw2, standard, x4
 from .models import Id, Key
 
 
@@ -92,6 +92,7 @@ ADAPTERS = {
     "telemetry": Adapter("Телеметрия","lines",standard.ENTITIES,standard.EVENTS),
     "producer": Adapter("Внешний источник","private",standard.ENTITIES,standard.EVENTS,standard.EFFECTS),
     "api": gw2.adapter(),
+    "x4_live": Adapter("X4 · Live", "private", x4.ENTITIES, x4.EVENTS, x4.EFFECTS, "x4", "marvin_x4"),
 }
 ENTITIES, EVENTS, EFFECTS = compile_catalogue(ADAPTERS)
 
@@ -99,4 +100,4 @@ ENTITIES, EVENTS, EFFECTS = compile_catalogue(ADAPTERS)
 def choices():
     return [dict(id=name, title=spec.title, transport=spec.transport,
                  streams=list(spec.feeds), hint=spec.hint)
-            for name, spec in ADAPTERS.items() if spec.transport != "jobs"]
+            for name, spec in ADAPTERS.items() if spec.transport != "jobs" and name != "x4_live"]

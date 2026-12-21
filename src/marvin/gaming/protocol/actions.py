@@ -135,6 +135,14 @@ class Actions:
                 point = current(reg, item)
                 if not point or not all(point.world()) or query.view_revision != point.view_revision:
                     raise ValueError("stale_target")
+                if item.adapter == "x4_live":
+                    from .domain import RECORD
+                    from .x4 import validate_effect
+                    if step.effect not in origin(reg, item, point).actions or not point.complete:
+                        raise ValueError("stale_target")
+                    rows = reg.store.run(lambda db: db.execute(
+                        "SELECT body FROM live_state WHERE source=?", (item.id,)).fetchall())
+                    validate_effect(typed, [RECORD.validate_json(row[0]) for row in rows])
                 return GamingPlan(operation_id=oid, profile=profile, device_id=reg.device,
                     instance_id=self.instance, grants=(self.operation_grant, reg.grant),
                     policy_epoch=epoch, expires=expires, source_id=item.source, permit=item.epoch,
@@ -166,7 +174,7 @@ class Actions:
             payload.update(epoch=plan.stream_epoch, campaign=plan.campaign, branch=plan.branch,
                            session=plan.session, revision=plan.revision, expires=plan.expires,
                            effect=decode(plan.steps[0]).model_dump())
-        options, verify = signed(item, route, payload)
+        options, verify = signed(item, route, payload, self.host.connections)
         async with asyncio.timeout(5), httpx.AsyncClient(trust_env=False, timeout=4) as client:
             authorize()
             async with client.stream("POST", **options) as response:
