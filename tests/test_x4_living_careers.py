@@ -279,6 +279,23 @@ class LivingCareersTests(unittest.TestCase):
             self.assertIn(order.get("object"), ("$S", "$L.$Hull"))
             self.assertIn(order.get("id"), ("'Wait'", "'DockAndWait'", "'Repair'"))
 
+    def test_seat_handoff_waits_for_the_ferry_pilot_and_rechecks_location(self):
+        launch = self.library("Launch")
+        self.assertIsNone(launch.find(".//teleport_player"))
+        self.assertEqual(self.exact(launch, "$L.$SeatAfter"), "player.age + 15s")
+        tick = self.library("HangarTick")
+        handoff = next(n for n in tick.iter("do_elseif") if "and $L.$SeatAfter?" in n.get("value"))
+        guard = handoff.find("do_if")
+        for check in ("player.container != $L.$BoardRequest", "player.sector != $S.sector",
+                      "$S.distanceto.{player.container} gt 15km", "player.age ge $L.$Until"):
+            self.assertIn(check, guard.get("value"))
+        self.assertIsNotNone(guard.find("run_actions[@ref='Land']"))
+        ready = handoff.find("do_elseif")
+        self.assertEqual(ready.get("value"), "player.age ge $L.$SeatAfter")
+        self.assertIsNotNone(ready.find("remove_value[@name='$L.$SeatAfter']"))
+        self.assertEqual(ready.find("teleport_player").get("object"), "$S")
+        self.assertEqual(ready.find("teleport_player").get("control"), "true")
+
     def test_custody_is_retained_until_safe_exit(self):
         land = self.library("Land").find("do_if")
         guard = land.find("do_if")

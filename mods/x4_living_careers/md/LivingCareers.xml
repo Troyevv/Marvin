@@ -1121,9 +1121,12 @@
             <set_object_capturable object="$S" capturable="false"/>
             <set_object_npc_assignment_restricted object="$S" restricted="true"/>
             <do_if value="$S.isplayerowned and $S.isnpcassignmentrestricted">
-              <teleport_player object="$S" control="true" instant="true" force="true"/>
-              <remove_value name="$L.$BoardRequest"/>
-              <set_value name="$L.$Until" exact="player.age + 30s"/>
+              <!-- In high attention the dismissed captain still occupies the
+                   chair for several seconds after assignedpilot becomes null. -->
+              <do_if value="player.ship != $S">
+                <set_value name="$L.$SeatAfter" exact="player.age + 15s"/>
+              </do_if>
+              <set_value name="$L.$Until" exact="player.age + 90s"/>
             </do_if>
           </do_if>
           <do_if value="not $L.$Until?">
@@ -1154,6 +1157,7 @@
           <do_else>
             <set_value name="$L.$State" exact="'landing'"/>
             <remove_value name="$L.$Until"/>
+            <remove_value name="$L.$SeatAfter"/>
             <remove_value name="Service.$SampleShip"/>
             <do_if value="$S.isplayerowned">
               <set_owner object="$S" faction="$L.$Employer" overridenpc="false"/>
@@ -1284,11 +1288,27 @@
           </do_elseif>
           <do_elseif value="$L.$State == 'handoff' or $L.$State == 'issued'">
             <do_if value="$S.commander or $S.iscommandeered or $S.cargo.count or $S.people.count or $S.allsubordinates.count or not Service.$Active or $L.$Contract != Service.$Contract or @$L.$Withdrawn or $S.dock
-              or not $S.isplayerowned or not $S.isnpcassignmentrestricted or player.ship != $S">
+              or not $S.isplayerowned or not $S.isnpcassignmentrestricted or $S.assignedpilot">
               <run_actions ref="Land"/>
             </do_if>
+            <do_elseif value="$L.$State == 'handoff' and $L.$SeatAfter? and player.ship != $S">
+              <do_if value="not @$L.$BoardRequest.isoperational or player.container != $L.$BoardRequest
+                or player.sector != $S.sector or $S.distanceto.{player.container} gt 15km or player.age ge $L.$Until">
+                <run_actions ref="Land"/>
+              </do_if>
+              <do_elseif value="player.age ge $L.$SeatAfter">
+                <remove_value name="$L.$SeatAfter"/>
+                <remove_value name="$L.$BoardRequest"/>
+                <teleport_player object="$S" control="true" instant="true" force="true"/>
+              </do_elseif>
+            </do_elseif>
+            <do_elseif value="player.ship != $S">
+              <run_actions ref="Land"/>
+            </do_elseif>
             <do_elseif value="player.controlled == $S and player.occupiedship == $S">
               <do_if value="$L.$State == 'handoff'">
+                <remove_value name="$L.$SeatAfter"/>
+                <remove_value name="$L.$BoardRequest"/>
                 <set_value name="$L.$State" exact="'issued'"/>
                 <set_value name="$L.$Status" exact="{1950311,156}.[$S.idcode]"/>
                 <run_actions ref="Record"><param name="Text" value="$L.$Status"/></run_actions>
