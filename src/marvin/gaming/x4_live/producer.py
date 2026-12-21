@@ -17,7 +17,7 @@ from ..protocol.collect import Hello, REQUESTS, batch_from
 from ..protocol.domain import Event
 from ..protocol.x4 import STREAMS, Transfer
 from ..protocol.x4_guard import guard
-from .bridge import GameBridge
+from .bridge import GameBridge, GameNotConnected
 
 
 def key(data):
@@ -233,13 +233,20 @@ class Producer:
             return Receipt.model_validate(old)
         if route == "receipt":
             return Receipt(operation_id=req.operation_id, digest=req.digest, status="unknown", revision=None)
-        self.sample()
-        feed = self.feeds["control"]
+
         def reject(reason):
             return self.save(req, "rejected", evidence=rejection(reason))
 
         if req.expires <= time.time():
             return reject("expired_plan")
+        # No message capable of changing the game has been sent yet.
+        try:
+            self.sample()
+        except (GameNotConnected, TimeoutError, OSError):
+            return reject("x4_disconnected")
+        except (KeyError, ValueError, RuntimeError):
+            return reject("x4_incomplete")
+        feed = self.feeds["control"]
         if req.epoch != self.epoch or (req.campaign, req.branch, req.session) != feed.last.world():
             return reject("x4_world")
         if self.bridge.paused:

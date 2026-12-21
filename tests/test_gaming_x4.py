@@ -53,6 +53,14 @@ class X4Peer(unittest.TestCase):
             revision=1, effect=dict(effect="x4_queue_dock", subject="18446744073709551614",
                                     arguments=dict(station_id="2")))
 
+    def test_disconnected_before_dispatch(self):
+        from unittest.mock import patch
+        with patch.object(self.peer, "require_ready", side_effect=TimeoutError):
+            receipt = self.prod.request("action", self.req)
+        self.assertEqual((receipt.status, receipt.evidence), ("rejected", "x4_disconnected"))
+        self.assertEqual(self.prod.request("action", self.req), receipt)
+        self.assertFalse(self.peer.writes)
+
     def test_pair_changed_and_returned(self):
         self.peer.possible = False
         self.prod.observed = 0
@@ -95,6 +103,52 @@ class X4Peer(unittest.TestCase):
 
 
 class Telemetry(unittest.TestCase):
+    def test_supply_estimate_is_bounded_and_only_for_own_exchange(self):
+        from marvin.gaming.x4_live.overview import compact
+        ship = Peer().call("sample", {}, Peer.session)["control"][0]
+        ship["docking"].append(dict(station_id="3", possible=True))
+        site = dict(schema_id="x4.station.v1", station_id="2", name="Штаб", owned=True)
+        module = dict(schema_id="x4.production_module.v1", station_id="2", module_id="11", name="Исследования",
+                      cause="resources", state="waitingforresources", inputs=[dict(ware_id="ore",quantity=20,available=4)])
+        donor = dict(schema_id="x4.station_stock.v1", container_id="3", ware_id="ore", quantity=8, reserved=3)
+        offer = dict(schema_id="x4.trade_offer.v1", exchange=True, station_id="3", ship_id=ship["ship_id"],
+                     ware_id="ore", side="buy", volume_m3=2, transport="solid", quantity=12, available=True, name="Склад")
+        rows = [ship, site, site | dict(station_id="3", name="Склад"), module, donor, offer]
+
+        def note():
+            return compact(rows, {ship["ship_id"]:ship}, True)["issues"][0]["note"]
+
+        self.assertIn("не хватает 16", note())
+        self.assertIn("Погрузка до 5", note())
+        ship["storage"][0]["free_m3"] = 5
+        self.assertIn("Погрузка до 2", note())
+        for obj, field, value in ((site, "owned", False), (offer, "exchange", False), (donor, "reserved", None),
+                                  (ship["docking"][0], "possible", False), (offer, "transport", "liquid")):
+            old, obj[field] = obj[field], value
+            self.assertNotIn("Погрузка", note())
+            obj[field] = old
+        module["inputs"][0]["available"] = None
+        self.assertIn("остаток неизвестен", note())
+        self.assertNotIn("Погрузка", note())
+
+    def test_distinct_transfer_evidence(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            prod = Producer(Peer(), Path(folder)/"journal", {}, ["x4_queue_transfer","x4_queue_trade"])
+            prod.sample()
+            self.assertEqual(prod.actions("control"), ["x4_queue_transfer"])
+            event = prod.feeds["economy"].event = Mock(return_value=True)
+            for side, delta, expected in (("buy",(2,-2),"loaded"), ("sell",(-2,2),"delivered"),
+                                           ("sell",(0,0),"unconfirmed"),("sell",(-2,1),"unconfirmed")):
+                record = dict(ship_id="1",station_id="2",ware_id="ore",stage="reserved",quantity=2,side=side)
+                prod.pending["42"] = record,(4,8)
+                prod.track()
+                prod.feeds["control"].rows = {k:dict(container_id=k,ware_id="ore",quantity=n)
+                                              for k,n in (("1",4+delta[0]),("2",8+delta[1]))}
+                prod.track()
+                self.assertEqual(event.call_args.args[0]["stage"], expected)
+                self.assertFalse(prod.pending)
+
     def test_lua_nil_fields(self):
         # Actual Lua JSON encoding omits nil keys, e.g. for an internal transfer.
         from marvin.gaming.x4_live.producer import Feed
@@ -537,6 +591,59 @@ class Picker(unittest.TestCase):
 class Overview(WireHarness):
     runtime_jobs = True
 
+    async def test_assistant_read_scopes_and_world_change(self):
+        from unittest.mock import Mock, patch
+        from marvin.core.ipc import GamingRequest
+        from marvin.core.models import now
+        from marvin.desktop.assistant import Turn
+        from marvin.gaming.protocol.live_tools import Query, History, execute
+        from marvin.gaming.protocol.stream import ingest, current
+        await self.registry.change("gaming", True)
+        self.addAsyncCleanup(self.registry.change, "gaming", False)
+        self.access.configure({"gaming_read", "operations", "jobs"})
+        module = self.registry.modules["gaming"]
+        manager, reg = module.x4, module.connections
+        self.enterContext(patch.object(manager, "sync"))
+        self.enterContext(patch.object(manager, "child", Mock(poll=lambda:None)))
+        self.enterContext(patch.object(manager, "pid", 123))
+        cmd = GamingRequest(op="gaming", panel_token="1"*64, action="connect", game_id="x4",
+                            adapter="x4_live", producer="marvin_x4", streams=["fleet"],
+                            folder="http://127.0.0.1:48766")
+        source = reg.configure(cmd)["source_id"]
+        grant = cmd.model_copy(update=dict(action="x4_access", source_id=source, right="external", enabled=True))
+        self.assertIsNone(manager.assistant(123))
+        reg.configure(grant)
+        item, = manager.bindings()
+        producer = Producer(Peer(), module.repo.directory/"receipts", {}, [])
+        producer.sample()
+        ingest(reg, item, reg.authorize(item, "collect"), producer.feeds["fleet"].last)
+        reg.health[item.id], reg.confirmed[item.id] = "ready", now()
+        point = reg.x4_points[item.id] = current(reg, item)
+        self.assertIsNone(manager.assistant(124))
+        for route in ("codex", "dot"):
+            turn = Mock(game_id="x4", route=route, sent=True, answered=False)
+            turn.bound.window.process, turn.bound.window.pid = "X4.exe", 123
+            turn.owner.modules = {"gaming": module}
+            turn.owner.gateway.read_tool_spec.return_value = {"readOnly":True}
+            _, (_, info, check), tools = Turn.read_source(turn)
+            self.assertEqual(set(tools), {"marvin_gaming_query_state","marvin_gaming_query_history"})
+            self.assertEqual(info["session"], point.session)
+            query = Query(source_id=source, stream="fleet", scope=info["scope"])
+            self.assertTrue(execute(reg, query, delivery=False).items)
+            with self.assertRaises(ValueError):
+                execute(reg, History(**query.model_dump(),branch="alien"), delivery=False)
+            reg.x4_points[item.id] = point.model_copy(update=dict(session="next"))
+            with self.assertRaises(ValueError):
+                check()
+            reg.x4_points[item.id] = point
+            turn.answered = True
+            with self.assertRaises(ValueError):
+                execute(reg, query, delivery=False)
+            manager.scopes.pop(info["scope"])
+        reg.configure(grant.model_copy(update=dict(enabled=False)))
+        with self.assertRaises(ValueError):
+            check()
+
     async def test_store_to_owner_and_revocation(self):
         from unittest.mock import Mock, patch
         from marvin.core.ipc import GamingRequest
@@ -572,11 +679,13 @@ class Overview(WireHarness):
             self.assertEqual(data["selected"]["ships"], ["18446744073709551614"])
             self.assertIn("KBM-359", data["stations"][0]["detail"])
             self.assertTrue(data["changes"])
+            self.assertIn("Стыковка · Штаб KBM-359", data["ships"][0]["note"])
             manager.directory.updated -= 6
             offline = overview(manager, state, read)
             self.assertFalse(offline["live"])
             self.assertFalse(offline["directory"])
             self.assertTrue(offline["ships"])
+            self.assertNotIn("Стыковка ·", offline["ships"][0]["note"])
             reg.configure(cmd.model_copy(update=dict(action="x4_access", source_id=data["source"],
                                                      right="local", enabled=False)))
             revoked = overview(manager, state, read)
