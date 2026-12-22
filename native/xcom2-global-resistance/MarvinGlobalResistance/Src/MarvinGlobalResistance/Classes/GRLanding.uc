@@ -18,11 +18,13 @@ function int TileIndex(const out array<TTile> Tiles,TTile T)
 
 function bool FreeFloor(TTile T,XComGameState_Unit U,optional bool Walking)
 {
+    local vector Point;
     if(Grid.IsTileOutOfRange(T) || TileIndex(Occupied,T)!=INDEX_NONE ||
        Grid.IsTileBlockedByUnitFlag(T) || Grid.IsTileOccupied(T) ||
        !Grid.IsFloorTileAndValidDestination(T,U) || !Grid.CanUnitsEnterTile(T)) return false;
+    Point=Grid.GetPositionFromTileCoordinates(T);
     return !Grid.TileContainsFire(T) && !Grid.TileContainsPoison(T) && !Grid.TileContainsAcid(T) &&
-        (Walking || !Grid.IsInNoSpawnZone(Grid.GetPositionFromTileCoordinates(T)));
+        (Walking || !Grid.IsInNoSpawnZone(Point));
 }
 
 // Find possible firing points within a conservative single move, not just
@@ -31,7 +33,7 @@ function FindApproach(XComGameState_Unit U,vector Axis)
 {
     local TTile T;
     local vector V,Side,Sample;
-    local int I,J,Reach;
+    local int I,J,Reach,Found;
     local array<TTile> Route;
     Reach=Clamp(int(U.GetCurrentStat(eStat_Mobility)/1.5)-1,1,7);
     Side.X=-Axis.Y;
@@ -44,15 +46,32 @@ function FindApproach(XComGameState_Unit U,vector Axis)
             Sample=V+(Axis*I+Side*J)*StepSize;
             T=Grid.GetTileCoordinatesFromPosition(Sample);
             if(!FreeFloor(T,U,true) || TileIndex(Approach,T)!=INDEX_NONE) continue;
+            Sample=Grid.GetPositionFromTileCoordinates(T);
+            // Do not stop at the first open square on the approach.
+            if(!FacesLine(Sample)) continue;
             Route.Length=0;
             if(class'X2PathSolver'.static.BuildPath(U,U.TileLocation,T,Route,true) &&
                 Route.Length>0 && Route.Length<=Reach+1)
             {
                 Approach.AddItem(T);
-                return;
+                ++Found;
+                if(Found>=3) return;
             }
         }
     }
+}
+
+function bool FacesLine(vector Point)
+{
+    local XComGameState_Unit Enemy;
+    local vector From;
+    local float Angle;
+    foreach Garrison(Enemy)
+    {
+        From=Grid.GetPositionFromTileCoordinates(Enemy.TileLocation);
+        if(Grid.GetCoverTypeForTarget(From,Point,Angle)!=CT_None) return true;
+    }
+    return false;
 }
 
 function bool CanEngage(TTile Target,vector Enemy)
@@ -81,6 +100,7 @@ function int Rate(TTile T,bool Ally,const out array<XComGameState_Unit> Threats)
     local vector V,From;
     local float Angle,Range;
     local int Points,Seen,Open,Near;
+    local TTile Neighbor;
     V=Grid.GetPositionFromTileCoordinates(T);
     Near=1000;
     foreach Threats(Other)
@@ -114,8 +134,8 @@ function int Rate(TTile T,bool Ally,const out array<XComGameState_Unit> Threats)
         if(CanEngage(T,V)) Points+=18;
     }
     Points-=5*Max(0,int(Range)-(Ally ? 12 : 21));
-    foreach Occupied(T)
-        if(VSize(Grid.GetPositionFromTileCoordinates(T)-V)<1.6*StepSize) Points-=6;
+    foreach Occupied(Neighbor)
+        if(VSize(Grid.GetPositionFromTileCoordinates(Neighbor)-V)<1.6*StepSize) Points-=6;
     return Points;
 }
 
