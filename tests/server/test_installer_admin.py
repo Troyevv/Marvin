@@ -105,3 +105,10 @@ class AdministrationTests(unittest.TestCase):
         for value in ("0.0.0.0/0", "127.0.0.1/8", "192.168.1.1/8", "1.1.1.1/24", "10.0.0.255/24"):
             with self.assertRaises(ValueError):
                 admin.lan_address(value)
+
+    def test_mobile_health_uses_real_interface(self):
+        with patch.object(admin.tls, "run", return_value="200") as curl:
+            admin.tls.check("192.168.1.123", 18446, "/v1/owner/shell", {200})
+            self.assertIn("192.168.1.123:18446:192.168.1.123", curl.call_args.args)
+            admin.tls.check("admin.marvin.localhost", 18445, "/v1/owner/shell", {200})
+            self.assertIn("admin.marvin.localhost:18445:127.0.0.1", curl.call_args.args)

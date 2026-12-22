@@ -106,7 +106,8 @@ WantedBy=multi-user.target
 
 
 def check(name, port, path, statuses, authority="marvin-ca.crt"):
-    code = run("curl", "--max-time", "8", "--silent", "--output", "/dev/null", "-w", "%{http_code}",
-               "--cacert", CONFIG / authority, "--resolve", f"{name}:{port}:127.0.0.1",
+    address = "127.0.0.1" if name.endswith(".marvin.localhost") else str(ip_address(name))
+    code = run("curl", "--noproxy", "*", "--max-time", "8", "--silent", "--output", "/dev/null", "-w", "%{http_code}",
+               "--cacert", CONFIG / authority, "--resolve", f"{name}:{port}:{address}",
                f"https://{name}:{port}{path}")
     require(int(code) in statuses, "Проверьте HTTPS и изоляцию " + name)
