@@ -36,7 +36,7 @@ managed(a.CONFIG/'control-plane',secrets.token_hex(32))
 managed(a.CONFIG/'tunnel.env','CONTROL_PLANE_TUNNEL_ID=tunnel_0123456789abcdef0123456789abcdef\n')
 a.core.ctl("enable","--now",a.core.TUNNEL)
 pwd=secrets.token_hex(24)
-Path("/root/secret").write_text(pwd)
+Path("/root/admin-test").write_text(pwd)
 a.provision(pwd)
 key=ec.generate_private_key(ec.SECP256R1())
 Path("/root/testkey").write_bytes(key.private_bytes(Encoding.PEM,PrivateFormat.PKCS8,NoEncryption()))
@@ -50,7 +50,7 @@ systemctl restart marvin-server
 systemctl start marvin-tunnel
 systemctl reset-failed marvin-server marvin-tunnel
 systemctl is-active marvin-server marvin-tunnel marvin-review
-ip addr add 192.168.1.123/24 dev "$(ip -o route show default|awk '{print $5;exit}')"
+ip addr add 192.168.1.123/24 dev "$(ip -o -4 addr show scope global|awk '{print $2;exit}')"
 "$current/python/bin/python3.12" -IB -c 'import sys;sys.path.insert(0,"/opt/marvin-server/current/kit");import administration as a;print(a.report())'
 test "$(readlink "$current")" = 634d5267e540750e7755cdd791e33c8b04bf4b7c4c1b9f599c7c05e54b66d438
 sha256sum /etc/marvin-server/{approvers/*,marvin-route,tunnel.env,control-plane} /var/lib/marvin-server/state/access-policy.json >/root/baseline
@@ -58,8 +58,13 @@ test -e /root/transition/upgrade.py
 cd /root/transition
 sqv --keyring marvin.pgp --signature-file UPDATE.sig UPDATE
 sha256sum --strict -c UPDATE >/dev/null
-systemd-run --quiet --wait --unit=qa-transition --property=UMask=0077 --property=WorkingDirectory=/root/transition \
-  "$current/python/bin/python3.12" -IB /root/transition/upgrade.py 192.168.1.123/24 "$(cat /root/id)" || {
+"$current/python/bin/python3.12" -IB /root/check_admin.py transition
+for attempt in {1..230}; do
+    if test -f /opt/marvin-server/qa-transition.json && ! grep -q '"state": "running"' /opt/marvin-server/qa-transition.json; then break; fi
+    if systemctl is-failed --quiet qa-transition.service; then break; fi
+    sleep 1
+done
+grep -q '"state": "succeeded"' /opt/marvin-server/qa-transition.json || {
     journalctl -q --no-pager -u qa-transition.service -n 40 -o cat
     journalctl -q --no-pager -u marvin-server -n 16 -o cat
     runuser -u marvin-shell -- cat /opt/marvin-server/qa-transition.json

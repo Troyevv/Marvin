@@ -156,7 +156,66 @@ async def test(password):
                 print("Permanent permission revoked. Ordinary Gateway still available.")
 
 
+from cryptography.hazmat.primitives import serialization,hashes
+from cryptography.hazmat.primitives.asymmetric import ec,utils
+from base64 import b64decode
+from hashlib import sha256
+from marvin.server.n8n.owner import ADMIN,ROOT
+async def reproduce():
+    resolve=socket.getaddrinfo
+    socket.getaddrinfo=lambda host,*a,**kw:resolve('127.0.0.1' if (host.decode() if isinstance(host,bytes) else host).endswith(".marvin.localhost") else host,*a,**kw)
+    trust=ssl.create_default_context(cafile=str(CONFIG/"admin-ca.crt"))
+    sig="https://review.marvin.localhost:18444"
+    async with (session("marvin-route") as client,
+        httpx.AsyncClient(base_url=ORIGIN,headers={"Origin":ORIGIN},verify=trust,trust_env=False,timeout=20) as web):
+        async def call(name,kw={}):
+            r=await client.call_tool("marvin_server_"+name,kw)
+            assert not r.isError, r.structuredContent
+            return r.structuredContent["data"]
+        info=await call("get_info")
+        print(info["device_id"],info["sources"],flush=True)
+        script = """set -eu
+cd /root/transition
+systemd-run --quiet --unit=qa-transition --on-active=10s --timer-property=AccuracySec=1s --property=RuntimeMaxSec=540s --property=UMask=0077 --property=WorkingDirectory=/root/transition /opt/marvin-server/current/python/bin/python3.12 -IB /root/transition/upgrade.py 192.168.1.123/24 """ + info["device_id"] + "\n"
+        health = "set -eu\nsystemctl is-active --quiet marvin-server\nsystemctl is-active --quiet marvin-tunnel\ncurl -fsS --max-time 4 http://127.0.0.1:8766/readyz >/dev/null\n"
+        args = dict(script=script, args=[], cwd="/", timeout_seconds=60, idempotency_key="vm-activate",
+                    guard=dict(target="marvin", precheck="cd /root/transition && sha256sum --strict -c UPDATE >/dev/null",
+                               verify=health, rollback="touch /root/transition/cancelled", verify_rollback=health))
+        args['external_sha256']=sha256(args['script'].encode()).hexdigest()
+        op=await call("prepare_root_script",args)
+        assert op["state"]=="awaiting_approval", op
+        assert (await web.post(ADMIN,data={"secret":Path("/root/admin-test").read_text()})).status_code==303
+        page=await web.get(ADMIN)
+        packet=re.search('name="review" value="([^"]+)"',page.text)[1]
+        review=await web.post(sig+"/review",data={"review":packet})
+        assert review.status_code==200 and op["plan_sha256"] in review.text
+        key=serialization.load_pem_private_key(Path("/root/testkey").read_bytes(),None)
+        kid=sha256(key.public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint).hex().encode()).hexdigest()
+        msg=b64decode(re.search('data-message="([^"]+)"',review.text)[1])
+        r,s=utils.decode_dss_signature(key.sign(msg,ec.ECDSA(hashes.SHA256())))
+        fields=dict(re.findall('name="([a-z_]+)" value="([^"]+)"',review.text))
+        fields.update(choice="approve",key_id=kid,signature=f"{r:064x}{s:064x}")
+        assert (await web.post(ROOT,data=fields,headers={"Origin":sig})).status_code==303
+        print("Signed by guest-only key",flush=True)
+        for i in range(60):
+            data=await call("get_shell_operation",dict(operation_id=op["operation_id"]))
+            if data.get("access_challenge"):
+                now=await call("get_info")
+                assert now["instance_id"]==info["instance_id"] and now["sources"]["core"]
+                await call("confirm_access",dict(operation_id=op["operation_id"],access_challenge=data["access_challenge"]))
+                print("Access confirmed",flush=True)
+            if data['state'] not in ("running","approved"):
+                print(data['state'],data['status'],data['exit_code'],data.get("stderr"))
+                assert data["exit_code"]==0
+                return
+            await asyncio.sleep(.5)
+        raise TimeoutError
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["transition"]:
+        asyncio.run(reproduce())
+        sys.exit()
     if len(sys.argv) > 1:
         asyncio.run(test(Path("/root/admin-test").read_text()))
     else:
