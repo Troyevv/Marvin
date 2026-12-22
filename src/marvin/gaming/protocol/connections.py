@@ -164,6 +164,10 @@ class Connections:
                     raise ValueError("permission_denied")
                 info = parent.stat()
                 identity = (info.st_dev, info.st_ino)
+        elif driver.transport == "pipe":
+            if not getattr(self, "stellaris", None) or stream != driver.default_stream:
+                raise ValueError("unsupported_version")
+            game, producer, location = driver.game, driver.producer, ""
         elif driver.transport == "private":
             endpoint(location)
         else:
@@ -296,7 +300,7 @@ class Connections:
         verified = self.confirmed.get(item.id, point.observed)
         age = (datetime.now(UTC) - datetime.fromisoformat(verified)).total_seconds()
         feed = item.driver.feeds.get(item.target.stream)
-        if not 0 <= age <= (5 if item.adapter == "x4_live" else 2*feed.seconds if feed else 60):
+        if not 0 <= age <= (5 if item.adapter in ("x4_live", "stellaris_live") else 2*feed.seconds if feed else 60):
             return "stale", True
         return status, False
 

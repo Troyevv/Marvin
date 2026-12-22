@@ -20,6 +20,7 @@ DURABILITY = (
 
 class Stellaris(Campaign):
     modes = ("zip",)
+    empty_allowed = ("traditions", "policies", "contacts", "wars", "deficits")
     views = (
         table("empire", "Империя", field("name", "Ключ названия"), field("id", "Империя")),
         table(
@@ -127,11 +128,32 @@ class Stellaris(Campaign):
             field("technology", "Технология"),
             field("level", "Уровень", "decimal"),
         ),
+        table("traditions", "Традиции и бонусы вознесения", field("kind", "Группа"), field("key", "Выбор")),
+        table("policies", "Политика", field("policy", "Политика"), field("selected", "Решение")),
+        table("contacts", "Империи на связи", field("id", "Империя"), field("name", "Название"),
+              field("relation", "Отношение", "decimal"), field("trust", "Доверие", "decimal"),
+              field("closed_borders", "Закрыты границы", "boolean"), field("rival", "Соперник", "boolean")),
+        table("wars", "Участие в войнах", field("war", "Война"), field("start", "Начало"),
+              field("side", "Сторона"), field("country", "Империя"), field("call_type", "Участие")),
+        table("deficits", "Дефициты за прошлый месяц", field("resource", "Ресурс"),
+              field("balance", "Сальдо", "decimal", "ед./мес."), field("stock", "Запас", "decimal"),
+              field("months", "Полных месяцев при этом темпе", "integer"),
+              field("category", "Основной расход"), field("cost", "Расход", "decimal", "ед./мес.")),
+        table("chronicle", "История автосохранений", field("date", "Игровая дата"),
+              field("colonies", "Колонии", "integer"), field("fleets", "Флоты и базы", "integer"),
+              field("military", "Военная мощь", "decimal"), field("economy", "Экономика", "decimal"),
+              field("technology", "Наука", "decimal"), field("energy", "Энергия", "decimal"),
+              field("minerals", "Минералы", "decimal"), field("alloys", "Сплавы", "decimal"),
+              field("goods", "Товары массового спроса", "decimal"),
+              field("net_energy", "Сальдо энергии", "decimal", "ед./мес."),
+              field("net_alloys", "Сальдо сплавов", "decimal", "ед./мес."),
+              field("net_goods", "Сальдо товаров", "decimal", "ед./мес.")),
     )
 
     def selections(self, meta):
         self.countries, country = database()
         self.fleets, fleet = database()
+        self.wars, war = database()
         self.ships = {}
         self.systems = {}
         self.views["holdings"].view_schema_version = 2
@@ -149,11 +171,16 @@ class Stellaris(Campaign):
         )
         return "galaxy/name player/*/country", {
             "country/*": (
+                "traditions/* tradition_categories/* ascension_perks/* active_policies/*/policy active_policies/*/selected "
+                "relations_manager/relation/owner relations_manager/relation/country relations_manager/relation/communications "
+                "relations_manager/relation/trust relations_manager/relation/relation_current "
+                "relations_manager/relation/closed_borders relations_manager/relation/is_rival "
                 "name/key owned_planets/* fleets_manager/owned_fleets/*/fleet "
                 "modules/standard_economy_module/resources/* tech_status/technology tech_status/level "
                 f"{technology} {budget} " + " ".join(f.field_id for f in self.views["capacity"].fields),
                 country,
             ),
+            "war/*": ("start_date attackers/*/country defenders/*/country attackers/*/call_type defenders/*/call_type", war),
             "colony/*": (
                 "stability crime free_housing free_amenities num_pops final_designation "
                 "last_month_growth_data/growth_and_size/growth produces/* upkeep/* profits/*",
@@ -284,6 +311,56 @@ class Stellaris(Campaign):
             require(planet not in self.systems)
             self.systems[planet] = (identifier(key), row.at("name/key"))
 
+    def strategy(self, state, player):
+        # Country selections and repeated budget categories follow Overseer economy.rs (MIT).
+        for kind in ("tradition_categories", "traditions", "ascension_perks"):
+            for _, key in state.get(kind) or []:
+                self.add("traditions", kind, key)
+        for _, policy in state.get("active_policies") or []:
+            self.add("policies", policy.get("policy"), policy.get("selected"))
+
+        known = {player}
+        for entry in (state.get("relations_manager") or Group()).many("relation"):
+            if entry.get("owner") != player or entry.get("communications") != "yes":
+                continue
+            other = identifier(entry.get("country"))
+            known.add(other)
+            self.add("contacts", other, self.countries.get(other, Group()).at("name/key"),
+                     number(entry.get("relation_current")), number(entry.get("trust")),
+                     *(dict(yes=True, no=False).get(entry.get(k)) for k in ("closed_borders", "is_rival")))
+        for key, war in self.wars.items():
+            sides = [(side, member) for side in ("attackers", "defenders") for _, member in war.get(side) or []]
+            if any(row.get("country") == player for _, row in sides):
+                for side, row in sides:
+                    if row.get("country") in known:
+                        self.add("wars", key, war.get("start_date"), side, row.get("country"), row.get("call_type"))
+
+        stocks = dict(self.rows["resources"])
+        costs = defaultdict(lambda: defaultdict(Decimal))
+        for period, key, flow, category, amount in self.rows["budget_items"]:
+            if period == "last_month" and flow == "expenses" and amount is not None:
+                costs[key][category] += Decimal(amount)
+        flows = {}
+        for period, key, _, _, balance in self.rows["budget"]:
+            if period != "last_month" or balance is None:
+                continue
+            flows[key] = balance
+            if Decimal(balance) >= 0:
+                continue
+            stock = stocks.get(key)
+            months = None
+            if stock is not None and 0 <= Decimal(stock) < -Decimal(balance) * (2**53 - 1):
+                months = int(Decimal(stock) // -Decimal(balance))
+            biggest = max(costs[key], key=costs[key].get, default=None)
+            self.add("deficits", key, balance, stock, months, biggest,
+                     number(format(costs[key][biggest], "f")) if biggest else None)
+        self.add("chronicle", self.date,
+                 len(self.rows["holdings"]) if state.get("owned_planets") is not None else None,
+                 len(self.rows["fleets"]) if state.at("fleets_manager/owned_fleets") is not None else None,
+                 *self.rows["capacity"][0][:3],
+                 *(stocks.get(k) for k in ("energy", "minerals", "alloys", "consumer_goods")),
+                 *(flows.get(k) for k in ("energy", "alloys", "consumer_goods")))
+
     def project(self, meta, root):
         player = identifier(root.at("player//country"))
         state = self.countries[player]
@@ -314,6 +391,7 @@ class Stellaris(Campaign):
         require(planets is not None or fleets is not None or resources, "missing_fields")
         for key, amount in resources or []:
             self.add("resources", key, number(amount))
+        self.strategy(state, player)
         return self.finish(
             root.at("galaxy/name"),
             "empire",
@@ -331,3 +409,22 @@ class Stellaris(Campaign):
                 len(self.rows["fleets"]) if fleets is not None else None,
             ),
         )
+
+
+def extend_history(snapshot, previous):
+    """Carry only this perspective's bounded series, never infer continuity after a reload."""
+    from ..projection import MAX_ROWS
+
+    rows, old = snapshot["rows"], previous["rows"]
+    prior = old.get("chronicle")
+    if not prior:
+        return False
+    campaign, before = rows["campaign"][0], old["campaign"][0]
+    if (not campaign[2] or campaign[2:5] != before[2:5] or rows["empire"][0][1] != old["empire"][0][1]
+            or tuple(map(int, campaign[1].split("."))) <= tuple(map(int, before[1].split(".")))):
+        return False
+    room = min(127, MAX_ROWS - sum(map(len, rows.values())))
+    if room <= 0:
+        return False
+    rows["chronicle"][:0] = prior[-room:]
+    return True

@@ -70,7 +70,7 @@ ACTIONS = {
     "list_actions": (Discover, Offer, "Discover permitted actions for this world. Empty if unavailable."),
     "prepare_action": (Prepare, Status, "Prepare one effect for local owner approval. Requires operations and "
         "the named action permit. Use the current view_revision and the arguments_schema from list_actions. "
-        "Same key and intent returns the original plan. TTL 300 seconds. "
+        "For Stellaris use effect=stellaris_command, subject=action name, arguments={params:{...}} per query_state describe. Same key and intent returns the original plan. TTL 300 seconds. "
         "Conflict on key reuse, stale_target after world change. No approval or effect here."),
     "get_action": (Lookup, Status, "Read scoped operation, expiry in Unix seconds and authoritative receipt "
         "when available. accepted is not applied. For needs_review only look up the receipt, never retry the effect."),
@@ -116,6 +116,9 @@ class Actions:
         registry.authorize(item, "collect")
         point = current(registry, item)
         step = decode(plan.steps[0])
+        if item.adapter == "stellaris_live":
+            registry.stellaris.authorize(item, point, plan, step)
+            return
         if item.adapter == "x4_live" and plan.steps[0].precondition:
             from .x4_guard import control
             if not point or registry.freshness(item, point)[1]:
@@ -146,6 +149,8 @@ class Actions:
         if isinstance(query, Prepare):
             typed = EFFECT.validate_python(query.model_dump(
                 include={"effect","subject","value","arguments"}, exclude_none=True))
+            if item.adapter == "stellaris_live":
+                reg.stellaris.validate(typed)
             step = GamingStep(effect=typed.effect, subject=typed.subject,
                               arguments_json=canonical(typed.model_dump()), description=describe(typed))
             reg.authorize(item, step.effect)
@@ -155,6 +160,8 @@ class Actions:
                 if not point or not all(point.world()) or query.view_revision != point.view_revision:
                     raise ValueError("stale_target")
                 intent = step
+                if item.adapter == "stellaris_live":
+                    intent = reg.stellaris.intent(item, point, typed, step)
                 if item.adapter == "x4_live":
                     from .x4_guard import control
                     point, (proof, caption, summary) = control(reg, item, typed)
@@ -176,7 +183,9 @@ class Actions:
         if not isinstance(op.plan, GamingPlan) or self.inspect(op.plan) is not item:
             raise ValueError("permission_denied")
         receipt = None
-        if isinstance(query, Lookup) and op.state in ("needs_review", "succeeded") and item.permit.collect:
+        if item.adapter == "stellaris_live":
+            receipt = reg.stellaris.receipt(op)
+        elif isinstance(query, Lookup) and op.state in ("needs_review", "succeeded") and item.permit.collect:
             try:
                 receipt = asyncio.run(self.exchange(op.plan, "receipt", lambda: self.inspect(op.plan)))
             except (OSError, ValueError, httpx.HTTPError):
@@ -203,6 +212,8 @@ class Actions:
         return receipt
 
     def apply(self, plan, index, authorize):
+        if plan.steps[index].effect == "stellaris_command":
+            return self.host.connections.stellaris.apply(self.inspect(plan), plan, decode(plan.steps[index]), authorize)
         sent = False
 
         def guard():

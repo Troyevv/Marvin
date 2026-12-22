@@ -279,7 +279,9 @@
               "x4.station.v1": "#/$defs/Station",
               "x4.station_stock.v1": "#/$defs/Stockpile",
               "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote",
-              "xcom2.global_resistance.v1": "#/$defs/War"
+              "xcom2.global_resistance.v1": "#/$defs/War",
+              "stellaris.balance.v1": "#/$defs/Balance",
+              "stellaris.clock.v1": "#/$defs/EmpireClock"
             },
             "propertyName": "schema_id"
           },
@@ -298,6 +300,12 @@
             },
             {
               "$ref": "#/$defs/War"
+            },
+            {
+              "$ref": "#/$defs/EmpireClock"
+            },
+            {
+              "$ref": "#/$defs/Balance"
             },
             {
               "$ref": "#/$defs/Stockpile"
@@ -1809,6 +1817,248 @@
         "available"
       ],
       "title": "Quote",
+      "type": "object"
+    },
+    "Balance": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "title": "Date",
+          "type": "string"
+        },
+        "expense": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expense"
+        },
+        "income": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Income"
+        },
+        "maximum": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Maximum"
+        },
+        "net": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Net"
+        },
+        "resource": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Resource",
+          "type": "string"
+        },
+        "schema_id": {
+          "const": "stellaris.balance.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "stockpile": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stockpile"
+        }
+      },
+      "required": [
+        "schema_id",
+        "resource",
+        "date",
+        "stockpile",
+        "income",
+        "expense",
+        "net",
+        "maximum"
+      ],
+      "title": "Balance",
+      "type": "object"
+    },
+    "EmpireClock": {
+      "additionalProperties": false,
+      "properties": {
+        "colonies": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Colonies"
+        },
+        "date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Date"
+        },
+        "empire_size": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Empire Size"
+        },
+        "naval_capacity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Naval Capacity"
+        },
+        "naval_used": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Naval Used"
+        },
+        "pause_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pause Reason"
+        },
+        "paused": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Paused"
+        },
+        "pending_events": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pending Events"
+        },
+        "schema_id": {
+          "const": "stellaris.clock.v1",
+          "title": "Schema Id",
+          "type": "string"
+        },
+        "screen": {
+          "enum": [
+            "main_menu",
+            "in_game"
+          ],
+          "title": "Screen",
+          "type": "string"
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Speed"
+        },
+        "starbase_capacity": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Starbase Capacity"
+        },
+        "starbases": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Starbases"
+        }
+      },
+      "required": [
+        "schema_id",
+        "screen",
+        "date",
+        "paused",
+        "speed",
+        "pause_reason",
+        "pending_events",
+        "colonies",
+        "empire_size",
+        "naval_used",
+        "naval_capacity",
+        "starbases",
+        "starbase_capacity"
+      ],
+      "title": "EmpireClock",
       "type": "object"
     }
   },

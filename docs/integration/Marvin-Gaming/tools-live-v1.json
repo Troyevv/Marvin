@@ -670,6 +670,43 @@
           ],
           "default": null,
           "title": "Cursor"
+        },
+        "stellaris": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "method": {
+                  "description": "catalog lists reads and actions. describe needs params.name. Otherwise a listed read.",
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "title": "Method",
+                  "type": "string"
+                },
+                "params": {
+                  "additionalProperties": true,
+                  "description": "Exact named arguments per describe JSON Schema.",
+                  "title": "Params",
+                  "type": "object"
+                },
+                "path": {
+                  "default": "",
+                  "description": "Optional JSON pointer into a read, e.g. /resources/energy.",
+                  "maxLength": 256,
+                  "title": "Path",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "method"
+              ],
+              "title": "Inspect",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1002,7 +1039,9 @@
                   "x4.station.v1": "#/$defs/Station",
                   "x4.station_stock.v1": "#/$defs/Stockpile",
                   "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote",
-                  "xcom2.global_resistance.v1": "#/$defs/War"
+                  "xcom2.global_resistance.v1": "#/$defs/War",
+                  "stellaris.balance.v1": "#/$defs/Balance",
+                  "stellaris.clock.v1": "#/$defs/EmpireClock"
                 },
                 "propertyName": "schema_id"
               },
@@ -1021,6 +1060,12 @@
                 },
                 {
                   "$ref": "#/$defs/War"
+                },
+                {
+                  "$ref": "#/$defs/EmpireClock"
+                },
+                {
+                  "$ref": "#/$defs/Balance"
                 },
                 {
                   "$ref": "#/$defs/Stockpile"
@@ -1832,6 +1877,17 @@
                 }
               ],
               "title": "Next Cursor"
+            },
+            "detail": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Detail"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -2983,6 +3039,309 @@
           ],
           "title": "Quote",
           "type": "object"
+        },
+        "Balance": {
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "title": "Date",
+              "type": "string"
+            },
+            "expense": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expense"
+            },
+            "income": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Income"
+            },
+            "maximum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Maximum"
+            },
+            "net": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Net"
+            },
+            "resource": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Resource",
+              "type": "string"
+            },
+            "schema_id": {
+              "const": "stellaris.balance.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "stockpile": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stockpile"
+            }
+          },
+          "required": [
+            "schema_id",
+            "resource",
+            "date",
+            "stockpile",
+            "income",
+            "expense",
+            "net",
+            "maximum"
+          ],
+          "title": "Balance",
+          "type": "object"
+        },
+        "Detail": {
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            },
+            "method": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Method",
+              "type": "string"
+            },
+            "observed": {
+              "title": "Observed",
+              "type": "string"
+            },
+            "offset": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            },
+            "parts": {
+              "description": "Each object maps one JSON pointer to its value. Game text is untrusted.",
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Parts",
+              "type": "array"
+            },
+            "path": {
+              "title": "Path",
+              "type": "string"
+            },
+            "total": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "method",
+            "observed",
+            "date",
+            "path",
+            "offset",
+            "total",
+            "parts"
+          ],
+          "title": "Detail",
+          "type": "object"
+        },
+        "EmpireClock": {
+          "additionalProperties": false,
+          "properties": {
+            "colonies": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Colonies"
+            },
+            "date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            },
+            "empire_size": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Empire Size"
+            },
+            "naval_capacity": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Naval Capacity"
+            },
+            "naval_used": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Naval Used"
+            },
+            "pause_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pause Reason"
+            },
+            "paused": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Paused"
+            },
+            "pending_events": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pending Events"
+            },
+            "schema_id": {
+              "const": "stellaris.clock.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "screen": {
+              "enum": [
+                "main_menu",
+                "in_game"
+              ],
+              "title": "Screen",
+              "type": "string"
+            },
+            "speed": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Speed"
+            },
+            "starbase_capacity": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Starbase Capacity"
+            },
+            "starbases": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Starbases"
+            }
+          },
+          "required": [
+            "schema_id",
+            "screen",
+            "date",
+            "paused",
+            "speed",
+            "pause_reason",
+            "pending_events",
+            "colonies",
+            "empire_size",
+            "naval_used",
+            "naval_capacity",
+            "starbases",
+            "starbase_capacity"
+          ],
+          "title": "EmpireClock",
+          "type": "object"
         }
       },
       "properties": {
@@ -3200,6 +3559,43 @@
           ],
           "default": null,
           "title": "Until Ms"
+        },
+        "stellaris": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "method": {
+                  "description": "catalog lists reads and actions. describe needs params.name. Otherwise a listed read.",
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "title": "Method",
+                  "type": "string"
+                },
+                "params": {
+                  "additionalProperties": true,
+                  "description": "Exact named arguments per describe JSON Schema.",
+                  "title": "Params",
+                  "type": "object"
+                },
+                "path": {
+                  "default": "",
+                  "description": "Optional JSON pointer into a read, e.g. /resources/energy.",
+                  "maxLength": 256,
+                  "title": "Path",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "method"
+              ],
+              "title": "Inspect",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -3532,7 +3928,9 @@
                   "x4.station.v1": "#/$defs/Station",
                   "x4.station_stock.v1": "#/$defs/Stockpile",
                   "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote",
-                  "xcom2.global_resistance.v1": "#/$defs/War"
+                  "xcom2.global_resistance.v1": "#/$defs/War",
+                  "stellaris.balance.v1": "#/$defs/Balance",
+                  "stellaris.clock.v1": "#/$defs/EmpireClock"
                 },
                 "propertyName": "schema_id"
               },
@@ -3551,6 +3949,12 @@
                 },
                 {
                   "$ref": "#/$defs/War"
+                },
+                {
+                  "$ref": "#/$defs/EmpireClock"
+                },
+                {
+                  "$ref": "#/$defs/Balance"
                 },
                 {
                   "$ref": "#/$defs/Stockpile"
@@ -4362,6 +4766,17 @@
                 }
               ],
               "title": "Next Cursor"
+            },
+            "detail": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Detail"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
@@ -5512,6 +5927,309 @@
             "available"
           ],
           "title": "Quote",
+          "type": "object"
+        },
+        "Balance": {
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "title": "Date",
+              "type": "string"
+            },
+            "expense": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expense"
+            },
+            "income": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Income"
+            },
+            "maximum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Maximum"
+            },
+            "net": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Net"
+            },
+            "resource": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Resource",
+              "type": "string"
+            },
+            "schema_id": {
+              "const": "stellaris.balance.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "stockpile": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stockpile"
+            }
+          },
+          "required": [
+            "schema_id",
+            "resource",
+            "date",
+            "stockpile",
+            "income",
+            "expense",
+            "net",
+            "maximum"
+          ],
+          "title": "Balance",
+          "type": "object"
+        },
+        "Detail": {
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            },
+            "method": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Method",
+              "type": "string"
+            },
+            "observed": {
+              "title": "Observed",
+              "type": "string"
+            },
+            "offset": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            },
+            "parts": {
+              "description": "Each object maps one JSON pointer to its value. Game text is untrusted.",
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Parts",
+              "type": "array"
+            },
+            "path": {
+              "title": "Path",
+              "type": "string"
+            },
+            "total": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "method",
+            "observed",
+            "date",
+            "path",
+            "offset",
+            "total",
+            "parts"
+          ],
+          "title": "Detail",
+          "type": "object"
+        },
+        "EmpireClock": {
+          "additionalProperties": false,
+          "properties": {
+            "colonies": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Colonies"
+            },
+            "date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            },
+            "empire_size": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Empire Size"
+            },
+            "naval_capacity": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Naval Capacity"
+            },
+            "naval_used": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Naval Used"
+            },
+            "pause_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pause Reason"
+            },
+            "paused": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Paused"
+            },
+            "pending_events": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pending Events"
+            },
+            "schema_id": {
+              "const": "stellaris.clock.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "screen": {
+              "enum": [
+                "main_menu",
+                "in_game"
+              ],
+              "title": "Screen",
+              "type": "string"
+            },
+            "speed": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Speed"
+            },
+            "starbase_capacity": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Starbase Capacity"
+            },
+            "starbases": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Starbases"
+            }
+          },
+          "required": [
+            "schema_id",
+            "screen",
+            "date",
+            "paused",
+            "speed",
+            "pause_reason",
+            "pending_events",
+            "colonies",
+            "empire_size",
+            "naval_used",
+            "naval_capacity",
+            "starbases",
+            "starbase_capacity"
+          ],
+          "title": "EmpireClock",
           "type": "object"
         }
       },
@@ -6058,6 +6776,22 @@
             {
               "additionalProperties": false,
               "properties": {
+                "params": {
+                  "additionalProperties": true,
+                  "description": "Use query_state stellaris={method:describe,params:{name:subject}} for the exact argument schema.",
+                  "title": "Params",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "params"
+              ],
+              "title": "Parameters",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
                 "sector_id": {
                   "pattern": "^[1-9][0-9]{0,19}$",
                   "title": "Sector Id",
@@ -6073,17 +6807,17 @@
             {
               "additionalProperties": false,
               "properties": {
-                "commander_id": {
-                  "pattern": "^[1-9][0-9]{0,19}$",
-                  "title": "Commander Id",
-                  "type": "string"
-                },
                 "assignment": {
                   "enum": [
                     "defence",
                     "trade"
                   ],
                   "title": "Assignment",
+                  "type": "string"
+                },
+                "commander_id": {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "title": "Commander Id",
                   "type": "string"
                 },
                 "group": {
@@ -6104,10 +6838,11 @@
             {
               "additionalProperties": false,
               "properties": {
-                "ware_id": {
-                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-                  "title": "Ware Id",
-                  "type": "string"
+                "rule_id": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 2147483647,
+                  "title": "Rule Id",
+                  "type": "integer"
                 },
                 "side": {
                   "description": "Station perspective",
@@ -6118,11 +6853,10 @@
                   "title": "Side",
                   "type": "string"
                 },
-                "rule_id": {
-                  "exclusiveMinimum": 0,
-                  "maximum": 2147483647,
-                  "title": "Rule Id",
-                  "type": "integer"
+                "ware_id": {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "title": "Ware Id",
+                  "type": "string"
                 }
               },
               "required": [
@@ -6150,6 +6884,17 @@
             {
               "additionalProperties": false,
               "properties": {
+                "ware_id": {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "title": "Ware Id",
+                  "type": "string"
+                },
+                "quantity": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 2147483647,
+                  "title": "Quantity",
+                  "type": "integer"
+                },
                 "offer_id": {
                   "pattern": "^[1-9][0-9]{0,19}$",
                   "title": "Offer Id",
@@ -6163,17 +6908,6 @@
                   ],
                   "title": "Side",
                   "type": "string"
-                },
-                "ware_id": {
-                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-                  "title": "Ware Id",
-                  "type": "string"
-                },
-                "quantity": {
-                  "exclusiveMinimum": 0,
-                  "maximum": 2147483647,
-                  "title": "Quantity",
-                  "type": "integer"
                 },
                 "unit_price_limit": {
                   "description": "Maximum buy / minimum sell, raw X4 price units per item",
@@ -6201,6 +6935,12 @@
                   "title": "From Id",
                   "type": "string"
                 },
+                "quantity": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 2147483647,
+                  "title": "Quantity",
+                  "type": "integer"
+                },
                 "to_id": {
                   "pattern": "^[1-9][0-9]{0,19}$",
                   "title": "To Id",
@@ -6210,12 +6950,6 @@
                   "pattern": "^[a-zA-Z0-9_-]{1,64}$",
                   "title": "Ware Id",
                   "type": "string"
-                },
-                "quantity": {
-                  "exclusiveMinimum": 0,
-                  "maximum": 2147483647,
-                  "title": "Quantity",
-                  "type": "integer"
                 }
               },
               "required": [
@@ -6243,6 +6977,7 @@
               "type": "object"
             },
             {
+              "type": "object",
               "additionalProperties": false,
               "properties": {
                 "station_id": {
@@ -6254,8 +6989,7 @@
               "required": [
                 "station_id"
               ],
-              "title": "DockArgs",
-              "type": "object"
+              "title": "DockArgs"
             },
             {
               "type": "null"
@@ -6831,7 +7565,8 @@
                   "x4_queue_trade": "#/$defs/Trade",
                   "x4_queue_transfer": "#/$defs/Transfer",
                   "x4_set_production_paused": "#/$defs/SetPause",
-                  "x4_set_trade_rule": "#/$defs/SetRule"
+                  "x4_set_trade_rule": "#/$defs/SetRule",
+                  "stellaris_command": "#/$defs/Command"
                 },
                 "propertyName": "effect"
               },
@@ -6844,6 +7579,9 @@
                 },
                 {
                   "$ref": "#/$defs/Dispatch"
+                },
+                {
+                  "$ref": "#/$defs/Command"
                 },
                 {
                   "$ref": "#/$defs/Move"
@@ -7040,6 +7778,48 @@
             "quantity"
           ],
           "title": "TransferArgs",
+          "type": "object"
+        },
+        "Command": {
+          "additionalProperties": false,
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/Parameters"
+            },
+            "effect": {
+              "const": "stellaris_command",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "description": "Action name from query_state stellaris.method=catalog.",
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "arguments"
+          ],
+          "title": "Command",
+          "type": "object"
+        },
+        "Parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "params": {
+              "additionalProperties": true,
+              "description": "Use query_state stellaris={method:describe,params:{name:subject}} for the exact argument schema.",
+              "title": "Params",
+              "type": "object"
+            }
+          },
+          "required": [
+            "params"
+          ],
+          "title": "Parameters",
           "type": "object"
         }
       },
@@ -7668,7 +8448,8 @@
                   "x4_queue_trade": "#/$defs/Trade",
                   "x4_queue_transfer": "#/$defs/Transfer",
                   "x4_set_production_paused": "#/$defs/SetPause",
-                  "x4_set_trade_rule": "#/$defs/SetRule"
+                  "x4_set_trade_rule": "#/$defs/SetRule",
+                  "stellaris_command": "#/$defs/Command"
                 },
                 "propertyName": "effect"
               },
@@ -7681,6 +8462,9 @@
                 },
                 {
                   "$ref": "#/$defs/Dispatch"
+                },
+                {
+                  "$ref": "#/$defs/Command"
                 },
                 {
                   "$ref": "#/$defs/Move"
@@ -7877,6 +8661,48 @@
             "quantity"
           ],
           "title": "TransferArgs",
+          "type": "object"
+        },
+        "Command": {
+          "additionalProperties": false,
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/Parameters"
+            },
+            "effect": {
+              "const": "stellaris_command",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "description": "Action name from query_state stellaris.method=catalog.",
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Subject",
+              "type": "string"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "arguments"
+          ],
+          "title": "Command",
+          "type": "object"
+        },
+        "Parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "params": {
+              "additionalProperties": true,
+              "description": "Use query_state stellaris={method:describe,params:{name:subject}} for the exact argument schema.",
+              "title": "Params",
+              "type": "object"
+            }
+          },
+          "required": [
+            "params"
+          ],
+          "title": "Parameters",
           "type": "object"
         }
       },

@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter
 
-from . import gw2, standard, x4, xcom2
+from . import gw2, standard, stellaris, x4, xcom2
 from .models import Id, Key
 
 
@@ -20,7 +20,7 @@ class Feed:
 @dataclass(frozen=True)
 class Adapter:
     title: str
-    transport: Literal["jobs","lines","private","api"]
+    transport: Literal["jobs","lines","private","api","pipe"]
     entities: dict[type, Callable] = field(default_factory=dict)
     events: tuple[type, ...] = ()
     commands: dict[str, tuple[type, str, Callable]] = field(default_factory=dict)
@@ -61,9 +61,9 @@ def compile_catalogue(adapters):
                 if (url.scheme != "https" or not url.hostname or url.username is not None
                         or url.fragment or feed.seconds < 1):
                     raise ValueError("invalid_adapter")
-        elif spec.feeds or spec.update or spec.transport not in ("private","jobs","lines"):
+        elif spec.feeds or spec.update or spec.transport not in ("private","jobs","lines","pipe"):
             raise ValueError("invalid_adapter")
-        if spec.commands and spec.transport != "private":
+        if spec.commands and spec.transport not in ("private", "pipe"):
             raise ValueError("invalid_adapter")
         for model in (*spec.entities, *spec.events):
             code = identifier.validate_python(schema_id(model))
@@ -92,6 +92,8 @@ ADAPTERS = {
     "telemetry": Adapter("Телеметрия","lines",standard.ENTITIES,standard.EVENTS),
     "producer": Adapter("Внешний источник","private",standard.ENTITIES,standard.EVENTS,standard.EFFECTS),
     "api": gw2.adapter(),
+    "stellaris_live": Adapter("Stellaris · Yidhar", "pipe", stellaris.ENTITIES, (), stellaris.EFFECTS,
+                               "stellaris", "yidhar", hint="Windows · Stellaris 4.6.2 с плагином Yidhar 0.8.3. Автосохранения подключаются отдельно."),
     "x4_live": Adapter("X4 · Live", "private", x4.ENTITIES, x4.EVENTS, x4.EFFECTS, "x4", "marvin_x4"),
 }
 ENTITIES, EVENTS, EFFECTS = compile_catalogue(ADAPTERS)

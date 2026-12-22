@@ -143,7 +143,7 @@ class Repository:
         return json.loads(row[0]), json.loads(row[1])
 
     def publish(self, source, stamp, digest, body, check):
-        def commit(db):
+        def commit(db, body=body):
             check()
             if body is None:
                 saved = db.execute(
@@ -154,6 +154,12 @@ class Repository:
                 ref = json.loads(saved[0])
             else:
                 projection = json.loads(body)
+                if source.profile.projection == "stellaris" and source.latest:
+                    from .paradox.stellaris import extend_history
+                    previous = db.execute("SELECT projection FROM snapshots WHERE source=? AND id=?",
+                                          (source.id, source.latest["snapshot_id"])).fetchone()
+                    if previous and extend_history(projection, json.loads(previous[0])):
+                        body = json.dumps(projection, ensure_ascii=False, separators=(",", ":")).encode()
                 if projection.get("saved_from_file"):
                     modified = json.loads(stamp)["modified_ns"]
                     projection["saved"] = datetime.fromtimestamp(modified / 1e9, UTC).isoformat()

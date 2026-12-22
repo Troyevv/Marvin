@@ -190,14 +190,37 @@ Window {
                     Layout.fillWidth:true
                     property var effect:dialog.steps[0] || ({})
                     id:gameDecision
+                    readonly property bool stellar: effect.effect === "stellaris_command"
+                    readonly property var params: stellar ? JSON.parse(effect.arguments_json).arguments.params : ({})
+                    function render(value) {
+                        if (Array.isArray(value)) return value.map(render).join("\n")
+                        if (value !== null && typeof value === "object")
+                            return Object.keys(value).map(k => k + " = " + render(value[k])).join(" · ")
+                        if (typeof value === "boolean") return value ? "Да" : "Нет"
+                        return value === null ? "Сброс" : String(value)
+                    }
                     Txt { Layout.fillWidth:true; strong:true; text:"Игровое действие · "+(dialog.plan.game || "") }
                     Fact { Layout.fillWidth:true; label:"Изменение"; glyph:"gaming"
-                        value:gameDecision.effect.description || (gameDecision.effect.effect+" · "+gameDecision.effect.subject+" · "+gameDecision.effect.value) }
+                        value:gameDecision.stellar ? gameDecision.effect.caption : gameDecision.effect.description || (gameDecision.effect.effect+" · "+gameDecision.effect.subject+" · "+gameDecision.effect.value) }
+                    Repeater {
+                        model: Object.keys(gameDecision.params)
+                        Fact {
+                            required property string modelData
+                            Layout.fillWidth:true
+                            glyph:"gaming"
+                            label:({paused:"Пауза", speed:"Скорость", name:"Название", overwrite:"Заменить сохранение",
+                                planet_id:"Планета", fleet_id:"Флот", system_id:"Система", queue:"В очередь",
+                                tech_key:"Технология", area:"Область", count:"Количество", design_id:"Проект",
+                                action:"Действие", resource:"Ресурс", units:"Объём", file:"Файл",
+                                campaign:"Кампания", window_id:"Окно", option_index:"Вариант"})[modelData] || modelData
+                            value:gameDecision.render(gameDecision.params[modelData])
+                        }
+                    }
                     Fact { Layout.fillWidth:true; label:"Устройство · источник · поток"; glyph:"link"
                         value:[dialog.plan.device_id,dialog.plan.producer,dialog.plan.stream].join(" · ") }
                     Fact { Layout.fillWidth:true; label:"Кампания · ветка · сеанс"; glyph:"gaming"
                         value:[dialog.plan.campaign,dialog.plan.branch,dialog.plan.session].join(" · ") }
-                    Txt { Layout.fillWidth:true; text:"Только для ревизии "+dialog.plan.revision+" до "+
+                    Txt { Layout.fillWidth:true; text:(gameDecision.stellar ? "Отправить приказ в текущем сеансе до " : "Только для ревизии "+dialog.plan.revision+" до ")+
                         new Date((dialog.plan.expires || 0)*1000).toLocaleTimeString()+". Автоматического отката нет." }
                     Txt { Layout.fillWidth:true; visible:dialog.kind === "result"; text:Theme.status(dialog.d.state || "") }
                 }

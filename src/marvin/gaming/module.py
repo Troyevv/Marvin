@@ -63,7 +63,10 @@ class Gaming(Module):
             live = self.x4.assistant(pid)
             if live:
                 return live
-        return assistant_context(self, process)
+        save = assistant_context(self, process)
+        if process.casefold() == "stellaris.exe":
+            return self.connections.stellaris.assistant(pid, save) or save
+        return save
 
     def register_tools(self, gateway):
         from .tools import register, register_live
@@ -81,6 +84,8 @@ class Gaming(Module):
         from .x4_live.runtime import Manager
         self.x4 = self.connections.x4 = Manager(self)
         self.connections.x4_points = {}
+        from .stellaris_live import Bridge
+        self.connections.stellaris = Bridge(self.connections)
         self.sources = self.repo.restore(self.profiles)
         self.games, self.live = {}, set()
         self.manual = {k: Path(v) for k, v in self.repo.execute("SELECT game,root FROM installations")}
