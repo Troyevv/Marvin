@@ -10,6 +10,7 @@
     <ProjectGuid>{99EE237A-6022-4402-934D-A87318B0E4AC}</ProjectGuid>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="Config\XComAI.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComEditor.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComEncounters.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComEngine.ini"><SubType>Content</SubType></Content>
@@ -24,6 +25,7 @@
     <Content Include="Src\MarvinGlobalResistance\Classes\GRVisual.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRMapBadge.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRAmounts.uc"><SubType>Content</SubType></Content>
+    <Content Include="Src\MarvinGlobalResistance\Classes\GRCombat.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRCommand.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GRDeployment.uc"><SubType>Content</SubType></Content>
     <Content Include="Src\MarvinGlobalResistance\Classes\GREventListener.uc"><SubType>Content</SubType></Content>

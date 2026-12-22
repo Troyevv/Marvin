@@ -22,7 +22,12 @@ static function RegisterFighter(name SourceName, name FighterName)
     Variant.strCharacterName = Source.strCharacterName;
     for (I = 0; I < eStat_MAX; ++I)
         Variant.CharacterBaseStats[I] = Source.CharacterBaseStats[I];
+    // Generic target selectors filter out civilians. Do not retain the
+    // civilian hit modifier or rely on dynamic ::CharacterRoot resolution
+    // for a template with a different name. Use the existing militia tree.
     Variant.bIsCivilian = false;
+    Variant.Abilities.RemoveItem('CivilianEasyToHit');
+    Variant.strBehaviorTree = "GRMilitiaRoot";
     Manager.AddCharacterTemplate(Variant);
 }
 
@@ -31,7 +36,7 @@ static function GRDeployment Active()
     local GRDeployment Deployment;
     local XComGameState_BattleData Battle;
     Deployment = GRDeployment(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'GRDeployment', true));
-    if (Deployment == none || !Deployment.bBound || Deployment.SiteId <= 0)
+    if (Deployment == none || !Deployment.bBound || !Deployment.bNativeContact || Deployment.SiteId <= 0)
         return none;
     Battle = XComGameState_BattleData(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_BattleData', true));
     if (Battle == none || Battle.m_iMissionID != Deployment.SiteId)
@@ -64,7 +69,7 @@ static function EventListenerReturn Engage(Object Data, Object Source, XComGameS
     local array<StateObjectReference> Visible;
     local AlertAbilityInfo Info;
     local int BrainID, Contacts, Orders;
-    local vector Axis;
+    local vector Axis, Rally;
 
     Deployment = Active();
     if (Deployment == none || State == none)
@@ -79,7 +84,7 @@ static function EventListenerReturn Engage(Object Data, Object Source, XComGameS
     for (I = 0; I < Deployment.Slots.Length; ++I)
     {
         Unit = XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(Deployment.Slots[I].UnitRef.ObjectID));
-        if (Unit == none || Unit.GetTeam() != (Deployment.Slots[I].bAlly ? eTeam_Resistance : eTeam_Alien))
+        if (Unit == none || !Unit.IsAlive() || (Deployment.Slots[I].bAlly ? Unit.GetTeam() != eTeam_Resistance : Unit.GetTeam() != eTeam_Alien))
             continue;
         BrainID = Unit.GetAIUnitDataID();
         if (BrainID <= 0)
@@ -93,7 +98,7 @@ static function EventListenerReturn Engage(Object Data, Object Source, XComGameS
         foreach Visible(Ref)
         {
             Enemy = XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(Ref.ObjectID));
-            if (Enemy == none || Enemy.GetTeam() != (Deployment.Slots[I].bAlly ? eTeam_Alien : eTeam_Resistance) ||
+            if (Enemy == none || (Deployment.Slots[I].bAlly ? Enemy.GetTeam() != eTeam_Alien : Enemy.GetTeam() != eTeam_Resistance) ||
                 !Enemy.IsAlive() || Enemy.IsConcealed() || !Unit.IsEnemyUnit(Enemy))
                 continue;
             Info.AlertTileLocation = Enemy.TileLocation;
@@ -106,8 +111,9 @@ static function EventListenerReturn Engage(Object Data, Object Source, XComGameS
         {
             // With no visible opponent the attacker investigates the opposing
             // line. Defenders get a rally point on their own side of the front.
-            Info.AlertTileLocation = `XWORLD.GetTileCoordinatesFromPosition(Battle.MapData.ObjectiveLocation +
-                Axis * (Site.MilitiaAttacks ? 2.0 : 9.0));
+            Rally = Battle.MapData.ObjectiveLocation +
+                Axis * (Site.MilitiaAttacks ? 2.0 : 9.0);
+            Info.AlertTileLocation = `XWORLD.GetTileCoordinatesFromPosition(Rally);
             if (Brain.AddAlertData(Unit.ObjectID, eAC_MapwideAlert_Hostile, Info, State))
                 ++Orders;
         }

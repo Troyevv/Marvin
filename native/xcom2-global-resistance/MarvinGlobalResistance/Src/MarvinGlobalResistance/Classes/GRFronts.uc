@@ -1,5 +1,6 @@
 class GRFronts extends Object config(MarvinGlobalResistance) dependson(GRWarState);
 
+var config int CellStrength, UndergroundReserve, OccupationControl;
 var config int FormationCapacity, StartingStrength, MinReady, RegionCooldownSteps;
 var config int RoundsPerConflict, ControlDelta, MaxActiveConflicts, MaxVisibleSites;
 var config int FatalityPercent, SupplyBonusPct, SupplyPenaltyPct, ReformDelaySteps;
@@ -9,6 +10,13 @@ static function Pin(GRWarState W)
     W.Rules.Capacity=Clamp(default.FormationCapacity,8,12);
     W.Rules.Initial=Clamp(default.StartingStrength,4,W.Rules.Capacity);
     W.Rules.Minimum=Clamp(default.MinReady,3,W.Rules.Initial);
+    if (W.bOccupiedStart)
+    {
+        W.CellSize = Clamp(default.CellStrength, 3, W.Rules.Initial - 1);
+        W.CellReserve = Clamp(default.UndergroundReserve, 1, W.CellSize);
+        W.OpeningControl = Clamp(default.OccupationControl, -100, -25);
+        W.Rules.Minimum = Min(W.CellSize, W.Rules.Minimum);
+    }
     W.Rules.Cooldown=Clamp(default.RegionCooldownSteps,4,32);
     W.Rules.Rounds=Clamp(default.RoundsPerConflict,2,6);
     W.Rules.ControlDelta=Clamp(default.ControlDelta,5,30);
@@ -137,6 +145,7 @@ static function bool Bootstrap(GRWarState W,TDateTime Now)
     }
     OldCount=W.Regions.Length;
     if(Ids.Length==0 || OldCount>2 || Ids.Length>32) return false;
+    if (OldCount > 0 || W.SchemaVersion != 2) W.bOccupiedStart = false;
     Pin(W);
     W.NextFormation=1;
     W.NextConflictId=Max(1,W.NextConflictId);
@@ -184,17 +193,17 @@ static function bool Bootstrap(GRWarState W,TDateTime Now)
         if(W.FindSector(K)>=0) continue;
         World=XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(K));
         R=class'GRWarRules'.static.CreateRegion(World.GetReference(),World.GetMyTemplateName(),0);
-        R.Resistance=NewForce(W,true,W.Rules.Initial);
+        R.Resistance=NewForce(W,true,W.bOccupiedStart ? W.CellSize : W.Rules.Initial);
         R.Advent=NewForce(W,false,W.Rules.Initial);
-        R.Control=(K%5-2)*15;
-        if(K==`XCOMHQ.StartingRegion.ObjectID) R.Control=30;
+        if (W.bOccupiedStart) R.Control = W.OpeningControl;
+        else R.Control = K == `XCOMHQ.StartingRegion.ObjectID ? 30 : (K%5-2)*15;
         R.EligibleStep=W.Step+1+W.Regions.Length%8;
         W.Regions.AddItem(R);
     }
     for(I=0;I<W.Regions.Length;++I)
     {
         R=W.Regions[I];
-        S.Militia.Reserve=NewForce(W,true,W.Rules.Initial);
+        S.Militia.Reserve=NewForce(W,true,W.bOccupiedStart ? W.CellReserve : W.Rules.Initial);
         S.Garrison.Reserve=NewForce(W,false,W.Rules.Initial);
         S.Seed=(W.RandomState+R.WorldRegion.ObjectID*397)%65536;
         S.StartR=R.Resistance.Strength;
@@ -212,7 +221,29 @@ static function bool Bootstrap(GRWarState W,TDateTime Now)
     return true;
 }
 
-static function Recover(GRWarState W,out GRWarState.GRFormation F,bool Ally,out int Credit,out int ReplaceAt,int Rate)
+// A soft recruiting limit, never a roster trim. Progress accrues through
+// local victories, research and support, with a slow independent floor.
+static function int Muster(GRWarState W, GRWarState.GRRegion R, GRWarState.GRSector S, int Tech, int Liberated)
+{
+    local int Limit;
+    if (!W.bOccupiedStart) return W.Rules.Capacity;
+    Limit = W.CellSize + Min(2, W.Step / 40) + Tech + Min(2, S.Victories / 2);
+    if (Liberated > 0) ++Limit;
+    if (R.Control >= 25) ++Limit;
+    if (Max(S.SupportedUntil,S.DisruptedUntil) > W.Step) ++Limit;
+    return Clamp(Limit, W.Rules.Minimum, W.Rules.Capacity);
+}
+
+static function int LiberatedCount(GRWarState W)
+{
+    local int I, N;
+    if (W.bOccupiedStart)
+        for (I=0; I<W.Regions.Length; ++I)
+            if (W.Regions[I].Control >= 25) ++N;
+    return N;
+}
+
+static function Recover(GRWarState W,out GRWarState.GRFormation F,bool Ally,out int Credit,out int ReplaceAt,int Rate,int Limit)
 {
     if(F.Strength==0)
     {
@@ -225,7 +256,7 @@ static function Recover(GRWarState W,out GRWarState.GRFormation F,bool Ally,out 
         Credit=0;
         return;
     }
-    if(F.Strength>=W.Rules.Capacity)
+    if(F.Strength>=Limit)
     {
         Credit=0;
         return;
@@ -239,13 +270,13 @@ static function Recover(GRWarState W,out GRWarState.GRFormation F,bool Ally,out 
     }
 }
 
-static function Rotate(GRWarState W,out GRWarState.GRFormation F,out GRWarState.GRWing Wing,bool Ally,bool Free,int Modifier)
+static function Rotate(GRWarState W,out GRWarState.GRFormation F,out GRWarState.GRWing Wing,bool Ally,bool Free,int Modifier,int Limit)
 {
     local GRWarState.GRFormation Temp;
     local int N;
-    Recover(W,Wing.Reserve,Ally,Wing.ReserveCredit,Wing.ReplaceReserve,100);
+    Recover(W,Wing.Reserve,Ally,Wing.ReserveCredit,Wing.ReplaceReserve,W.bOccupiedStart && Ally ? Clamp(100+Modifier,85,145) : 100,Limit);
     if(!Free) return;
-    Recover(W,F,Ally,Wing.LineCredit,Wing.ReplaceLine,Clamp(100+Modifier,70,145));
+    Recover(W,F,Ally,Wing.LineCredit,Wing.ReplaceLine,Clamp(100+Modifier,70,145),Limit);
     N=W.Ready(Wing.Reserve.Id);
     if(N<W.Rules.Minimum || (N<=W.Ready(F.Id) && W.Step-Wing.LastRotation<16)) return;
     Temp=F;
@@ -268,13 +299,32 @@ static function int Power(GRWarState W,int Id,int Weapon,int Armor)
     return N+Min(3,XP/(4*N))+(Weapon==2 ? 5 : 3*Weapon)+Armor;
 }
 
+// In occupied territory small cells fight harassment actions against
+// detachments, not a simultaneous exchange with the entire garrison.
+// No stat changes or artificial losses are applied to tactical units.
+static function int Margin(GRWarState W, GRWarState.GRRegion R, int Weapon, int Armor, int Enemy)
+{
+    local int D;
+    D = Power(W,R.Resistance.Id,Weapon,Armor) - Power(W,R.Advent.Id,Enemy,Enemy);
+    if (!W.bOccupiedStart) return D;
+    if (Weapon == 0 && Enemy == 0) --D; // conventional vs ADVENT magnetic rifles
+    if (R.Control <= -25 && W.Ready(R.Resistance.Id) < 6)
+        D = Max(-2,D) + (R.bResistanceInitiated ? 2 : 1);
+    else D += R.bResistanceInitiated ? 1 : -1;
+    // Overextension makes a counterstroke possible in either direction.
+    D = Clamp(D,-2,2);
+    if (R.Control <= -65) D = Max(0,D) + 1;
+    if (R.Control >= 65) D = Min(0,D) - 1;
+    return D;
+}
+
 // Read the same forecast in the regional dossier and the stock mission blades.
 // Never advance the battle or its random stream when previewing a deployment.
 static function int Outlook(GRWarState W,GRWarState.GRRegion R)
 {
     local int Enemy;
     Enemy=EnemyTier();
-    return Power(W,R.Resistance.Id,WeaponTier(),ArmorTier())-Power(W,R.Advent.Id,Enemy,Enemy)+R.Advantage;
+    return Margin(W,R,WeaponTier(),ArmorTier(),Enemy)+R.Advantage;
 }
 
 static function int HoursLeft(GRWarState W)
@@ -321,7 +371,7 @@ static function Hit(GRWarState W,out GRWarState.GRFormation F,int Armor,int Batt
 static function Resolve(GRWarState W,int I,out GRWarState.GRRegion R,out GRWarState.GRSector S)
 {
     local GRWarState.GREntry E;
-    local int N,M;
+    local int N,M,Delta;
     N=W.Ready(R.Resistance.Id);
     M=W.Ready(R.Advent.Id);
     if(N>0 && M>0 && R.CombatRound<W.Rules.Rounds) return;
@@ -343,7 +393,13 @@ static function Resolve(GRWarState W,int I,out GRWarState.GRRegion R,out GRWarSt
         ++S.Defeats;
         ++W.DayDefeats;
     }
-    E.Control=Clamp(R.Control+E.Outcome*W.Rules.ControlDelta,-100,100);
+    Delta = W.Rules.ControlDelta;
+    // Defeating a small cell yields little additional control in an
+    // occupied region. The same applies to a depleted ADVENT remnant.
+    if (W.bOccupiedStart && ((E.Outcome < 0 && R.Control <= -25 && S.StartR < 6) ||
+        (E.Outcome > 0 && R.Control >= 25 && S.StartA < 6)))
+        Delta = Max(1, Delta / 2);
+    E.Control=Clamp(R.Control+E.Outcome*Delta,-100,100);
     E.Change=E.Control-R.Control;
     R.Control=E.Control;
     R.LastWinner=E.Outcome;
@@ -399,8 +455,9 @@ static function Fight(GRWarState W,int I,out GRWarState.GRRegion R,out GRWarStat
     local int J,D,DR,DA;
     DR=R.Resistance.Strength;
     DA=R.Advent.Strength;
-    D=Power(W,R.Resistance.Id,Weapon,Armor)-Power(W,R.Advent.Id,Enemy,Enemy);
-    D=Clamp(D+class'GRWarRules'.static.Roll(S.Seed,9)-4+(R.bResistanceInitiated ? 1 : -1),-6,6);
+    D=Margin(W,R,Weapon,Armor,Enemy);
+    if (!W.bOccupiedStart) D += R.bResistanceInitiated ? 1 : -1;
+    D=Clamp(D+class'GRWarRules'.static.Roll(S.Seed,9)-4,-6,6);
     R.Advantage+=Clamp(D,-1,1);
     ++R.CombatRound;
     for(J=0;J<W.Roster.Length;++J)
@@ -456,7 +513,7 @@ static function Day(GRWarState W)
 
 static function Advance(GRWarState W)
 {
-    local int I,J,N,A,B,D,Weapon,Armor,Enemy,Busy,Candidate;
+    local int I,J,N,A,B,D,Weapon,Armor,Enemy,Busy,Candidate,Liberated,Limit;
     local GRWarState.GRRegion R;
     local GRWarState.GRSector S;
     local bool Free;
@@ -472,14 +529,17 @@ static function Advance(GRWarState W)
             if(W.Roster[I].Wounds==0) W.Roster[I].Unavailable=false;
         }
     N=W.Regions.Length;
+    // Read the previous tick for every region, independent of iteration order.
+    Liberated = LiberatedCount(W);
     for(I=0;I<N;++I)
     {
         R=W.Regions[I];
         S=W.Sectors[I];
         Free=R.ConflictId==0;
         D=Signal(R.Control)/40;
-        Rotate(W,R.Resistance,S.Militia,true,Free,D+(S.SupportedUntil>W.Step ? 30 : 0));
-        Rotate(W,R.Advent,S.Garrison,false,Free,-D);
+        Limit=Muster(W,R,S,Weapon+Armor,Liberated);
+        Rotate(W,R.Resistance,S.Militia,true,Free,D+(S.SupportedUntil>W.Step ? 30 : 0),Limit);
+        Rotate(W,R.Advent,S.Garrison,false,Free,-D,W.Rules.Capacity);
         if(!Free) Fight(W,I,R,S,Weapon,Armor,Enemy);
         if(R.ConflictId>0) ++Busy;
         if(R.Control>=25) ++A;
@@ -504,8 +564,22 @@ static function Advance(GRWarState W)
         B=W.Ready(R.Advent.Id);
         if(Min(A,B)<W.Rules.Minimum) continue;
         S=W.Sectors[I];
-        D=A-B-R.Control/25+class'GRWarRules'.static.Roll(S.Seed,5)-2;
-        R.bResistanceInitiated=D==0 ? S.LastAttacker<=0 : D>0;
+        if (W.bOccupiedStart)
+        {
+            // A cell may raid a garrison after defending, but cannot chain
+            // offensives or take the fight outside occupied territory.
+            D = Clamp(A-B,-2,2) + Clamp(Weapon+Armor-2*Enemy,-1,1) -
+                R.Control/40 + class'GRWarRules'.static.Roll(S.Seed,7)-3;
+            if (A < 6)
+                R.bResistanceInitiated = R.Control <= -25 && S.LastAttacker < 0 && D >= 0;
+            else
+                R.bResistanceInitiated = D==0 ? S.LastAttacker<=0 : D>0;
+        }
+        else
+        {
+            D=A-B-R.Control/25+class'GRWarRules'.static.Roll(S.Seed,5)-2;
+            R.bResistanceInitiated=D==0 ? S.LastAttacker<=0 : D>0;
+        }
         S.LastAttacker=R.bResistanceInitiated ? 1 : -1;
         S.StartR=R.Resistance.Strength;
         S.StartA=R.Advent.Strength;

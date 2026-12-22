@@ -65,7 +65,42 @@ static function Run()
     bPassed = bPassed && Second.ConflictId == 0 && Second.LastWinner == 1 &&
         Second.LastConflictId == 1 && Second.Control == First.Control + 20;
 
+    if (`XCOMHQ != none && class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.CanStart())
+        bPassed = CheckOpening() && bPassed;
     CHReleaseLog("MARVIN_GR_TEST_RULES " $ (bPassed ? "PASS" : "FAIL"), 'MarvinGlobalResistance');
+}
+
+// Run the actual new-game initializer against the loaded world's region
+// references, then discard the entire transaction without publishing it.
+static function bool CheckOpening()
+{
+    local XComGameState Scratch;
+    local GRWarState W;
+    local GRWarState.GRRegion R;
+    local GRWarState.GRSector S;
+    local int I, Cells, Troops, Occupied, Base;
+    local bool Valid;
+
+    Scratch = class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("GR: opening regression");
+    W = class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.CreateWar(Scratch, true);
+    Valid = class'GRFronts'.static.Bootstrap(W, class'XComGameState_GeoscapeEntity'.static.GetCurrentTime());
+    for (I=0; I<W.Sectors.Length; ++I)
+    {
+        R = W.Regions[I];
+        S = W.Sectors[I];
+        Cells += W.Ready(R.Resistance.Id) + W.Ready(S.Militia.Reserve.Id);
+        Troops += W.Ready(R.Advent.Id) + W.Ready(S.Garrison.Reserve.Id);
+        if (R.Control <= -25 && S.ReportControl == -1) ++Occupied;
+        Valid = Valid && W.Ready(R.Resistance.Id) >= W.Rules.Minimum &&
+            S.ReportR == W.CellSize + W.CellReserve && S.ReportA == W.Rules.Initial * 2;
+    }
+    Base = class'GRFronts'.static.Muster(W,R,S,0,0);
+    Valid = Valid && W.bOccupiedStart && Occupied == W.Regions.Length && Cells + Troops == W.Roster.Length &&
+        class'GRFronts'.static.Muster(W,R,S,1,0) > Base && class'GRFronts'.static.Muster(W,R,S,0,1) > Base &&
+        !class'GRFronts'.static.Bootstrap(W, W.NextStepTime);
+    CHReleaseLog("MARVIN_GR_OPENING " $ Occupied @ Cells @ Troops @ W.Roster.Length @ int(Valid), 'MarvinGlobalResistance');
+    `XCOMHISTORY.CleanupPendingGameState(Scratch);
+    return Valid;
 }
 
 // Optional evidence for native acceptance only. Never change the game state,

@@ -31,14 +31,20 @@ static function GRWarState FindWar()
     return GRWarState(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'GRWarState', true));
 }
 
-static event InstallNewCampaign(XComGameState StartState)
+static function GRWarState CreateWar(XComGameState StartState, bool NewCampaign)
 {
     local GRWarState War;
-
     War = GRWarState(StartState.CreateNewStateObject(class'GRWarState'));
     War.SchemaVersion = SaveVersion;
     War.CampaignKey = `FXSLIVE.GetGUID();
     War.NextConflictId = 1;
+    War.bOccupiedStart = NewCampaign;
+    return War;
+}
+
+static event InstallNewCampaign(XComGameState StartState)
+{
+    CreateWar(StartState, true);
     default.MigrationFailed=false;
     default.Opened=false;
     default.TestPauseConflict = 0;
@@ -94,8 +100,8 @@ static event UpdateDLC()
     if (War == none && default.bEnableExistingCampaign && SafeToStart() && !class'GRFronts'.static.Locked())
     {
         Pending=class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("GR: enable in existing campaign");
-        InstallNewCampaign(Pending);
-        foreach Pending.IterateByClassType(class'GRWarState',War) break;
+        War = CreateWar(Pending, false);
+        default.ExportSession = "";
         Now=class'XComGameState_GeoscapeEntity'.static.GetCurrentTime();
         if(War==none || !class'GRFronts'.static.Bootstrap(War,Now))
         {

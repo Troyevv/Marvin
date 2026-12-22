@@ -15,6 +15,8 @@ var bool bMagnetic;
 var int WeaponLevel, ArmorLevel, EnemyLevel;
 var array<GRSlot> Slots;
 var bool bBound;
+// Only newly bound deployments opt in. Loaded A4 battles retain their AI state.
+var bool bNativeContact;
 
 static function Prepare(XComGameState StartState, GRMissionSite Site, GRWarState War)
 {
@@ -140,6 +142,7 @@ function Bind(XComGameState StartState)
     bBound = bValid && Count == Slots.Length && Count > 0;
     if (bBound)
     {
+        bNativeContact = true;
         foreach StartState.IterateByClassType(class'XComGameState_AIGroup', Group)
         {
             if ((Group.TeamName == eTeam_Resistance && Group.EncounterID == 'GRMilitia') ||

@@ -116,6 +116,7 @@ var localized string LineGR;
 var localized string SupportGR;
 var localized string StandBy;
 var localized string Filled;
+var localized string MusterLimitGR;
 var localized string RecruitGR;
 var localized string PowerGR;
 var localized string UniformGR;
@@ -614,7 +615,7 @@ simulated function UnitHistory(int Id,bool Ally,int PY,int Limit)
 
 simulated function DivisionGR()
 {
-    local int Slot,Credit,N,K;
+    local int Slot,Credit,N,K,Limit;
     local bool Ally,ReserveGR;
     local string Duty;
     local GRWarState.GRFormation F;
@@ -626,6 +627,11 @@ simulated function DivisionGR()
     N=W.Ready(F.Id);
     if(Ally) Wing=W.Sectors[RegionIndex].Militia;
     else Wing=W.Sectors[RegionIndex].Garrison;
+    Limit=W.Rules.Capacity;
+    if (Ally && W.bOccupiedStart)
+        Limit=class'GRFronts'.static.Muster(W,W.Regions[RegionIndex],W.Sectors[RegionIndex],
+            class'GRFronts'.static.WeaponTier()+class'GRFronts'.static.ArmorTier(),
+            class'GRFronts'.static.LiberatedCount(W));
     Credit=ReserveGR ? Wing.ReserveCredit : Wing.LineCredit;
     Duty=ReserveGR ? SupportGR : LineGR;
     if(!ReserveGR && W.Regions[RegionIndex].ConflictId>0)
@@ -639,8 +645,11 @@ simulated function DivisionGR()
     PageGR.Meter(0,169,404,F.Strength,W.Rules.Capacity,AquaGR,15);
     PageGR.Meter(463,169,404,N,F.Strength,Team(Ally),15);
     PairGR(213,Losses @ F.Losses,RecruitGR @ F.Recruits);
-    K=F.Strength>=W.Rules.Capacity ? 600 : Credit;
-    PageGR.PrintGR(0,263,392,F.Strength>=W.Rules.Capacity ? Filled : Replenish,23);
+    K=F.Strength>=Limit ? 600 : Credit;
+    if (Limit < W.Rules.Capacity)
+        PageGR.PrintGR(0,263,392,MusterLimitGR @ Limit,23);
+    else
+        PageGR.PrintGR(0,263,392,F.Strength>=Limit ? Filled : Replenish,23);
     PageGR.Meter(392,274,476,K,600,Team(Ally));
     PairGR(315,UniformGR,KitGR(Ally));
     UnitHistory(F.Id,Ally,381,5);

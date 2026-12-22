@@ -152,6 +152,10 @@ var int LastResultId;
 var GREntry LastResult;
 var int MigrationStep;
 
+// Opt in at native campaign creation only. Absent (false) in pre-A5 saves.
+var bool bOccupiedStart;
+var int CellSize, CellReserve, OpeningControl;
+
 function LogEntry(GREntry Entry)
 {
     Entry.AtStep = Step;
