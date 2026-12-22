@@ -17,6 +17,7 @@ from pathlib import Path
 
 import install as core
 import lifecycle
+import administration as admin
 from common import STATE, approved, read, require, run, save, secret
 from releases import latest, metadata, version
 
@@ -181,6 +182,13 @@ def components(config, parts, interactive):
                 reason = "Отсутствует " + Path(exc.filename).name
             result[name + "_reason"] = reason
 
+    if interactive and config.get("profile") == "beelink" and not read("admin-local"):
+        if approved("Настроить Linux Shell и отдельный закрытый туннель до установки VPN?"):
+            try:
+                dependencies(["openssl", "openssh-server"])
+                result["admin"] = admin.setup()
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                result["admin_reason"] = str(exc) if type(exc) is ValueError else type(exc).__name__
     if "docker" in parts:
         def docker():
             run("systemctl", "enable", "--now", "docker.service")
@@ -237,6 +245,13 @@ def components(config, parts, interactive):
         result["ready"] &= result["components"].get("application") == "running"
     if "adguard" in parts:
         result["ready"] &= result["components"].get("failover") == "running"
+    if read("admin-local"):
+        result["admin"] = admin.report()
+    if config.get("profile") == "beelink":
+        state = result.get("admin", {})
+        result["ready"] &= state.get("polling") == "running" and state.get("root") == "enrolled"
+        if not state or state.get("polling") != "running" or state.get("root") != "enrolled":
+            result["admin_resume"] = "bash marvin admin"
     if not result["ready"]:
         result["resume"] = "bash marvin"
     return result
@@ -248,6 +263,21 @@ def apply(args, info, key):
     require(not pending or pending == info["digest"], "Возобновите тем же комплектом")
     if record and not pending:
         lifecycle.verify_install(record)
+    if args.action == "admin":
+        require(record and not pending and not args.profile and info["core_schema"] == record["core_schema"]
+                and status() == "running", "Нужны действующий Core и интерактивная консоль")
+        require(version(record["version"]) >= (0, 1, 2) or not read("provisioned"),
+                "Для одновременной работы с уже подключённым P2-G обновите поставку до 0.1.2")
+        print("Linux Shell и подпись root. При первом подключении перезапустятся Core и активный туннель.")
+        require(approved("Настроить службы и установить недостающие openssl и openssh-server?"), "Отмена")
+        dependencies(["openssl", "openssh-server"])
+        before = admin.identity()
+        state = admin.setup()
+        require(admin.identity() == before and read("installed") == record, "Изменились профиль или доступ")
+        lifecycle.verify_install(record)
+        return dict(core=status(), admin=state, identity="unchanged", device_id=before[0].splitlines()[0],
+                    ready=state["polling"] == "running" and state["root"] == "enrolled"
+                    and state["https"] == "running")
     if args.action == "check":
         try:
             available = info if args.offline else latest(key)
@@ -257,6 +287,8 @@ def apply(args, info, key):
         return dict(installed=record, available=available)
     if args.action == "status":
         result = dict(installed=record, core=status(), pending=pending)
+        if read("admin-local"):
+            result["admin"] = admin.report()
         if read("compose"):
             result["n8n"] = json.loads(run("curl", "-fsS", "http://127.0.0.1:8766/readyz"))["n8n"]
         if record and "tunnel" in record["components"]:
@@ -288,6 +320,7 @@ def apply(args, info, key):
             if read("compose", {}).get("started"):
                 import workflows
                 workflows.remove(purge)
+            admin.stop(remove=True, purge=purge)
             return dict(snapshot=lifecycle.remove(record, purge, keep_code=bool(read("vpn"))))
         if args.action == "backup":
             require(approved("Остановить службы для снимка?"), "Отмена")
@@ -306,6 +339,7 @@ def apply(args, info, key):
         require(snapshot and approved(f"Вернуть {snapshot}? Позднейшие записи будут потеряны."), "Отмена")
         if args.action == "emergency":
             require(approved("Внешний ключ отозван? Закрыть права и заменить маршрутный ключ?"), "Отмена")
+        admin.stop()
         if snapshot.get("n8n"):
             require(approved("Остановить n8n и вернуть проверенную копию тома? Новые исполнения будут потеряны."),
                     "Отмена восстановления")
@@ -361,7 +395,11 @@ def apply(args, info, key):
                 tree = core.unpack(archive, info["digest"], Path(work))
                 core.stage(tree, info["digest"])
             else:
+                admin.stop()
                 core.install(archive, info["digest"], Path(work), revision=info["revision"], interactive=interactive)
+                if read("admin-local"):
+                    admin.provision(None)
+                    print("После обновления подтвердите повторное включение туннеля через bash marvin admin")
         selection = {k: v for k, v in config.items() if k in ("schema", "profile", "components")}
         result = dict(info, selection=selection, components=sorted(parts),
                       uids={user: pwd.getpwnam(user).pw_uid for user in ("marvin", "marvin-tunnel")})
@@ -376,9 +414,9 @@ def apply(args, info, key):
         os.close(fd)
 
 
-def main(argv):
+def main(argv, *, admin_key=None):
     parser = argparse.ArgumentParser(description="Мастер Marvin Server")
-    parser.add_argument("action", choices=("plan", "install", "status", "check", "update", "rollback",
+    parser.add_argument("action", choices=("admin", "plan", "install", "status", "check", "update", "rollback",
                                           "backup", "restore", "emergency", "remove"), nargs="?", default="install")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--offline", action="store_true")
@@ -397,6 +435,9 @@ def main(argv):
             stack.callback(os.close, fd)
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             key = STATE / "release.pgp"
+            if admin_key is not None:
+                require(argv == ["admin"], "Только настройка Linux Shell")
+                key = admin_key
             if not key.exists():
                 key = Path("marvin.pgp")
             info = metadata(Path("."), key)

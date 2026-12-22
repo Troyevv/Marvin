@@ -2,6 +2,7 @@
 # CI-only disposable Debian guest. Never expose a release key to guest code.
 set -euo pipefail
 bundle=$(realpath "$1")
+admin_test=$(realpath "$(dirname "$0")/check_admin.py")
 transition=$(realpath "$(dirname "$0")/qa-update.in")
 tmp=$(mktemp -d)
 trap 'if [[ -f "$tmp/pid" ]]; then kill "$(cat "$tmp/pid")" || true; fi; rm -rf -- "$tmp"' EXIT
@@ -52,6 +53,7 @@ for _ in {1..100}; do if guest true 2>/dev/null; then break; fi; sleep 3; done
 guest 'cloud-init status --wait' || { tail -50 console; exit 1; }
 tar -cf - previous | guest 'sudo tar -xf - -C /root'
 tar -cf - marvin.pgp SHA256SUMS.sig qa-update qa-update.sig -C "$bundle" . | guest 'sudo mkdir /root/kit && sudo tar -xf - -C /root/kit'
+guest 'sudo tee /root/check_admin.py >/dev/null' < "$admin_test"
 guest sudo bash -se <<'GUEST'
 cd /root/kit
 test "$(cat /proc/1/comm)" = systemd
@@ -80,6 +82,13 @@ print(read_device(Path("/var/lib/marvin-server/state/core.sqlite")))'
 identity=$(device_id)
 runuser -u marvin -- "$current/marvin-serverctl" policy grant server_read --scope always
 sha256sum /etc/marvin-server/marvin-route /var/lib/marvin-server/state/access-policy.json > /root/upgrade
+cp /opt/marvin-server/.installer/installed /root/record-before
+before=$(readlink "$current")
+"$current/python/bin/python3.12" -IB /root/check_admin.py
+test "$(readlink "$current")" = "$before"
+cmp /root/record-before /opt/marvin-server/.installer/installed
+cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp
+sha256sum -c /root/upgrade
 if wizard update; then exit 1; fi
 if printf 'no\n' | script -qec 'bash qa-update' /dev/null; then exit 1; fi
 cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp
@@ -233,6 +242,7 @@ compose stop
 systemctl restart marvin-server
 invocation=$(systemctl show marvin-server -p InvocationID --value)
 curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"degraded"'
+"$current/python/bin/python3.12" -IB /root/check_admin.py degraded
 compose start
 for i in {1..100}; do
     if curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"running"'; then break; fi

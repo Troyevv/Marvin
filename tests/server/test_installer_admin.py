@@ -1,0 +1,56 @@
+from argparse import Namespace
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+DEPLOY = Path(__file__).resolve().parents[2] / "packaging/server/deploy"
+with patch.object(sys, "path", [str(DEPLOY), str(DEPLOY / "kit"), *sys.path]):
+    import administration as admin
+    import common
+    import wizard
+
+
+class AdministrationTests(unittest.TestCase):
+    def test_existing_profile_needs_no_install_or_vpn(self):
+        record = dict(version="0.1.0", core_schema=2, selection=dict(profile="beelink"))
+        state = dict(https="running", polling="limited", root="awaiting_owner")
+        with (patch.object(wizard, "read", side_effect=lambda name: record if name == "installed" else None),
+              patch.object(wizard.lifecycle, "verify_install"), patch.object(wizard, "dependencies"),
+              patch.object(wizard, "approved", return_value=True), patch.object(wizard, "status", return_value="running"),
+              patch.object(admin, "setup", return_value=state), patch.object(admin, "identity", return_value=("id", {})),
+              patch.object(wizard.core, "install") as install, patch.object(wizard, "components") as components):
+            result = wizard.apply(Namespace(action="admin", profile=None), dict(digest="new", core_schema=2), None)
+            self.assertFalse(result["ready"])
+            self.assertEqual(result["device_id"], "id")
+            install.assert_not_called()
+            components.assert_not_called()
+
+    def test_no_shared_tunnel(self):
+        with TemporaryDirectory() as tmp, patch.object(admin, "CONFIG", Path(tmp)), \
+                patch.object(admin.core, "private", side_effect=lambda p: (p.read_bytes(), 0)):
+            (Path(tmp) / "tunnel.env").write_text("CONTROL_PLANE_TUNNEL_ID=tunnel_one\n")
+            (Path(tmp) / "control-plane").write_text("alpha")
+            for tid, key in [("tunnel_one", "beta"), ("tunnel_two", "alpha")]:
+                with self.assertRaises(ValueError):
+                    admin.separate(tid, key)
+
+    def test_independent_owner_origins_in_both_orders(self):
+        for first in ("admin-local", "provisioned"):
+            with (patch.object(common, "read", side_effect=lambda name: name == first),
+                  patch.object(common, "managed") as write):
+                common.administration(admin=first == "provisioned", workflows=first == "admin-local")
+                env = write.call_args.args[1]
+                for field in ("MARVIN_ADMIN_DIRECTORY=", "MARVIN_ADMIN_STANDALONE=1", "MARVIN_WORKFLOWS_DIRECTORY="):
+                    self.assertEqual(env.count(field), 1)
+
+    def test_validate_browser_key_before_pinning(self):
+        with self.assertRaises(ValueError):
+            admin.fingerprint("04" + "0" * 128)
+        key = ec.generate_private_key(ec.SECP256R1()).public_key()
+        point = key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint).hex()
+        self.assertEqual(len(admin.fingerprint(point)), 64)

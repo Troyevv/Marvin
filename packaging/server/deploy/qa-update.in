@@ -6,7 +6,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
 unset SEQUOIA_CRYPTO_POLICY TAR_OPTIONS GZIP
 umask 077
 fail() { echo "$1" >&2; exit 1; }
-[[ $EUID == 0 && -t 0 && -t 1 && $# == 0 ]] || fail 'Нужна доверенная консоль root'
+[[ $EUID == 0 && -t 0 && -t 1 && ( $# == 0 || ( $# == 1 && ${1:-} == admin ) ) ]] || fail 'Нужна доверенная консоль root'
 base=/opt/marvin-server
 state=$base/.installer
 key=$state/release.pgp
@@ -35,6 +35,24 @@ flock -n 9 || fail 'Мастер уже запущен'
    $(stat -c '%u:%a:%h' "$key") == 0:600:1 ]] || fail 'Не найдена установленная QA-поставка'
 target=$(readlink "$base/current")
 pin=$(sha256sum "$key" | cut -d' ' -f1)
+if [[ ${1:-} == admin ]]; then
+    # One verified invocation only. Keep the installation's release key, record
+    # and current symlink unchanged, even if enrollment is interrupted.
+    [[ ! -e $state/pending && ! -L $state/pending &&
+       ( ( $pin == "$old_key" && $target == "$old_digest" ) ||
+         ( $pin == "$new_key" && ( $target == "$old_digest" || $target == "$new_digest" ) ) ) ]] ||
+        fail 'Нужна исходная или обновлённая QA-поставка без незавершённых изменений'
+    mkdir runtime
+    tar -xzf "$archive" -C runtime --no-same-owner
+    exec 9<&-
+    env -i PATH="$PATH" LANG=C.UTF-8 TERM=linux "$work/runtime/python/bin/python3.12" -IB -c '
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path("runtime/kit").resolve()))
+from wizard import main
+raise SystemExit(main(["admin"], admin_key=Path("marvin.pgp")))'
+    exit
+fi
 if [[ $pin == "$old_key" ]]; then
     [[ $target == "$old_digest" && ! -e $state/pending && ! -L $state/pending ]] ||
         fail 'Нужна исходная QA-поставка без незавершённого обновления'

@@ -86,3 +86,14 @@ def managed(path, content, mode=0o600):
     atomic(path, content, mode)
     owners[str(path)] = digest(path)
     save("files", owners)
+
+
+def administration(*, admin=False, workflows=False):
+    from install import CONFIG, DATA
+    lines = []
+    if admin or read("admin-local"):
+        lines.append(f"MARVIN_ADMIN_DIRECTORY={DATA}/admin")
+        lines.append("MARVIN_ADMIN_STANDALONE=1")
+    if workflows or read("provisioned"):
+        lines.append(f"MARVIN_WORKFLOWS_DIRECTORY={DATA}/workflow-settings")
+    managed(CONFIG / "administration.env", "".join(line + "\n" for line in lines))

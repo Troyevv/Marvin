@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "core.server-admin",
+  "component": "core",
+  "category": "new",
+  "title": "Подключение Linux Shell на Beelink",
+  "detail": "Мастер настраивает отдельный административный туннель и страницы подтверждения без повторной установки Core. Подключение доступно до настройки VPN и n8n.",
+  "flags": ["restart"],
+  "pr": 349
+}

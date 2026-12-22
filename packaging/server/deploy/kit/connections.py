@@ -13,9 +13,9 @@ import install as core
 from common import approved, read, require, run, save, secret, managed
 
 
-def health():
+def health(service="marvin-tunnel"):
     return json.loads(run("curl", "--max-time", "3", "-fsS", "--unix-socket",
-                          "/run/marvin-tunnel/health.sock", "http://localhost/health?details=true"))
+                          f"/run/{service}/health.sock", "http://localhost/health?details=true"))
 
 
 def polling(snapshot):
@@ -70,6 +70,8 @@ def tunnel(config, interactive):
             key = secret(path) if path else config["answers"]["runtime_key"]
             require(re.fullmatch(r"[!-~]{16,4096}", key) and key.encode() != core.private(core.ROUTE)[0],
                     "Нужен отдельный runtime-ключ")
+            from administration import separate
+            separate(tid, key, "admin-")
             managed(core.CONFIG / "control-plane", key)
             managed(core.CONFIG / "tunnel.env", f"CONTROL_PLANE_TUNNEL_ID={tid}\n")
         core.access_files(time.time_ns())

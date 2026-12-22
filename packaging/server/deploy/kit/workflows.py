@@ -264,7 +264,8 @@ from marvin.server.n8n.runtime import configure
 with open_core(Path(sys.argv[1]), create=False) as core:
     configure(core, Path(sys.argv[2]), True)
 """, PROFILE, SETTINGS)
-        managed(CONFIG / "administration.env", f"MARVIN_WORKFLOWS_DIRECTORY={SETTINGS}\n")
+        from common import administration
+        administration(workflows=True)
         save("provisioned", True)
     finally:
         ctl("start", SERVER)
