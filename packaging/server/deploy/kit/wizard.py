@@ -1,0 +1,235 @@
+"""One console and one lock for all Debian installation stages."""
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+import platform
+import pwd
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import install as core
+import lifecycle
+from common import STATE, approved, read, require, run, save, secret
+from releases import latest, metadata, version
+
+PACKAGES = {"core": ["ca-certificates", "curl", "passwd", "util-linux", "diffutils", "iproute2"]}
+OPTIONS = set(PACKAGES) - {"core"}
+BEELINK = set(OPTIONS)
+
+
+def profile(value):
+    require(isinstance(value, dict) and value.get("schema") == 1
+            and not value.keys() - {"schema", "profile", "components", "files", "confirm"},
+            "Нужен профиль schema 1 без встроенных реквизитов")
+    mode = value.get("profile")
+    parts = value.get("components", [])
+    require(mode in ("core", "custom", "beelink") and isinstance(parts, list)
+            and all(isinstance(part, str) and part in OPTIONS for part in parts)
+            and (not parts or mode == "custom"), "Неверный профиль или состав")
+    files = value.get("files", {})
+    require(isinstance(files, dict) and all(isinstance(path, str) and path.startswith("/")
+            for path in files.values()), "Допустимы только пути к реквизитам")
+    return {"core"} | (BEELINK if mode == "beelink" else set(parts))
+
+
+def choose():
+    print("Marvin Server · Debian 13 amd64\n1  Core — только локальный сервер")
+    if OPTIONS:
+        print("2  Выбрать компоненты")
+    if BEELINK:
+        print("3  Beelink — все компоненты, обязательны оба VPN и блокировка выхода")
+    answer = input("Профиль [1] > ").strip() or "1"
+    if answer == "1":
+        return {"schema": 1, "profile": "core"}
+    if OPTIONS and answer == "2":
+        return {"schema": 1, "profile": "custom",
+                "components": [part for part in sorted(OPTIONS) if approved("Добавить " + part + "?")]}
+    require(BEELINK and answer == "3", "Неизвестный профиль")
+    return {"schema": 1, "profile": "beelink"}
+
+
+def preflight(parts, record, pending):
+    require(time.time() > 1754697600 and os.cpu_count(), "Проверьте часы и CPU")
+    ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    require(ram >= (1700 if "n8n" in parts else 450) * 1024**2, "Недостаточно RAM")
+    require(shutil.disk_usage("/opt").free >= 900 * 1024**2, "Мало места в /opt")
+    used = int(run("du", "-sx", "--block-size=1", core.DATA).split()[0]) if core.DATA.exists() else 0
+    require(shutil.disk_usage("/var").free > used + (6 if "n8n" in parts else 1) * 1024**3,
+            "Недостаточно места в /var для данных, образов и копии")
+    if not record and not pending:
+        for path in (core.DATA, core.CONFIG, core.CURRENT, core.BASE / ".next", core.BASE / ".bootstrap"):
+            require(not os.path.lexists(path), f"Обнаружен прежний профиль или ресурс {path}")
+        require(not any(core.unit_pair()), "Чужие службы Marvin")
+        names = {u.pw_name for u in pwd.getpwall()} | {g.gr_name for g in core.grp.getgrall()}
+        require(not names.intersection(("marvin", "marvin-tunnel")), "Имена служб заняты")
+        for port in (8766, 8767):
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", port))
+    try:
+        socket.getaddrinfo("deb.debian.org", 443)
+        dns = True
+    except OSError:
+        dns = False
+    return dict(cpu=os.cpu_count(), ram=ram, debian_dns=dns, components=sorted(parts),
+                packages=sorted({pkg for part in parts for pkg in PACKAGES[part]}))
+
+
+def dependencies(packages):
+    missing = []
+    for package in packages:
+        status = subprocess.run(["dpkg-query", "-W", "-f=${Status}", package],
+                                capture_output=True, text=True)
+        if status.stdout != "install ok installed":
+            missing.append(package)
+    if not missing:
+        return
+    with tempfile.TemporaryDirectory() as work:
+        sources = Path(work) / "debian.list"
+        signed = "deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg]"
+        sources.write_text(f"{signed} http://deb.debian.org/debian trixie main\n"
+                           f"{signed} http://deb.debian.org/debian trixie-updates main\n"
+                           f"{signed} http://deb.debian.org/debian-security trixie-security main\n")
+        apt = ["apt-get", "-o", f"Dir::Etc::sourcelist={sources}", "-o", "Dir::Etc::sourceparts=-",
+               "-o", "APT::Get::List-Cleanup=0", "-o", "APT::Update::Error-Mode=any",
+               "-o", "Acquire::AllowInsecureRepositories=false", "-o", "APT::Get::AllowUnauthenticated=false"]
+        os.environ["DEBIAN_FRONTEND"] = "noninteractive"
+        run(*apt, "update", timeout=600)
+        run(*apt, "install", "-y", "--no-install-recommends", "--no-remove", *missing, timeout=1800)
+
+
+def status():
+    try:
+        run(core.PYTHON, "-IB", core.CURRENT / "ready.py", timeout=10)
+        return "running"
+    except (OSError, subprocess.SubprocessError):
+        return "error"
+
+
+def apply(args, info, key):
+    record = read("installed")
+    pending = read("pending")
+    require(not pending or pending == info["digest"], "Возобновите тем же комплектом")
+    if record and not pending:
+        lifecycle.verify_install(record)
+    if args.action == "check":
+        return dict(installed=record, available=info if args.offline else latest(key))
+    if args.action == "status":
+        return dict(installed=record, core=status(), pending=pending)
+    if args.action in {"restore", "emergency", "remove", "backup"}:
+        require(record and not pending and not args.profile, "Нужна завершённая установка и консоль")
+        if args.action == "remove":
+            require(approved("Остановить и удалить службы? Данные и снимок сохранятся."), "Отмена")
+            purge = args.purge and approved("Удалить также данные, токены и UID? Копия останется.")
+            return dict(snapshot=lifecycle.remove(record, purge))
+        if args.action == "backup":
+            require(approved("Остановить службы для снимка?"), "Отмена")
+            resume = core.pause_tunnel()
+            core.ctl("stop", core.SERVER)
+            try:
+                return dict(snapshot=lifecycle.backup())
+            finally:
+                core.activate(resume)
+        snapshot = json.loads(secret(args.snapshot)) if args.snapshot else read("snapshot")
+        require(snapshot and approved(f"Вернуть {snapshot}? Позднейшие записи будут потеряны."), "Отмена")
+        if args.action == "emergency":
+            require(approved("Внешний ключ отозван? Закрыть права и заменить маршрутный ключ?"), "Отмена")
+        return dict(report=lifecycle.recover("full" if args.action == "emergency" else "sqlite", snapshot))
+
+    interactive = not args.profile
+    if args.profile:
+        config = json.loads(secret(args.profile))
+    elif record:
+        config = record["selection"]
+    else:
+        config = choose()
+    parts = profile(config)
+    if record:
+        require(set(record["components"]) <= parts, "Удаление компонентов требует отдельного решения")
+        old, new = version(record["version"]), version(info["version"])
+        if record["digest"] != info["digest"]:
+            require(args.action in ("update", "rollback", "plan"), "Выберите update или rollback")
+            if args.action == "rollback":
+                require(old > new and record["core_schema"] == info["core_schema"],
+                        "Откат возможен только при совместимой схеме")
+            else:
+                require(new > old, "Нужна более новая версия")
+    else:
+        require(args.action in ("install", "plan"), "Сначала установите Core")
+    plan = preflight(parts, record, pending)
+    plan.update(release=info, installed=record, downtime="Остановка Core и туннеля, снимок SQLite" if record else None)
+    if args.action == "plan":
+        return plan
+    if interactive:
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        require(approved("Установить указанные пакеты и службы с автозапуском?"), "Отмена")
+    else:
+        require(config.get("confirm") == info["digest"], "Для согласия укажите confirm с digest поставки")
+    core.directory(core.BASE, 0, 0o755, True)
+    fd = os.open(core.BASE, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        save("pending", info["digest"])
+        dependencies(PACKAGES["core"])
+        archive = Path(f"marvin-server-{info['revision']}.tar.gz")
+        with tempfile.TemporaryDirectory(dir=core.BASE) as work:
+            core.install(archive, info["digest"], Path(work), revision=info["revision"], interactive=interactive)
+        selection = {k: v for k, v in config.items() if k in ("schema", "profile", "components")}
+        result = dict(info, selection=selection, components=sorted(parts),
+                      uids={user: pwd.getpwnam(user).pw_uid for user in ("marvin", "marvin-tunnel")})
+        save("installed", result)
+        if not record:
+            atomic_key = STATE / "release.pgp"
+            shutil.copyfile(key, atomic_key)
+            atomic_key.chmod(0o600)
+        (STATE / "pending").unlink()
+        return dict(installed=result, core=status())
+    finally:
+        os.close(fd)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="Мастер Marvin Server")
+    parser.add_argument("action", choices=("plan", "install", "status", "check", "update", "rollback",
+                                          "backup", "restore", "emergency", "remove"), nargs="?", default="install")
+    parser.add_argument("--profile", type=Path)
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--snapshot", type=Path)
+    parser.add_argument("--purge", action="store_true")
+    args = parser.parse_args(argv)
+    output = sys.stdout
+    try:
+        distro = platform.freedesktop_os_release()
+        require(os.geteuid() == 0 and platform.machine() == "x86_64" and distro["ID"] == "debian"
+                and distro["VERSION_ID"] == "13" and Path("/proc/1/comm").read_text().strip() == "systemd",
+                "Нужны root и Debian 13 amd64 с systemd")
+        os.umask(0o022)
+        with contextlib.ExitStack() as stack:
+            fd = os.open("/opt", os.O_DIRECTORY | os.O_NOFOLLOW)
+            stack.callback(os.close, fd)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            key = STATE / "release.pgp"
+            if not key.exists():
+                key = Path("marvin.pgp")
+            info = metadata(Path("."), key)
+            if args.profile:
+                stack.enter_context(contextlib.redirect_stdout(sys.stderr))
+            elif args.action not in ("check", "status", "plan"):
+                require(sys.stdin.isatty() and sys.stdout.isatty() and
+                        os.path.samestat(os.fstat(0), os.fstat(1)), "Нужна доверенная консоль или --profile")
+            result = apply(args, info, key)
+        print(json.dumps(result, ensure_ascii=False), file=output)
+        return 0 if result.get("core", "running") == "running" else 2
+    except (Exception, KeyboardInterrupt) as exc:
+        reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+        if isinstance(exc, subprocess.CalledProcessError):
+            reason = f"{Path(exc.cmd[0]).name} (код {exc.returncode})"
+        print(json.dumps(dict(state="error", reason=reason, resume="Повторите мастер с тем же комплектом"),
+                         ensure_ascii=False), file=output)
+        return 1

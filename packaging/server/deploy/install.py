@@ -287,7 +287,7 @@ def publish(release, pending, retry, before, after):
     os.replace(pending, CURRENT)
 
 
-def install(bundle, expected, work):
+def install(bundle, expected, work, *, revision=None, interactive=True):
     first = not os.path.lexists(CURRENT)
     pending = BASE / ".next"
     retry = os.path.lexists(pending)
@@ -301,6 +301,8 @@ def install(bundle, expected, work):
         for path in (DATA, CONFIG, UNITS / SERVER, UNITS / TUNNEL):
             require(not os.path.lexists(path), f"Уже существует {path}. Проверьте прежнюю установку")
     tree = unpack(bundle, expected, work)
+    if revision:
+        require((tree / "REVISION").read_text().strip() == revision, "Неверная ревизия")
     if retry:
         require(pending.is_symlink() and os.readlink(pending) == expected
                 and pending.lstat().st_uid == os.geteuid() and pending.is_dir(),
@@ -357,7 +359,7 @@ def install(bundle, expected, work):
     publish(release, pending, retry, before, after)
     ctl("daemon-reload")
     activate(resume)
-    if fresh:
+    if fresh and interactive:
         initial_setup()
     print("Marvin Server готов. Git SHA", (CURRENT / "REVISION").read_text().strip())
 
@@ -378,6 +380,11 @@ def activate(resume):
 
 
 def main():
+    if sys.argv[1:2] == ["--wizard"]:
+        # The launcher has verified and unpacked these exact bytes privately.
+        sys.path.insert(0, str(Path(__file__).parent / "runtime/kit"))
+        from wizard import main as wizard
+        raise SystemExit(wizard(sys.argv[2:]))
     parser = argparse.ArgumentParser(description="Установка и обновление Marvin Server")
     parser.add_argument("--desktop", action="store_true", help="Подключить Desktop или отозвать доступ")
     parser.add_argument("bundle", type=Path, nargs="?")

@@ -1,0 +1,24 @@
+#!/bin/bash
+# Verify a private snapshot before executing any code from the archive.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+unset SEQUOIA_CRYPTO_POLICY TAR_OPTIONS GZIP
+umask 077
+source=$(dirname "$(realpath "$0")")
+work=$(mktemp -d /var/tmp/marvin.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+cp -- "$source"/{marvin.pgp,SHA256SUMS,SHA256SUMS.sig} .
+sqv --keyring marvin.pgp --signature-file SHA256SUMS.sig SHA256SUMS >&2
+mapfile -t lines < SHA256SUMS
+[[ ${#lines[@]} == 4 && ${lines[1]} =~ ^[0-9a-f]{64}\ \ (marvin-server-[0-9a-f]{40}\.tar\.gz)$ ]]
+archive=${BASH_REMATCH[1]}
+files=(install.py "$archive" marvin release.json)
+for i in 0 1 2 3; do
+    [[ ${lines[i]:66} == "${files[i]}" ]]
+    cp -- "$source/${files[i]}" .
+done
+sha256sum --strict -c SHA256SUMS >&2
+mkdir runtime
+tar -xzf "$archive" -C runtime --no-same-owner
+env -i PATH="$PATH" LANG=C.UTF-8 TERM=linux "$work/runtime/python/bin/python3.12" -IB install.py --wizard "$@"
