@@ -1,6 +1,7 @@
 """Two loopback HTTPS origins. Only the form paths go to the n8n container."""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from ipaddress import ip_address
 import ssl
 
 from cryptography import x509
@@ -18,7 +19,7 @@ UNIT = "marvin-forms.service"
 PEM = serialization.Encoding.PEM
 
 
-def certificates(labels=("forms", "owner"), *, authority="marvin-ca.crt", marker="pki", title="Marvin local forms"):
+def certificates(labels=("forms", "owner"), *, authority="marvin-ca.crt", marker="pki", title="Marvin local forms", address=None):
     if not read(marker):
         now = datetime.now(timezone.utc)
         ca_key = ec.generate_private_key(ec.SECP256R1())
@@ -31,7 +32,8 @@ def certificates(labels=("forms", "owner"), *, authority="marvin-ca.crt", marker
                        .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=365))
                        .add_extension(x509.BasicConstraints(ca=ca, path_length=0 if ca else None), critical=True))
             if not ca:
-                builder = builder.add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
+                san = x509.IPAddress(ip_address(address)) if address else x509.DNSName(name)
+                builder = builder.add_extension(x509.SubjectAlternativeName([san]), critical=False)
             return builder.sign(ca_key, hashes.SHA256())
 
         ca = certificate(title, ca_key, True)
@@ -45,8 +47,8 @@ def certificates(labels=("forms", "owner"), *, authority="marvin-ca.crt", marker
         # The CA private key never leaves memory.
         save(marker, ca.fingerprint(hashes.SHA256()).hex())
     for name in labels:
-        run("openssl", "verify", "-CAfile", CONFIG / authority, "-verify_hostname",
-            name + ".marvin.localhost", CONFIG / (name + ".crt"))
+        run("openssl", "verify", "-CAfile", CONFIG / authority, "-verify_ip" if address else "-verify_hostname",
+            address or name + ".marvin.localhost", CONFIG / (name + ".crt"))
 
 
 def configure_proxy():

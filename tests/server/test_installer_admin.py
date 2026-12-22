@@ -90,3 +90,18 @@ class AdministrationTests(unittest.TestCase):
         self.assertEqual(result["admin"], state)
         self.assertEqual(result["components"]["tunnel"], "running")
         self.assertFalse(result["ready"])
+
+    def test_english_yes_and_unrecognized_input(self):
+        for value in ("yes", " YES\r", "Да", "да"):
+            with patch("builtins.input", return_value=value):
+                self.assertTrue(common.approved("Test"))
+        with patch("builtins.input", side_effect=["нуы", "yes"]):
+            self.assertTrue(common.approved("Test"))
+        with patch("builtins.input", return_value=""):
+            self.assertFalse(common.approved("Test"))
+
+    def test_mobile_network_only(self):
+        self.assertEqual(admin.lan_address("192.168.1.21/24"), "192.168.1.21")
+        for value in ("0.0.0.0/0", "127.0.0.1/8", "192.168.1.1/8", "1.1.1.1/24", "10.0.0.255/24"):
+            with self.assertRaises(ValueError):
+                admin.lan_address(value)

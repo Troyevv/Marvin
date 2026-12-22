@@ -220,6 +220,16 @@ Endpoint=1.1.1.1:23456
 print("AmneziaWG UAPI, LAN and kernel drops OK")
 NETWORK
 cd /root/kit
+# Exercise managed installation and hot provider activation before resuming the ordinary wizard.
+lan=$(ip -4 -o addr show scope global | awk 'NR==1 {print $4}')
+"$current/python/bin/python3.12" -IB - "$lan" <<'MOBILE'
+import sys
+sys.path.insert(0, "/opt/marvin-server/current/kit")
+import administration
+administration.enable_mobile(sys.argv[1])
+MOBILE
+"$current/python/bin/python3.12" -IB /root/check_admin.py manage "${lan%/*}"
+curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"running"'
 # Disposable owner. No production trust, approvals, credentials or external MCP.
 printf 'probe@example.invalid' > /root/email
 for label in form password owner; do

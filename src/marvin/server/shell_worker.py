@@ -32,9 +32,14 @@ class Output(Model):
     stderr_truncated: bool = False
 
 
-def execute(control, command, *, script_fd=None):
+def execute(control, command, *, script_fd=None, admin_fd=None):
     # Only the privileged entry point can supply the reviewed script descriptor.
-    if script_fd is None:
+    if admin_fd is not None:
+        # Fixed, packaged interpreter and module. Request bytes are only JSON on stdin.
+        import sys
+        argv = [sys.executable, "-IB", "-m", "marvin.server.managed"]
+        env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "HOME": "/root"}
+    elif script_fd is None:
         argv = ["/bin/sh", "-c", command.command]
         env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/var/lib/marvin-shell"}
     else:
@@ -43,8 +48,8 @@ def execute(control, command, *, script_fd=None):
     # Child receives neither the socket nor the service environment.
     try:
         process = subprocess.Popen(
-            argv, cwd=command.cwd, env=env, pass_fds=() if script_fd is None else (script_fd,),
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            argv, cwd="/" if admin_fd is not None else command.cwd, env=env, pass_fds=() if script_fd is None else (script_fd,),
+            stdin=admin_fd if admin_fd is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             start_new_session=True,
         )
     except (ValueError, OSError):

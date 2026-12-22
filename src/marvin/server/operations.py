@@ -21,6 +21,7 @@ class Binding(Model, frozen=True):
     grants: (tuple[Literal["server_operations"], Literal["server_service_change"]]
              | tuple[Literal["server_operations"], Literal["server_command"]]
              | tuple[Literal["server_command"]]
+             | tuple[Literal["server_command"], Literal["server_admin"]]
              | tuple[Literal["server_operations"], Literal["server_workflow_change"]]
              | tuple[Literal["server_operations"], Literal["server_gaming"]]
              | tuple[Literal["server_operations"]])
@@ -55,6 +56,11 @@ class ShellPlan(Binding, frozen=True):
     session: Id
     # Keep the actual command and working directory out of persistent storage.
     steps: tuple[Digest]
+
+
+class AdminPlan(ShellPlan, frozen=True):
+    action: Literal["linux_admin"] = "linux_admin"
+    grants: tuple[Literal["server_command"], Literal["server_admin"]]
 
 
 class RootPlan(ShellPlan, frozen=True):
@@ -123,7 +129,7 @@ class OwnerDecision(Binding, frozen=True):
 
 
 class ServerOperation(Operation):
-    plan: ServerPlan | RegistrationPlan | WorkflowPlan | ShellPlan | RootPlan | GamingPlan
+    plan: ServerPlan | RegistrationPlan | WorkflowPlan | ShellPlan | AdminPlan | RootPlan | GamingPlan
 
     def binding(self):
         return dict(self.plan.model_dump(include=set(Binding.model_fields)), digest=self.digest)
@@ -181,7 +187,7 @@ class SyntheticProvider:
 class PlanV1:
     # Keep the model_validate_json boundary used by Core's version dispatcher.
     adapter = TypeAdapter(
-        Annotated[ServerPlan | RegistrationPlan | WorkflowPlan | ShellPlan | RootPlan, Field(discriminator="action")]
+        Annotated[ServerPlan | RegistrationPlan | WorkflowPlan | ShellPlan | AdminPlan | RootPlan, Field(discriminator="action")]
     )
 
     def __init__(self):
@@ -215,7 +221,9 @@ class ServerOperations(Operations):
     def _check_operation(self, kind, epoch):
         # The owner granted execution and tracking of Linux commands only.
         # Never toggle the generic Operations right for other providers.
-        if kind in ("linux_command", "linux_root") and getattr(self.providers.get(kind), "unified", False):
+        if kind in ("linux_command", "linux_root", "linux_admin") and getattr(self.providers.get(kind), "unified", False):
+            if kind == "linux_admin":
+                self.provider.access.require("server_admin", epoch)
             return self.provider.access.require("server_command", epoch)
         return super()._check_operation(kind, epoch)
 

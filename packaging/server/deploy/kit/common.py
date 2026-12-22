@@ -65,7 +65,13 @@ def read(name, default=None):
 
 
 def approved(question):
-    return input(question + " [да/yes, Enter — нет] > ").strip().casefold() in {"да", "yes"}
+    while True:
+        answer = input(question + " [да/yes, Enter — нет] > ").strip().casefold()
+        if answer in {"да", "yes"}:
+            return True
+        if answer in {"", "нет", "no"}:
+            return False
+        print("Ответ не распознан. Введите да, yes, нет или no.")
 
 
 def verify_managed(path, mode=0o600):
@@ -94,6 +100,8 @@ def administration(*, admin=False, workflows=False):
     if admin or read("admin-local"):
         lines.append(f"MARVIN_ADMIN_DIRECTORY={DATA}/admin")
         lines.append("MARVIN_UNIFIED_SHELL=1")
+        if address := read("mobile-network"):
+            lines.append("MARVIN_MOBILE_ADDRESS=" + address.split("/")[0])
     if workflows or read("provisioned"):
         lines.append(f"MARVIN_WORKFLOWS_DIRECTORY={DATA}/workflow-settings")
     managed(CONFIG / "administration.env", "".join(line + "\n" for line in lines))

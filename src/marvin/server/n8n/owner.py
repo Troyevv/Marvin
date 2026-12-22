@@ -13,7 +13,7 @@ from time import monotonic
 from urllib.parse import parse_qsl, urlsplit
 
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, RedirectResponse
+from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from ..operations import OwnerDecision, RegistrationPlan, WorkflowPlan
 from ..shell import DURATIONS
@@ -297,6 +297,11 @@ class Owner:
                 actions = '<button class="danger" name="choice" value="close">Отозвать право и остановить</button>'
                 if shell.mode == "always":
                     state = "Разрешено постоянно. Выход со страницы сохраняет разрешение."
+                    if shell.access.permanent["server_admin"].value:
+                        state += " Стандартное администрирование разрешено до отзыва."
+                        actions += '<button class="danger" name="choice" value="revoke_admin">Отозвать только администрирование</button>'
+                    else:
+                        actions += '<button name="choice" value="admin">Разрешить стандартное администрирование до отзыва</button>'
                 elif shell.mode == "session":
                     state = "Разрешено до остановки сервера"
                 else:
@@ -312,7 +317,9 @@ class Owner:
         active = next(iter(shell.pending), None)
         current = f"Операция · {active}" if active else "Нет активных команд"
         warning = ("Все чаты, Codex и Dot с доступом к приватному Marvin Server смогут выполнять команды "
-                   "от marvin-shell и читать результаты. Для каждого скрипта root нужна ваша отдельная подпись."
+                   "от marvin-shell и читать результаты. Администрирование разрешает установку зависимостей, n8n, "
+                   "изолированные приложения, их службы, журналы и резервные копии. Для произвольного "
+                   "скрипта root нужна ваша отдельная подпись."
                    if shell.unified else "Все клиенты административного подключения смогут выполнять команды "
                    "с правами marvin-shell и читать результаты. Закрытие сессии остановит выполняемую команду.")
         response = page("Команды Linux", f"""
@@ -389,7 +396,8 @@ class Owner:
         request = Request(scope, receive)
         try:
             match = re.fullmatch(PATH + "([0-9a-f]{32})", request.url.path)
-            shell_page = request.url.path == ADMIN and self.shell is not None
+            mobile = re.fullmatch(ADMIN + "/([0-9a-f]{32})", request.url.path)
+            shell_page = (request.url.path == ADMIN or mobile and request.method == "GET") and self.shell is not None
             decision = (request.url.path == ROOT and self.shell is not None
                         and self.shell.review_origin and request.method == "POST")
             if (not (decision or shell_page or (match and self.management)) or request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
@@ -412,7 +420,19 @@ class Owner:
                 if len(fields) != len(pairs):
                     raise ValueError("invalid_argument")
             token = request.cookies.get(COOKIE)
-            if decision:
+            if mobile:
+                with self.reg.ops.core.lock:
+                    challenges = self.session(token)
+                    if challenges is None or not self.shell.unified:
+                        raise ValueError("permission_denied")
+                    op, command = self.shell.root_review(mobile[1])
+                    nonce = secrets.token_urlsafe(32)
+                    if len(challenges) >= 8:
+                        challenges.pop(next(iter(challenges)))
+                    challenges[nonce] = (mobile[1], op.digest)
+                    packet = Review(plan=op.plan, command=command, form_nonce=nonce)
+                    response = Response(packet.model_dump_json(), media_type="application/json", headers=HEADERS)
+            elif decision:
                 response = await asyncio.to_thread(self.decide_root, token, fields)
             else:
                 response = await asyncio.to_thread(self.handle, match[1] if match else None, token, fields)

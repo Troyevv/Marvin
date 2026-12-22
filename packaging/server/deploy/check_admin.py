@@ -69,7 +69,7 @@ async def test(password):
     socket.getaddrinfo = lambda host, *a, **kw: resolve(
         "127.0.0.1" if host in ("admin.marvin.localhost", b"admin.marvin.localhost") else host, *a, **kw)
     trust = ssl.create_default_context(cafile=str(CONFIG / "admin-ca.crt"))
-    async with (asyncio.timeout(60), session("marvin-route") as admin,
+    async with (asyncio.timeout(720 if sys.argv[1] == "manage" else 60), session("marvin-route") as admin,
                 httpx.AsyncClient(base_url=ORIGIN, headers={"Origin": ORIGIN}, verify=trust, trust_env=False) as web):
         async def change(choice):
             page = await web.get(PAGE)
@@ -103,6 +103,35 @@ async def test(password):
 
         device = (await admin.call_tool("marvin_server_get_info", {})).structuredContent["device_id"]
         args = dict(command="true", cwd="/", timeout_seconds=15, idempotency_key=secrets.token_hex(16))
+        if sys.argv[1] == "manage":
+            assert (await web.post(PAGE, data={"secret": password})).status_code == 303
+            mobile = f"https://{sys.argv[2]}:18446"
+            cert = ssl.create_default_context(cafile=str(CONFIG / "mobile-ca.crt"))
+            async with httpx.AsyncClient(base_url=mobile, headers={"Origin": mobile}, verify=cert, trust_env=False) as phone:
+                assert (await phone.post(PAGE, data={"secret": password})).status_code == 303
+                assert "Доверенные устройства" in (await phone.get(PAGE)).text
+                print("Private HTTPS owner login OK")
+            await change("admin")
+            name = "marvin_server_administer"
+            tools = await catalogue()
+            assert name in tools["tools"]
+            request = dict(steps=[dict(action="ensure", component="n8n")], idempotency_key="vm-ensure")
+            reply = await admin.call_tool("marvin_call_device_tool", dict(
+                device_id=device, tool_name=name, expected_revision=tools["catalogue_revision"], arguments=request))
+            assert not reply.isError, reply.structuredContent
+            oid = reply.structuredContent["data"]["operation_id"]
+            while True:
+                result = await admin.call_tool("marvin_server_get_shell_operation", {"operation_id": oid})
+                data = result.structuredContent["data"]
+                if data["state"] not in ("approved", "running"):
+                    break
+                await asyncio.sleep(1)
+            assert data["exit_code"] == 0 and "ready" in data["stdout"], data
+            print("Gateway managed n8n installation OK")
+            await change("revoke_admin")
+            assert name not in (await catalogue())["tools"]
+            await run()
+            return
         if sys.argv[1] == "grant":
             assert RUN not in (await catalogue())["tools"]
             assert (await web.post(PAGE, data={"secret": password})).status_code == 303

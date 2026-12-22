@@ -102,6 +102,10 @@ def protect_management(host, peer):
         require("table inet " + table not in run("nft", "list", "tables"), "Чужая таблица управления n8n")
     policy = f"""destroy table inet {table}
 table inet {table} {{
+ chain local_output {{
+  type filter hook output priority -110; policy accept;
+  ip daddr {{ 127.0.0.1, {peer} }} tcp dport 5678 meta skuid != {{ 0, "marvin", "www-data" }} drop
+ }}
  chain input {{
   type filter hook input priority -10; policy accept;
   iifname "mv-n8n" ip saddr {peer} ip daddr {host} tcp dport 18767 accept

@@ -41,6 +41,11 @@ async function start() {
     const keyId = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pub)));
     document.getElementById("public").textContent = pub;
     statusLine.textContent = "Отпечаток ключа · " + keyId;
+    const registration = document.getElementById("register");
+    if (registration) {
+        registration.elements.point.value = pub;
+        registration.hidden = false;
+    }
     if (!approve || !message) return;
     approve.disabled = false;
     approve.onclick = async event => {

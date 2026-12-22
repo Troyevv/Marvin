@@ -56,14 +56,15 @@ def resume_tunnel(credentials):
         core.ctl("start", core.TUNNEL)
 
 
-def upgrade(record, info):
+def upgrade(record, info, *, staged=None):
     """Same schema and units only. Keep the profile, pairing and tunnel enablement."""
     import lifecycle
     if record["digest"] == info["digest"]:
         return record
     archive = Path(f"marvin-server-{info['revision']}.tar.gz")
     with tempfile.TemporaryDirectory(dir=core.BASE) as work:
-        tree = core.unpack(archive, info["digest"], Path(work))
+        tree = staged if staged is not None else core.unpack(archive, info["digest"], Path(work))
+        core.validate(tree)
         require((tree / "REVISION").read_text().strip() == info["revision"], "Неверная ревизия")
         release = core.stage(tree, info["digest"])
     units = core.unit_pair()
@@ -106,7 +107,12 @@ def units():
                 require(not any((root / folder).glob("*.conf")), "Найден drop-in для " + name)
             if "@" in name:
                 require(not any(root.glob(name.replace("@.", "@?*.") + "*")), "Чужой экземпляр " + name)
-        managed(core.UNITS / name, (core.CURRENT / "admin" / name).read_text(), 0o644)
+        content = (core.CURRENT / "admin" / name).read_text()
+        if name == "marvin-review.service" and read("mobile-network"):
+            content += "\n[Service]\nStateDirectory=marvin-review\nStateDirectoryMode=0700\n"
+            for item in ("admin-ca.crt", "mobile.key", "mobile.crt", "mobile-verifier"):
+                content += f"LoadCredential={item}:{CONFIG / item}\n"
+        managed(core.UNITS / name, content, 0o644)
     core.ctl("daemon-reload")
 
 
@@ -186,7 +192,7 @@ def provision(password):
     for filename in (CA, "admin.crt", "admin.key", "review.crt", "review.key"):
         verify_managed(CONFIG / filename)
     managed(core.BASE / CA, (CONFIG / CA).read_text(), 0o644)
-    managed(CONFIG / "review.json", json.dumps(dict(bind="127.0.0.1", origin=REVIEW, owner=OWNER)))
+    review_config()
     core.directory(PINS, 0, 0o700, True)
     settings(password)
     core.ctl("enable", "--now", *LOCAL)
@@ -275,5 +281,76 @@ def offer_permission():
                 "Root требует отдельной подписи. Для другого режима нажмите Enter."):
         run("runuser", "-u", "marvin", "--", core.CURRENT / "marvin-serverctl",
             "policy", "grant", "server_command", "--scope", "always")
+        if approved("Разрешить стандартное администрирование до отзыва? Приложения, службы, журналы и копии."):
+            grant_standard()
+        if not read("mobile-network") and approved("Открыть подтверждения владельца в частной домашней сети?"):
+            network = input("Адрес Beelink с маской (пример 192.168.1.10/24) > ").strip()
+            enable_mobile(network)
+            print("Откройте https://" + lan_address(network) + ":18446/v1/owner/shell",
+                  "CA", core.BASE / "mobile-ca.crt", "SHA-256 DER", read("mobile-pki"))
         return "always"
     return "unchanged"
+
+
+def review_config():
+    values = dict(bind="127.0.0.1", origin=REVIEW, owner=OWNER)
+    if lan := read("mobile-network"):
+        values["mobile"] = lan
+    managed(CONFIG / "review.json", json.dumps(values))
+
+
+def lan_address(network):
+    from ipaddress import IPv4Interface, IPv4Network
+    value = IPv4Interface(network)
+    require(any(value.network.subnet_of(IPv4Network(block)) for block in
+                ("192.168.0.0/16", "172.16.0.0/12", "10.0.0.0/8"))
+            and value.network.prefixlen >= 16 and value.ip not in
+            (value.network.network_address, value.network.broadcast_address), "Нужен адрес домашней сети")
+    return str(value.ip)
+
+
+def mobile(network):
+    address = lan_address(network)
+    require(read("mobile-network", network) == network, "Смена сети требует повторного выпуска сертификата")
+    tls.certificates(("mobile",), authority="mobile-ca.crt", marker="mobile-pki",
+                     title="Marvin private approval", address=address)
+    # Snapshot the current owner verifier under the service UID. Never follow a
+    # service-controlled path as root, or send an owner password through MCP.
+    verifier = run("runuser", "-u", "marvin", "--", core.PYTHON, "-IB", "-c", """
+from pathlib import Path
+from marvin.server.n8n.history import read_file
+print(read_file(Path('/var/lib/marvin-server/admin/owner-verifier')).hex())
+""")
+    require(re.fullmatch("[a-f0-9]{96}", verifier), "Нет локального секрета владельца")
+    managed(CONFIG / "mobile-verifier", verifier)
+    managed(core.BASE / "mobile-ca.crt", (CONFIG / "mobile-ca.crt").read_text(), 0o644)
+    save("mobile-network", network)
+    review_config()
+    units()
+    administration(admin=True)
+    core.ctl("restart", "marvin-review.service")
+    for attempt in range(20):
+        try:
+            tls.check(address, 18446, "/v1/owner/shell", {200}, "mobile-ca.crt")
+            return
+        except subprocess.CalledProcessError:
+            if attempt == 19:
+                raise
+            time.sleep(.5)
+
+
+def grant_standard():
+    return run("runuser", "-u", "marvin", "--", core.CURRENT / "marvin-serverctl",
+               "policy", "grant", "server_admin", "--scope", "always")
+
+
+def enable_mobile(network):
+    mobile(network)
+    credentials = running_tunnel()
+    if credentials:
+        core.ctl("stop", core.TUNNEL)
+    try:
+        core.ctl("restart", core.SERVER)
+    finally:
+        resume_tunnel(credentials)
+    check_https()

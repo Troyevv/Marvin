@@ -134,12 +134,12 @@ def preflight(parts, record, pending):
                 packages=sorted({pkg for part in parts for pkg in PACKAGES[part]}))
 
 
-def dependencies(packages):
+def dependencies(packages, *, refresh=False):
     missing = []
     for package in packages:
         status = subprocess.run(["dpkg-query", "-W", "-f=${Status}", package],
                                 capture_output=True, text=True)
-        if status.stdout != "install ok installed":
+        if refresh or status.stdout != "install ok installed":
             missing.append(package)
     if not missing:
         return

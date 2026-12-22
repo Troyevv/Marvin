@@ -19,6 +19,7 @@ CATALOG = Catalog((
         Permission("server_gaming", "Gaming · разрешённые игровые источники", "read"),
     )),
     Manifest("linux", 1, builtin=True, permissions=(
+        Permission("server_admin", "Стандартное администрирование Linux", "control"),
         Permission("server_command", "Обычные команды Linux и управление их выполнением", "control"),
         Permission("server_system_read", "Состояние системы, процессов и служб", "read"),
         Permission("server_logs_read", "Чтение разрешённых журналов", "read"),

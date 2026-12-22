@@ -63,7 +63,7 @@ def protection(script):
     с момента постановки. Перезагрузка удалит таймер. Проверьте резервный доступ.</p>{scripts}"""
 
 
-def review_page(review, target):
+def review_page(review, target, registration=""):
     plan, script = review.plan, review.command
     script.verify(plan)
     now = time()
@@ -97,7 +97,7 @@ def review_page(review, target):
       <input type="hidden" name="key_id"><input type="hidden" name="signature">
       <button name="choice" value="deny">Отклонить</button>
       <button type="button" class="primary danger" id="approve" disabled>Подписать и запустить один раз</button>
-    </form>""", target, b64encode(signing_bytes(plan)).decode())
+    </form>{registration}""", target, b64encode(signing_bytes(plan)).decode())
 
 
 class Reviewer:
@@ -139,10 +139,40 @@ class Reviewer:
         await response(scope, receive, send)
 
 
+async def serve_both(app, settings, creds):
+    import socket
+    from .mobile import Mobile
+    from .n8n.runtime import serve
+
+    async def mobile():
+        while True:
+            try:
+                frontend = Mobile(settings["mobile"], bytes.fromhex((creds / "mobile-verifier").read_text()),
+                                  creds / "admin-ca.crt")
+                with socket.socket() as sock:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    sock.bind((private(str(frontend.network.ip)), 18446))
+                    async with serve(frontend, sock, ssl_keyfile=str(creds / "mobile.key"),
+                                     ssl_certfile=str(creds / "mobile.crt")):
+                        await asyncio.Future()
+            except OSError:
+                # A missing DHCP lease must never take down local signatures.
+                await asyncio.sleep(10)
+
+    task = asyncio.create_task(mobile()) if settings.get("mobile") else None
+    try:
+        config = uvicorn.Config(app, host=private(settings["bind"]), port=origin(settings["origin"]).port or 443,
+                                ssl_keyfile=str(creds / "review.key"), ssl_certfile=str(creds / "review.crt"),
+                                proxy_headers=False, access_log=False, ws="none", lifespan="off", limit_concurrency=8)
+        await uvicorn.Server(config).serve()
+    finally:
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
 if __name__ == "__main__":
     creds = Path(os.environ["CREDENTIALS_DIRECTORY"])
     settings = json.loads((creds / "review.json").read_bytes())
     app = Reviewer(settings["origin"], settings["owner"])
-    uvicorn.run(app, host=private(settings["bind"]), port=origin(settings["origin"]).port or 443,
-                ssl_keyfile=str(creds / "review.key"), ssl_certfile=str(creds / "review.crt"),
-                proxy_headers=False, access_log=False, ws="none", lifespan="off", limit_concurrency=8)
+    asyncio.run(serve_both(app, settings, creds))

@@ -39,8 +39,8 @@ if [[ $pin == "$old_key" ]]; then
     [[ $target == "$old_digest" && ! -e $state/pending && ! -L $state/pending ]] ||
         fail 'Нужна исходная QA-поставка без незавершённого обновления'
     echo "Новый открытый ключ QA, SHA-256 $new_key"
-    read -r -p 'Сверили ключ по независимому каналу и разрешаете заменить ключ QA с сохранением прежнего? [да/yes] > ' answer
-    [[ $answer == да || $answer == yes ]] || fail 'Отмена. Ключ сохранён без изменений.'
+    IFS=$' \t\r' read -r -p 'Сверили ключ по независимому каналу и разрешаете заменить ключ QA с сохранением прежнего? [да/yes] > ' answer
+    [[ ${answer,,} == да || ${answer,,} == yes ]] || fail 'Отмена. Ключ сохранён без изменений.'
     backup=$state/release.pgp.previous-qa
     if [[ -e $backup || -L $backup ]]; then
         [[ ! -L $backup && -f $backup ]] && cmp -s "$backup" "$key" || fail 'Конфликт копии ключа'

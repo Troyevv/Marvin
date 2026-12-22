@@ -20,7 +20,8 @@ from marvin.core.storage import audit
 from marvin.mcp.groups import ProviderTool
 from . import root_recovery as recovery
 from .linux import Linux
-from .operations import OwnerDecision, RootPlan, ShellPlan
+from .maintenance import AdminRequest, Batch, Standard
+from .operations import AdminPlan, OwnerDecision, RootPlan, ShellPlan
 from .root_worker import ROOT_SOCKET, Script, SignedScript
 from .shell_worker import Command, Output, SOCKET
 
@@ -67,6 +68,7 @@ class Result(Model):
     script_sha256: str | None = None
     parameters_sha256: str | None = None
     approve_by: int | None = None
+    approval_url: str | None = None
     access_challenge: str | None = None
 
 
@@ -111,6 +113,8 @@ def root_connection():
 
 def dispatch(command, check, connection=None, access=None):
     payload = command.model_dump_json().encode() + b"\n"
+    if isinstance(command, Standard):
+        payload = b"admin-v1 " + payload
     dispatched = False
     events = None
     try:
@@ -186,6 +190,7 @@ class Shell(Linux):
         self.temporary = set()
         self.pending = {}
         self.review_origin = None
+        self.mobile_origin = None
         self.connections = {}
         self.proofs = {}
         self.awaiting_access = {}
@@ -194,7 +199,11 @@ class Shell(Linux):
         self.loop = asyncio.get_running_loop()
         self.timer = None
         self.ops.register_provider("linux_command", self)
+        self.admin_generation = None
+        self.activate_workflows = None
         self.ops.register_provider("linux_root", self)
+        if unified:
+            self.ops.register_provider("linux_admin", self)
 
     def current_permission(self):
         # A generation is an internal revocation boundary, not a login.
@@ -213,6 +222,10 @@ class Shell(Linux):
                     return None
                 mode = "always" if self.access.permanent["server_command"].value else "session"
                 self._bind(mode, epoch, float("inf"))
+            generation = self.access.changed_at["server_admin"].value
+            if generation != self.admin_generation:
+                self._published = None
+                self.admin_generation = generation
             return self.session
 
     def _bind(self, mode, epoch, deadline):
@@ -225,7 +238,15 @@ class Shell(Linux):
     def permission(self, choice, minutes):
         with self.access.lock:
             self.current_permission()
+            if choice in ("admin", "revoke_admin"):
+                if choice == "admin":
+                    self.require_permanent()
+                self.core.set_policy("server_admin", "always" if choice == "admin" else "denied")
+                self.revision = uuid4().hex
+                return
             if choice == "close":
+                if self.access.live["server_admin"].value:
+                    self.core.set_policy("server_admin", "denied")
                 self.core.set_policy("server_command", "denied")
                 self.close("revoked")
                 return
@@ -331,13 +352,23 @@ class Shell(Linux):
         if plan.session != self.session or plan.instance_id != self.core.instance_id:
             raise ValueError("permission_denied")
 
+    def require_permanent(self):
+        if not (self.unified and self.mode == "always" and self.access.permanent["server_command"].value):
+            raise ValueError("permission_denied")
+
     def authorize(self, plan, epoch):
         self.check()
+        grants = self.grants
+        if isinstance(plan, AdminPlan):
+            self.require_permanent()
+            grants = ("server_command", "server_admin")
+            if not self.access.permanent["server_admin"].value:
+                raise ValueError("permission_denied")
         if (plan.device_id != self.core.device_id or plan.instance_id != self.core.instance_id
-                or plan.session != self.session or epoch != plan.policy_epoch or plan.grants != self.grants
+                or plan.session != self.session or epoch != plan.policy_epoch or plan.grants != grants
                 or (self.mode == "once" and self.consumed not in (None, plan.operation_id))):
             raise ValueError("permission_denied")
-        for grant in self.grants:
+        for grant in grants:
             self.access.require(grant, epoch)
 
     def discard(self, oid):
@@ -367,6 +398,10 @@ class Shell(Linux):
                 if connection[2] != plan.challenge or time.time() >= plan.approve_by:
                     raise ValueError("expired_plan")
                 command = SignedScript(plan=plan, command=command, proof=self.proofs.pop(oid))
+            elif isinstance(plan, AdminPlan):
+                if type(command) is not Batch:
+                    raise ValueError("permission_denied")
+                self.authorize(plan, plan.policy_epoch)
             elif not isinstance(command, Command):
                 raise ValueError("permission_denied")
 
@@ -381,8 +416,16 @@ class Shell(Linux):
                 return self.awaiting_access.setdefault(oid, token) is None
 
         try:
-            guarded = connection and command.command.guard
+            if isinstance(plan, AdminPlan):
+                check_current()
+                connection = root_connection()
+                command = Standard(operation_id=oid, challenge=connection[2], command=command, digest=plan.steps[0])
+            guarded = isinstance(command, SignedScript) and command.command.guard
             output = dispatch(command, check_current, connection, acknowledged if guarded else None)
+            if (isinstance(command, Standard) and output.exit_code == 0 and self.activate_workflows and
+                    any(getattr(step, "component", "") == "n8n" for step in command.command.steps)):
+                check_current()
+                asyncio.run_coroutine_threadsafe(self.activate_workflows(), self.loop).result(timeout=30)
         except Exception:
             output = Output(status="needs_review")
         with self.access.lock:
@@ -457,32 +500,44 @@ class Shell(Linux):
         self.ops._decide(OwnerDecision(**op.binding(), allow=proof is not None))
 
     def submit(self, request):
-        command = Command.model_validate(request.model_dump(exclude={"idempotency_key"}))
-        if (not request.idempotency_key.strip() or not command.command.strip() or "\x00" in command.command + command.cwd
+        admin = isinstance(request, AdminRequest)
+        if admin:
+            command = Batch.model_validate(request.model_dump(exclude={"idempotency_key"}))
+        else:
+            command = Command.model_validate(request.model_dump(exclude={"idempotency_key"}))
+        if (not request.idempotency_key.strip() or not admin and (not command.command.strip() or "\x00" in command.command + command.cwd)
                 or len(command.model_dump_json().encode()) >= 65536):
             raise ValueError("invalid_argument")
-        digest = sha(canonical(command.model_dump()))
+        digest = command.fingerprint() if admin else sha(canonical(command.model_dump()))
         with self.access.lock:
             self.route()
             epoch = self.access.require("server_command")
+            kind, plan_type, grants = "linux_command", ShellPlan, self.grants
+            if admin:
+                self.require_permanent()
+                self.access.require("server_admin", epoch)
+                kind, plan_type, grants = "linux_admin", AdminPlan, ("server_command", "server_admin")
 
             def build(oid, profile, expires):
                 if self.mode == "once" and self.consumed is not None:
                     raise ValueError("permission_denied")
                 if len(self.pending) >= 16:
                     raise ValueError("queue_full")
-                return ShellPlan(device_id=self.core.device_id, instance_id=self.core.instance_id,
+                return plan_type(device_id=self.core.device_id, instance_id=self.core.instance_id,
                                  profile=profile, operation_id=oid, session=self.session,
-                                 grants=self.grants, policy_epoch=epoch, expires=expires + 7200, steps=(digest,))
+                                 grants=grants, policy_epoch=epoch, expires=expires + 7200, steps=(digest,))
 
-            op = self.ops.prepare_provider("linux_command", sha(request.idempotency_key), digest, build, epoch)
+            op = self.ops.prepare_provider(kind, sha(request.idempotency_key), digest, build, epoch)
             oid = op.plan.operation_id
-            if type(op.plan) is not ShellPlan:
+            if type(op.plan) is not plan_type:
                 raise ValueError("conflict")
             if op.state == "awaiting_approval":
                 if self.mode == "once":
                     self.consumed = oid
                     self.ops.core.run(audit, "shell.once.used", oid)
+                if admin:
+                    actions = ",".join(step.action + "." + getattr(step, "component", getattr(step, "name", getattr(step, "source", ""))) for step in command.steps)
+                    self.ops.core.run(audit, "admin.request", oid + ":" + actions)
                 self.pending[oid] = command
                 self.ops._decide(OwnerDecision(**op.binding(), allow=True))
             return self.result(oid)
@@ -508,6 +563,8 @@ class Shell(Linux):
             if op.plan.session == self.session and op.state == "running":
                 streams["access_challenge"] = self.awaiting_access.get(oid)
             if isinstance(op.plan, RootPlan):
+                if self.mobile_origin and op.state == "awaiting_approval":
+                    streams["approval_url"] = f"{self.mobile_origin}/v1/owner/shell/{oid}"
                 streams.update(plan_sha256=op.digest, script_sha256=op.plan.script_sha256,
                                parameters_sha256=op.plan.parameters_sha256, approve_by=op.plan.approve_by)
             return Result(operation_id=oid, job_id=op.task_id, state=op.state, error=op.error,
@@ -531,6 +588,9 @@ class Shell(Linux):
 
     async def confirm_access(self, request: ConfirmAccess) -> Result:
         return await asyncio.to_thread(self.confirm, request)
+
+    async def administer(self, request: AdminRequest) -> Result:
+        return await asyncio.to_thread(self.submit, request)
 
     async def run(self, request: Run) -> Result:
         return await asyncio.to_thread(self.submit, request)
@@ -587,4 +647,16 @@ class Shell(Linux):
                     annotations=ToolAnnotations(readOnlyHint=name in ("get_operation", "get_shell_operation"),
                                                 destructiveHint=name not in ("get_operation", "get_shell_operation"), idempotentHint=name != "confirm_access"),
                 ))
+            if (self.unified and self.mode == "always" and self.access.live["server_admin"].value
+                    and self.access.permanent["server_admin"].value):
+                tools.append(ProviderTool(
+                    "marvin_server_administer", "server_admin",
+                    'Apply ordered managed Linux changes. Example {"steps":[{"action":"ensure","component":"n8n"}],'
+                    '"idempotency_key":"unique-01"}. Installs signed dependencies, configures and checks local n8n. '
+                    'Use deploy for digest-pinned isolated Compose services. No host paths, secrets or raw scripts. '
+                    'Use get_shell_operation by operation_id. Never repeat uncertain effects. Requires permanent '
+                    'server_command and server_admin. Sensitive host changes require prepare_root_script.',
+                    self.administer, requires=("server_command",), check_current=self.route,
+                    revision=max(self.epoch, self.admin_generation or 0), annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                                                                    idempotentHint=True)))
             return tuple(tools)

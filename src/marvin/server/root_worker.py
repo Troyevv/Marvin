@@ -21,6 +21,7 @@ from pydantic import Field, field_validator, model_validator
 from marvin.core.config import Model
 from marvin.core.operations import Digest, canonical, sha
 from . import root_recovery as recovery
+from .maintenance import Standard
 from .operations import RootPlan
 from .shell_worker import Output, execute
 
@@ -119,10 +120,18 @@ def verify(request, challenge, deadline):
     if plan.challenge != challenge or not now < plan.approve_by <= now + WINDOW:
         raise ValueError("permission_denied")
     # Open a fresh pin at use, never accept a public key supplied by Marvin.
-    fd = os.open(APPROVERS / proof.key_id, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    owner = os.geteuid()
+    try:
+        fd = os.open(APPROVERS / proof.key_id, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        if owner != 0:
+            raise
+        import pwd
+        owner = pwd.getpwnam("marvin-review").pw_uid
+        fd = os.open(Path("/var/lib/marvin-review") / proof.key_id, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != owner or info.st_nlink != 1 or info.st_mode & 0o022:
             raise ValueError("permission_denied")
         pin = stream.read(132).removesuffix(b"\n")
     if not re.fullmatch(b"04[0-9a-f]{128}", pin) or sha(pin.decode()) != proof.key_id:
@@ -144,6 +153,17 @@ def run_script(control, command):
         # F_ADD_SEALS = F_LINUX_SPECIFIC_BASE + 9, SEAL | SHRINK | GROW | WRITE.
         fcntl.fcntl(file, 1024 + 9, 0x0F)
         return execute(control, command, script_fd=file.fileno())
+
+
+def standard(control, request, challenge, deadline):
+    if (request.challenge != challenge or request.digest != request.command.fingerprint()
+            or time.monotonic() >= deadline or recovery.DIRECTORY.exists()):
+        return Output(status="precheck_failed")
+    with os.fdopen(os.memfd_create("marvin-admin", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING), "w+b") as stream:
+        stream.write(request.model_dump_json().encode())
+        stream.seek(0)
+        fcntl.fcntl(stream, 1024 + 9, 0x0F)
+        return execute(control, request.command, admin_fd=stream.fileno())
 
 
 def guarded(control, request, group, deadline):
@@ -229,6 +249,11 @@ def serve(control, group):
             control.sendall(protected.reply(line[len(protected.PREFIX):]) + b"\n")
             return
         try:
+            if line.startswith(b"admin-v1 "):
+                request = Standard.model_validate_json(line[9:])
+                result = standard(control, request, challenge, deadline)
+                control.sendall(result.model_dump_json().encode() + b"\n")
+                return
             request = SignedScript.model_validate_json(line)
             verify(request, challenge, deadline)
             command = request.command

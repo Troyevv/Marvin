@@ -29,6 +29,9 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
         else:
             unified = systemd and os.environ.get("MARVIN_UNIFIED_SHELL") == "1"
             shell = server.config.app.enable_shell() if unified else server.config.app.enable_admin(admin)
+            if unified and os.environ.get("MARVIN_MOBILE_ADDRESS"):
+                from .n8n.runtime import private
+                shell.mobile_origin = "https://" + private(os.environ["MARVIN_MOBILE_ADDRESS"]) + ":18446"
             await stack.enter_async_context(core.registry.provider(shell))
             # The installer provisions a dedicated owner origin. Keep the
             # original shared P2-G setup for existing manual installations.
@@ -37,7 +40,26 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
                 await stack.enter_async_context(browser_listener(None, settings, admin, shell))
                 # Never expose the same administrative session in P2-G.
                 shell = None
-        await stack.enter_async_context(workflows(core, directory, provision, shell, policy_socket=policy_socket))
+        providers = await stack.enter_async_context(AsyncExitStack())
+        await providers.enter_async_context(workflows(core, directory, provision, shell, policy_socket=policy_socket))
+        active_shell = server.config.app.shell
+        if systemd and active_shell and active_shell.unified and not directory:
+            async def activate():
+                nonlocal directory
+                if directory is not None:
+                    return
+                target = Path("/var/lib/marvin-server/workflow-settings")
+                await providers.aclose()
+                try:
+                    await providers.enter_async_context(workflows(core, target, True, policy_socket=policy_socket))
+                    if core.registry.workflow_provider is None:
+                        raise ValueError("needs_review")
+                    directory = target
+                except BaseException:
+                    await providers.aclose()
+                    await providers.enter_async_context(workflows(core, None, policy_socket=policy_socket))
+                    raise
+            active_shell.activate_workflows = activate
 
         if systemd:
             from .metadata import listener as metadata_listener
