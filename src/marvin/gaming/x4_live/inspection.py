@@ -19,7 +19,7 @@ class Probe:
 
 def validate(detail, stream, rows):
     ships = {v for v in (detail.ship_id, detail.commander_ship_id) if v}
-    stations = {detail.station_id} if detail.station_id else set()
+    stations = {v for v in (detail.station_id, detail.destination_station_id) if v}
     seen = set()
     for row in rows:
         if isinstance(row, Ship):
@@ -39,7 +39,7 @@ def validate(detail, stream, rows):
             valid = stream in ("control", "stations")
         else:
             valid = (isinstance(row, Quote) and stream in ("control", "economy") and row.exchange
-                     and row.ship_id == detail.ship_id and row.station_id == detail.station_id
+                     and row.ship_id == detail.ship_id and row.station_id in stations
                      and row.ware_id == detail.ware_id)
         if not valid:
             raise ValueError("x4_incomplete")

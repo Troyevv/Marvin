@@ -83,6 +83,28 @@ class X4Peer(unittest.TestCase):
             self.assertEqual(Producer(*self.args).request(route, self.req).status, "applied")
         self.assertEqual(self.peer.writes, 1)
 
+    def test_verified_receipt_independent_of_next_sample(self):
+        from unittest.mock import patch
+        original = self.peer.call
+        def call(op, args, session):
+            if op == "sample" and self.peer.writes:
+                raise TimeoutError
+            return original(op,args,session)
+        with patch.object(self.peer,"call",side_effect=call):
+            result = self.prod.request("action", self.req)
+            self.assertEqual((result.status,result.evidence),("applied","310"))
+            with self.assertRaises(TimeoutError):
+                self.prod.sample()
+        self.assertEqual(Producer(*self.args).request("receipt", self.req),result)
+        self.assertEqual(self.peer.writes,1)
+
+    def test_unknown_proof_cannot_be_retried(self):
+        self.peer.result = "unknown"
+        self.assertEqual(self.prod.request("action",self.req).status,"unknown")
+        self.peer.result = "applied"
+        self.assertEqual(Producer(*self.args).request("action",self.req).status,"unknown")
+        self.assertEqual(self.peer.writes,1)
+
     def test_lost_reply_is_not_replayed(self):
         self.peer.result = "lost"
         with self.assertRaises(TimeoutError):
@@ -192,6 +214,31 @@ class Telemetry(unittest.TestCase):
 
 
 class Plans(unittest.TestCase):
+    def test_two_station_supply_scope(self):
+        from marvin.gaming.protocol.x4 import DetailQuery, Ship, Station, Quote, Stockpile
+        from marvin.gaming.x4_live.inspection import validate
+        query = DetailQuery(kind="detail", ship_id="1", station_id="2", destination_station_id="3", ware_id="ore")
+        self.assertEqual(query.selection("control"),dict(addressed=True, ships=["1"],stations=["2","3"],ware="ore"))
+        vessel = Ship(schema_id="x4.ship.v1",ship_id="1",pilot=True,owned=True,name="Транспорт",
+                      docking=[dict(station_id=i,possible=True) for i in ("2","3")])
+        sites = [Station(schema_id="x4.station.v1",name="Склад",owned=True,station_id=i) for i in ("2","3")]
+        offers = [Quote(schema_id="x4.trade_offer.v1",offer_id=i,ship_id="1",station_id=i,transport="solid",
+                  name="Склад",side=side,exchange=True,ware_id="ore",quantity=5,volume_m3=2,unit_price=None,
+                  available=True) for i,side in (("2","buy"),("3","sell"))]
+        stock = Stockpile(schema_id="x4.station_stock.v1", container_id="2", ware_id="ore", quantity=8,
+                          reserved=0, volume_m3=2, transport="solid", sell_rule=-1)
+        validate(query,"control",[vessel,stock,*sites,*offers])
+        validate(query,"economy",offers)
+        for override in (dict(destination_station_id="2"),dict(ware_id=None),dict(ship_id=None)):
+            with self.assertRaises(ValueError):
+                query.model_copy(update=override).selection("control")
+        for stream in ("fleet","stations"):
+            with self.assertRaises(ValueError):
+                query.selection(stream)
+        for rows in ([vessel,sites[0]], [vessel,*sites,offers[0].model_copy(update=dict(station_id="5"))]):
+            with self.assertRaisesRegex(ValueError,"x4_incomplete"):
+                validate(query,"control",rows)
+
     def test_closed_contracts_and_limits(self):
         from marvin.gaming.protocol.domain import EFFECT, Entity
         from marvin.gaming.protocol.x4 import validate_effect
@@ -206,7 +253,7 @@ class Plans(unittest.TestCase):
             dict(schema_id="x4.production_module.v1", station_id="2", module_id="11", name="Модуль",
                  paused=False, state="waitingforresources", cause="resources", products=[], inputs=[]),
             dict(schema_id="x4.ship_order.v1", order_id="22", ship_id=ship, order="DockAndWait",
-                 state="setup", marvin=True, index=2),
+                 state="setup", marvin=True, cancelable=True, index=2),
         ]
         data[1]["sector_id"] = "5"
         for exchange in [True, False]:
@@ -234,7 +281,7 @@ class Plans(unittest.TestCase):
                 index, field, value = {
                     "x4_queue_dock":(1,"owned",False), "x4_queue_move":(1,"sector_id","7"),
                     "x4_assign_commander":(0,"commander_id","2"), "x4_queue_transfer":(3,"reserved",5),
-                    "x4_cancel_pending_order":(5,"index",1), "x4_set_trade_rule":(3,"sell_rule",2),
+                    "x4_cancel_pending_order":(5,"cancelable",False), "x4_set_trade_rule":(3,"sell_rule",2),
                     "x4_set_production_paused":(4,"paused",True),
                 }[effect.effect]
                 altered[index][field] = value
@@ -694,6 +741,24 @@ class X4Gateway(WireHarness):
 
 
 class Picker(unittest.TestCase):
+    def test_fleet_roots_without_fleet_unit_flag(self):
+        from marvin.gaming.x4_live.directory import fleets
+        rows = {str(i):dict(lead=False, fleet="Флот 2" if i <= 3 else "Флот 4" if i <= 5 else "",
+                commander={2:"1",3:"2",5:"4",6:"999"}.get(i,"")) for i in range(1,24)}
+        leaders, counts, hints, names, complete = fleets(rows)
+        self.assertEqual((names,counts),({"1":"Флот 2", "4":"Флот 4"},{"1":3,"4":2}))
+        self.assertEqual(leaders["3"], "1")
+        self.assertIsNone(leaders["6"])  # station, not a fleet
+        self.assertTrue(complete)
+        self.assertFalse(hints)
+        rows["1"]["commander"] = "2"
+        rows["7"]["fleet"] = "Флот 7"
+        leaders, counts, hints, names, complete = fleets(rows)
+        self.assertFalse(complete)
+        self.assertEqual(counts, {"4":2})
+        self.assertEqual(set(hints.values()), {"Флот 2", "Флот 7"})
+        self.assertIsNone(leaders["7"])
+
     def test_rotating_catalog(self):
         from threading import RLock
         from types import SimpleNamespace
@@ -763,7 +828,7 @@ class Overview(WireHarness):
         from marvin.core.ipc import GamingRequest
         from marvin.core.models import now
         from marvin.desktop.assistant import Turn
-        from marvin.gaming.protocol.live_tools import Query, History, execute
+        from marvin.gaming.protocol.live_tools import Query, History, StateQuery, execute
         from marvin.gaming.protocol.stream import ingest, current
         await self.registry.change("gaming", True)
         self.addAsyncCleanup(self.registry.change, "gaming", False)
@@ -787,6 +852,9 @@ class Overview(WireHarness):
         reg.health[item.id], reg.confirmed[item.id] = "ready", now()
         point = reg.x4_points[item.id] = current(reg, item)
         self.assertIsNone(manager.assistant(124))
+        manager.directory.accept(dict(session=point.session,epoch=point.stream_epoch,directory=dict(
+            kind="ships",start=0,total=2,items=[dict(key="1",name="Лидер",fleet="Флот 2"),
+                                               dict(key="2",name="Транспорт",commander="1")])))
         for route in ("codex", "dot"):
             turn = Mock(game_id="x4", route=route, sent=True, answered=False)
             turn.bound.window.process, turn.bound.window.pid = "X4.exe", 123
@@ -797,13 +865,19 @@ class Overview(WireHarness):
             self.assertEqual(info["session"], point.session)
             query = Query(source_id=source, stream="fleet", scope=info["scope"])
             self.assertTrue(execute(reg, query, delivery=False).items)
+            fleets = StateQuery(**query.model_dump(),x4=dict(kind="fleets"))
+            self.assertEqual(execute(reg, fleets, delivery=False).x4_catalog.entries[0].members,2)
             with self.assertRaises(ValueError):
                 execute(reg, History(**query.model_dump(),branch="alien"), delivery=False)
             reg.x4_points[item.id] = point.model_copy(update=dict(session="next"))
             with self.assertRaises(ValueError):
                 check()
+            with self.assertRaises(ValueError):
+                execute(reg, fleets, delivery=False)
             reg.x4_points[item.id] = point
             turn.answered = True
+            with self.assertRaises(ValueError):
+                execute(reg, fleets, delivery=False)
             with self.assertRaises(ValueError):
                 execute(reg, query, delivery=False)
             manager.scopes.pop(info["scope"])

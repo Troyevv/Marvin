@@ -78,9 +78,9 @@ ACTIONS = {
     "prepare_action": (Prepare, Status, "Prepare one effect for local owner approval. Requires operations and "
         "the named action permit. Use the current view_revision and the arguments_schema from list_actions. "
         "Same key and intent returns the original plan. TTL 300 seconds. "
-        "For X4 read control x4.ship.v1 docking first. Match station_id to x4.station.v1. Report names, codes and reason. Never infer a missing pier or change target. No approval or effect here."),
+        "For X4 cancel only an order with marvin=true and cancelable=true. Read control x4.ship.v1 docking first. Match station_id to x4.station.v1. Report names, codes and reason. Never infer a missing pier or change target. No approval or effect here."),
     "get_action": (Lookup, Status, "Read scoped operation, expiry in Unix seconds and authoritative receipt "
-        "when available. accepted is not applied. For needs_review only look up the receipt, never retry the effect."),
+        "when available. For X4 a verified queue receipt identifies the order, not arrival. For needs_review only look up the receipt, never retry the effect."),
 }
 
 

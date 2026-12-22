@@ -188,8 +188,9 @@
         "buy_rule": {
           "anyOf": [
             {
-              "maximum": 9007199254740991,
-              "minimum": 0,
+              "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+              "maximum": 2147483647,
+              "minimum": -1,
               "type": "integer"
             },
             {
@@ -202,8 +203,9 @@
         "sell_rule": {
           "anyOf": [
             {
-              "maximum": 9007199254740991,
-              "minimum": 0,
+              "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+              "maximum": 2147483647,
+              "minimum": -1,
               "type": "integer"
             },
             {
@@ -586,6 +588,21 @@
     "Ingredient": {
       "additionalProperties": false,
       "properties": {
+        "shortfall": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Input units missing for the reported batch, null if unknown",
+          "title": "Shortfall"
+        },
         "available": {
           "anyOf": [
             {
@@ -1028,7 +1045,7 @@
           "items": {
             "$ref": "#/$defs/DockCheck"
           },
-          "maxItems": 3,
+          "maxItems": 4,
           "title": "Docking",
           "type": "array"
         },
@@ -1095,6 +1112,20 @@
           ],
           "default": null,
           "title": "Assignment"
+        },
+        "subordinate_group": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subordinate Group"
         },
         "docked": {
           "anyOf": [
@@ -1340,8 +1371,9 @@
         "buy_rule": {
           "anyOf": [
             {
-              "maximum": 9007199254740991,
-              "minimum": 0,
+              "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+              "maximum": 2147483647,
+              "minimum": -1,
               "type": "integer"
             },
             {
@@ -1354,8 +1386,9 @@
         "sell_rule": {
           "anyOf": [
             {
-              "maximum": 9007199254740991,
-              "minimum": 0,
+              "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+              "maximum": 2147483647,
+              "minimum": -1,
               "type": "integer"
             },
             {
@@ -1758,6 +1791,19 @@
           "default": false,
           "title": "Marvin",
           "type": "boolean"
+        },
+        "cancelable": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Verified pending Marvin order and X4 removal check passed",
+          "title": "Cancelable"
         }
       },
       "required": [

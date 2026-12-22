@@ -17,6 +17,9 @@ class Hold(Model, frozen=True):
     free_m3: Position
 
 
+RuleID = Annotated[int, Field(ge=-1, le=2147483647, description="Raw X4 TradeRuleID, -1 or 0 is not a named rule")]
+
+
 class Stock(Model, frozen=True):
     schema_id: Literal["x4.station_stock.v1", "x4.cargo.v1"]
     container_id: ObjectID
@@ -26,8 +29,8 @@ class Stock(Model, frozen=True):
     reserved: Position | None
     volume_m3: Position
     transport: Key
-    buy_rule: Position | None = None
-    sell_rule: Position | None = None
+    buy_rule: RuleID | None = None
+    sell_rule: RuleID | None = None
 
 
 class Cargo(Stock):
@@ -39,6 +42,7 @@ class Stockpile(Stock):
 
 
 class Ingredient(Model, frozen=True):
+    shortfall: Position | None = Field(None, description="Input units missing for the reported batch, null if unknown")
     available: Position | None = None
     ware_name: Name | None = None
     ware_id: Key
@@ -127,7 +131,7 @@ class DockCheck(Model, frozen=True):
 
 
 class Ship(Property):
-    docking: list[DockCheck] = Field(default_factory=list, max_length=3)
+    docking: list[DockCheck] = Field(default_factory=list, max_length=4)
     dock_selectable: bool | None = None
     occupied: bool | None = None
     schema_id: Literal["x4.ship.v1"]
@@ -135,6 +139,7 @@ class Ship(Property):
     pilot: bool
     commander_id: ObjectID | None = None
     assignment: Name | None = None
+    subordinate_group: Position | None = None
     docked: bool | None = None
     ship_class: Name | None = None
     purpose: Name | None = None
@@ -156,6 +161,7 @@ class Order(Model, frozen=True):
     target: ObjectID | None = None
     failure: Name | None = None
     marvin: bool = False
+    cancelable: bool | None = Field(None, description="Verified pending Marvin order and X4 removal check passed")
 
 
 DetailRow = Annotated[Ship | Station | Order | Cargo | Stockpile | Production | TradeRule | Quote,
@@ -175,21 +181,24 @@ class DetailQuery(Model):
     kind: Literal["detail"]
     ship_id: ObjectID | None = None
     station_id: ObjectID | None = None
+    destination_station_id: ObjectID | None = Field(None, description="Second owned station for supply checks with ship_id, station_id and ware_id")
     commander_ship_id: ObjectID | None = None
     ware_id: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")] | None = None
     module_id: ObjectID | None = None
 
     def selection(self, stream):
-        ids = [v for v in (self.ship_id, self.commander_ship_id, self.station_id, self.module_id) if v]
+        ids = [v for v in (self.ship_id, self.commander_ship_id, self.station_id, self.destination_station_id, self.module_id) if v]
         if (not ids or len(ids) != len(set(ids)) or any(int(v) >= 2**64 for v in ids)
                 or self.module_id and not self.station_id
+                or self.destination_station_id and not (self.ship_id and self.station_id and self.ware_id)
                 or self.commander_ship_id and (not self.ship_id or self.station_id)
                 or stream == "fleet" and (self.station_id or self.commander_ship_id)
                 or stream == "stations" and self.ship_id
                 or stream == "economy" and (self.module_id or not (self.ship_id and self.station_id and self.ware_id))):
             raise ValueError("invalid_argument")
         return {k:v for k,v in dict(addressed=True, ships=[i for i in (self.ship_id, self.commander_ship_id) if i],
-                stations=[self.station_id] if self.station_id else [], ware=self.ware_id, module=self.module_id).items() if v}
+                stations=[i for i in (self.station_id, self.destination_station_id) if i],
+                ware=self.ware_id, module=self.module_id).items() if v}
 
 
 class PropertyEntry(Model):
@@ -379,6 +388,9 @@ def validate_effect(step, rows):
     require(isinstance(entity, Ship) and entity.owned)
     require(entity.pilot, "x4_no_pilot")
     require(not entity.occupied, "x4_occupied")
+    if isinstance(step, (Dock, Move, Assign, Transfer)):
+        require(sum(isinstance(v, Order) and v.ship_id == step.subject for v in index.values()) < 24,
+                "x4_order_locked")
     if isinstance(step, Dock):
         station = index.get(a.station_id)
         require(isinstance(station, Station) and station.owned)
@@ -397,7 +409,7 @@ def validate_effect(step, rows):
     if isinstance(step, Cancel):
         order = index.get("o_" + a.order_id)
         require(isinstance(order, Order) and order.ship_id == step.subject and order.marvin
-                and order.index > 1 and order.state == "setup", "x4_cancel_locked")
+                and order.index > 1 and order.state == "setup" and order.cancelable is True, "x4_cancel_locked")
     if isinstance(step, (Trade, Transfer)):
         if isinstance(step, Transfer):
             require((step.subject == a.from_id) != (step.subject == a.to_id))

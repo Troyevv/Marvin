@@ -32,7 +32,10 @@ def exercise(bridge, journal):
     receipt = producer.request("action", req)
     assert receipt.status == "applied" and receipt.evidence == "101"
     assert receipt == producer.request("action", req)
-    assert producer.feeds["control"].rows["o_101"]["marvin"]
+    producer.sample()
+    rows = producer.feeds["control"].rows
+    assert rows["o_101"]["marvin"] and rows["o_101"]["cancelable"]
+    assert not rows["o_36918"]["marvin"] and not rows["o_99"]["marvin"]
 
 
 if __name__ == "__main__":

@@ -10,8 +10,8 @@ from .install import BUNDLE, build_id, BUILD
 LABELS = {"fleet":"Флот", "stations":"Станции", "economy":"Экономика", "control":"Управление"}
 CAUSES = {"resources":"Не хватает ресурсов", "storage":"Нет места", "damaged":"Повреждение",
           "manual":"Ручная пауза", "hacked":"Взлом"}
-ORDERS = {"DockAndWait":"Стыковка", "MoveToObject":"Перелёт", "MoveWait":"Ожидание",
-          "Trade":"Торговля", "AssignCommander":"Подчинение"}
+ORDERS = {"Undock":"Взлёт", "DockAndWait":"Стыковка", "MoveToObject":"Перелёт", "MoveWait":"Ожидание",
+          "Trade":"Торговля", "TradePerform":"Обмен", "AssignCommander":"Подчинение"}
 
 
 def recent(service, source):
@@ -31,7 +31,7 @@ def recent(service, source):
             except ValueError:
                 continue
             step = op.plan.steps[0]
-            results.append(dict(title=step.caption or EFFECTS.get(step.effect, (None,"Игровой приказ"))[1],
+            results.append(dict(effect=step.effect, title=step.caption or EFFECTS.get(step.effect, (None,"Игровой приказ"))[1],
                                 detail=step.summary, state=op.state, error=op.error, created=created,
                                 denied=bool(db.execute("SELECT 1 FROM audit WHERE event='operation.denied' AND object_id=?",
                                                        (oid,)).fetchone())))
@@ -104,7 +104,8 @@ def compact(rows, controls=None, assess=False):
                     notes.append("Пристыкован")
                 orders = sorted((o for o in rows if o.get("order_id") and o["ship_id"] == key),
                                 key=lambda o: o["index"])
-                notes.append(" → ".join(ORDERS.get(o["order"], o["order"]) for o in orders[:3])
+                notes.append(" → ".join(ORDERS.get(o["order"], o["order"]) +
+                              (" · Marvin" if o.get("marvin") else "") for o in orders[:3])
                              if orders else "В выборке нет приказов")
                 if len(orders) > 3:
                     notes.append(f"Ещё {len(orders)-3} в очереди")

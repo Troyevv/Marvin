@@ -13,6 +13,37 @@ KINDS = {"ships":"fleet", "stations":"stations", "module":"stations", "ware":"ec
 LIMIT = 12
 
 
+def fleets(rows):
+    # The X4 property tree uses root ships, not fleet names or fleet-unit flags alone.
+    parents = {r["commander"] for r in rows.values() if r["commander"]}
+    leaders = {k:k for k,r in rows.items() if not r["commander"] and (r["lead"] or k in parents)}
+    counts = dict.fromkeys(leaders, 0)
+    names = {k:rows[k]["fleet"] for k in leaders}
+    unresolved = {}
+    resolved = True
+    # Memoize the terminal ship (or lack of one) even for cycles and broken paths.
+    for key, row in rows.items():
+        path = set()
+        node = key
+        while node in rows and node not in leaders and node not in path:
+            path.add(node)
+            node = rows[node]["commander"]
+        lead = leaders.get(node)
+        leaders.update(dict.fromkeys(path, lead))
+        if lead:
+            counts[lead] += 1
+            if row["fleet"] and not names[lead]:
+                names[lead] = row["fleet"]
+        elif node in path or row["fleet"]:
+            resolved = False
+            if row["fleet"]:
+                unresolved.setdefault(row["fleet"], key)
+    # A name alone is a discovery hint, never a command target or verified membership.
+    known = set(names.values())
+    hints = {key:name for name,key in unresolved.items() if name not in known}
+    return leaders, counts, hints, names, resolved
+
+
 class Directory:
     def __init__(self):
         self.lock = RLock()
@@ -107,30 +138,20 @@ class Directory:
             expected = self.counts[category][1]
             rows = {r["key"]: r for page in self.pages[category][1].values() for r in page}
 
-        # Resolve chains once, by identity. Names can be empty or duplicated.
-        leaders = {k:k for k,r in rows.items() if r.get("lead")}
-        counts = dict.fromkeys(leaders, 0)
         complete = len(rows) == expected
+        leaders, counts, hints, names = {}, {}, {}, {}
         if category == "ships":
-            for key, row in rows.items():
-                path = set()
-                node = key
-                while node in rows and node not in leaders and node not in path:
-                    path.add(node)
-                    node = rows[node]["commander"]
-                lead = leaders.get(node)
-                leaders.update(dict.fromkeys(path, lead))
-                if lead:
-                    counts[lead] += 1
-                elif (filters.kind == "fleets" or filters.fleet_id) and (row["fleet"] or node in path):
-                    complete = False
-
+            leaders, counts, hints, names, resolved = fleets(rows)
+            if filters.kind == "fleets" or filters.fleet_id:
+                complete &= resolved
         words = (filters.search or "").casefold().split()
 
         def matches(key):
             row = rows[key]
             if filters.kind == "fleets" and key not in counts:
-                return False
+                if key not in hints or filters.fleet_id or filters.sector or filters.ship_class or filters.purpose:
+                    return False
+                return all(word in hints[key].casefold() for word in words)
             if filters.fleet_id and filters.fleet_id != leaders.get(key):
                 return False
             for field in ("ship_class", "purpose", "sector"):
@@ -138,7 +159,8 @@ class Directory:
                 if value and value.casefold() != row[field].casefold():
                     return False
             if words:
-                text = " ".join(row[k] for k in ("key", "name", "code", "fleet", "sector")).casefold()
+                text = " ".join([row["key"], row["name"], row["code"], row["fleet"], row["sector"],
+                                 names.get(leaders.get(key), "")]).casefold()
                 return all(word in text for word in words)
             return True
 
@@ -167,10 +189,13 @@ class Directory:
             key = str(number)
             row = rows[key]
             lead = leaders.get(key)
+            if filters.kind == "fleets" and key in hints:
+                entries.append(PropertyEntry(name=hints[key], fleet_name=hints[key]))
+                continue
             entries.append(PropertyEntry(name=row["name"], code=row["code"] or None, sector=row["sector"] or None,
                 station_id=key if category == "stations" else None, ship_id=key if category == "ships" else None,
                 commander_id=row.get("commander") or None, ship_class=row.get("ship_class") or None,
-                purpose=row.get("purpose") or None, fleet_id=lead, fleet_name=row["fleet"] or None,
+                purpose=row.get("purpose") or None, fleet_id=lead, fleet_name=row["fleet"] or names.get(lead) or None,
                 members=counts.get(key) if filters.kind == "fleets" else None))
         return OwnershipPage(kind=filters.kind, expected=expected, loaded=len(rows), matched=matched,
                              complete=complete, entries=entries), cursor

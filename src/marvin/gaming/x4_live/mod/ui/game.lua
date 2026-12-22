@@ -98,7 +98,10 @@ local M, Json = MarvinX4, MarvinX4Json
 local world, active, last, pending
 local issued = {}
 RegisterEvent("MarvinX4World", function(_, key)
-    if type(key) == "string" and key:match("^m%d+_%d+$") then world = key end
+    if type(key) == "string" and key:match("^m%d+_%d+$") then
+        if key ~= world then last, pending, issued = nil, nil, {} end
+        world = key
+    end
 end)
 RegisterEvent("MarvinX4Reload", function()
     world, active, last, pending, issued = nil, nil, nil, nil, {}
@@ -111,21 +114,46 @@ local function id(v)
     if s and s:match("^[1-9]%d*$") and #s <= 20 then return s end
 end
 
-local function orders(key)
+local function orders(key, verifying)
     local ship = ConvertStringTo64Bit(key)
     local n = tonumber(C.GetNumOrders(ship))
-    assert(n <= 24)
-    local out = Json.array({})
+    -- Leave room to observe a new order and an X4-generated Undock.
+    assert(n <= 26)
+    local out, seen = Json.array({}), {}
+    local marks = issued[key]
     if n > 0 then
         local buf = ffi.new("Order3[?]", n)
         assert(tonumber(C.GetOrders3(buf, n, ship)) == n)
         for i = 1, n do
             local params = GetOrderParams(ship, i)
             local oid = assert(id(C.GetOrderID(ship, i)))
+            assert(not seen[oid])
+            seen[oid] = true
+            local name = ffi.string(buf[i-1].orderdef)
+            local target = params and params[1] and id(params[1].value)
+            local mark = marks and marks[oid]
+            if mark and (name ~= mark.name or target ~= mark.target) then
+                marks[oid], mark = nil, nil
+            end
             out[i] = {schema_id="x4.ship_order.v1", ship_id=key, order_id=oid, index=i,
-                order=ffi.string(buf[i-1].orderdef), state=ffi.string(buf[i-1].state),
-                target=params and params[1] and id(params[1].value), marvin=issued[oid] == key}
+                order=name, state=ffi.string(buf[i-1].state), target=target, marvin=mark ~= nil}
+            if verifying then out[i].enabled = buf[i-1].enabled end
+            if mark and i > 1 and out[i].state == "setup" then
+                local ok, allowed = pcall(function()
+                    return tonumber(C.GetOrderQueueCurrentIdx(ship)) < i and
+                        C.RemoveOrder(ship, i, false, true) == true
+                end)
+                out[i].cancelable = ok and allowed or false
+            else
+                out[i].cancelable = false
+            end
         end
+    end
+    if marks then
+        for oid in pairs(marks) do
+            if not seen[oid] then marks[oid] = nil end
+        end
+        if not next(marks) then issued[key] = nil end
     end
     return out
 end
@@ -148,7 +176,7 @@ end
 local function property(key, ship)
     local lid = ConvertStringToLuaID(key)
     local d = comp_data(lid, {"name", "idcode", "sector", "sectorid", "isplayerowned",
-                             "fleetname", "assignment", "assignedpilot", "isdocked", "classid", "primarypurpose"})
+                             "fleetname", "assignment", "assignedpilot", "isdocked", "classid", "primarypurpose", "subordinategroup"})
     assert(d.isplayerowned == true and d.name)
     local row = {name=d.name, code=d.idcode, owned=true, sector=d.sector, sector_id=id(d.sectorid)}
     if ship then
@@ -156,6 +184,8 @@ local function property(key, ship)
         row.pilot, row.commander_id = id(d.assignedpilot) ~= nil, id(GetCommander(lid))
         row.fleet_name = d.fleetname
         row.assignment, row.docked = d.assignment, d.isdocked
+        local group = tonumber(d.subordinategroup)
+        if row.commander_id and group and group > 0 then row.subordinate_group = group end
         row.ship_class, row.purpose = ship_class(key,d.classid), d.primarypurpose
     else
         row.schema_id, row.station_id = "x4.station.v1", key
@@ -290,7 +320,8 @@ local function production(station, out, requested)
             local function ingredient(r)
                 local ok, count = pcall(function() return tonumber(C.GetAmountOfWareAvailable(r.ware,module)) end)
                 return {ware_id=r.ware, ware_name=GetWareData(r.ware,"name"), quantity=r.amount,
-                        available=ok and count or nil}
+                        available=ok and count or nil,
+                        shortfall=ok and count and r.amount and math.max(0,r.amount-count) or nil}
             end
             local reason = hacked and "hacked" or paused and "manual" or not works and "damaged"
                 or d.state == "waitingforresources" and "resources"
@@ -547,7 +578,26 @@ local function directory(args, data)
             if not owned or not name then return end
             local row = {key=key,name=name,code=code,sector=sector}
             if ship then
-                row.fleet, row.lead, row.commander = fleet, lead == true, id(GetCommander(lid))
+                row.fleet, row.commander = fleet, id(GetCommander(lid))
+                -- Map/property view: a parentless ship with subordinates is also
+                -- a fleet leader, even without the fleet-unit flag.
+                if not row.commander then
+                    row.lead = lead == true or lead == 1
+                    if not row.lead then
+                        local ok, children = pcall(GetSubordinates, lid)
+                        row.lead = ok and type(children) == "table" and #children > 0
+                    end
+                    if not row.lead then
+                        local ok, count = pcall(function()
+                            return C.GetNumControllableSubordinateFleetUnits(ConvertStringTo64Bit(key),-1)
+                        end)
+                        row.lead = ok and count > 0
+                    end
+                    if row.lead and (not fleet or fleet == "") then
+                        local ok, name = pcall(function() return ffi.string(C.GetFleetName(ConvertStringTo64Bit(key))) end)
+                        if ok then row.fleet = name end
+                    end
+                end
                 row.ship_class, row.purpose = ship_class(key,classid), purpose
             end
             return row
@@ -608,8 +658,12 @@ local function append(ship, target, name, extra)
     assert(idx > 0)
     SetOrderParam(uid, idx, 1, nil, ConvertStringToLuaID(target))
     if extra then extra(uid, idx) end
-    C.EnableOrder(uid, idx)
-    return assert(id(C.GetOrderID(uid, idx)))
+    -- Enabling can immediately insert Undock at idx. Capture the created
+    -- order while idx still identifies it. Do not retry a write on uncertainty.
+    local oid = id(C.GetOrderID(uid, idx))
+    local enabled = C.EnableOrder(uid, idx)
+    assert(oid and enabled ~= false)
+    return oid
 end
 
 local function reservations(quote, key, quantity)
@@ -667,10 +721,12 @@ local function exchange(effect, rows, check)
     if not free or free < quantity then return nil, "x4_capacity" end
     if reservations(quote,key,quantity) ~= 0 then return nil, "x4_reserved" end
     local before = orders(key)
+    if #before >= 24 then return nil, "x4_order_locked" end
     check()
     AddTradeToShipQueue(trade, ship, quantity, false)
-    local oid = assert(id(C.GetOrderID(ship,#before+1)))
-    return {before=before, order_id=oid, quote=quote, quantity=quantity}
+    -- AddTradeToShipQueue returns no stable queue position. Require a
+    -- single new trade order and the matching fresh reservation in verify.
+    return {before=before, quote=quote, quantity=quantity}
 end
 
 local function execute(effect, rows, check)
@@ -692,9 +748,15 @@ local function execute(effect, rows, check)
             if stock.container_id == key and stock.ware_id == a.ware_id then
                 local other = a.side == "buy" and "sell" or "buy"
                 local prior = C.GetContainerTradeRuleID(uid, other, a.ware_id)
+                local adjacent = {}
+                for _, otherstock in pairs(rows) do
+                    if otherstock.container_id == key and otherstock.ware_id ~= a.ware_id then
+                        adjacent[otherstock.ware_id] = {buy=otherstock.buy_rule, sell=otherstock.sell_rule}
+                    end
+                end
                 check()
                 C.SetContainerTradeRule(uid, a.rule_id, a.side, a.ware_id, true)
-                return {rule=a, other=other, prior=prior}
+                return {rule=a, other=other, prior=prior, adjacent=adjacent}
             end
         end
         return nil, "x4_rule"
@@ -739,8 +801,8 @@ local function execute(effect, rows, check)
     elseif op == "x4_cancel_pending_order" then
         local queue = orders(key)
         for i, order in ipairs(queue) do
-            if order.order_id == a.order_id and i > 1 and order.marvin and order.state == "setup"
-               and C.RemoveOrder(uid, i, false, true) and id(C.GetOrderID(uid,i)) == a.order_id then
+            if order.order_id == a.order_id and order.marvin and order.cancelable
+               and id(C.GetOrderID(uid,i)) == a.order_id then
                 check()
                 if not C.RemoveOrder(uid,i,false,false) then return nil, "x4_cancel_locked" end
                 table.remove(queue,i)
@@ -752,6 +814,7 @@ local function execute(effect, rows, check)
         return exchange(effect,rows,check)
     else return end
     local before = orders(key)
+    if #before >= 24 then return nil, "x4_order_locked" end
     check()
     local oid, reason = append(key, target, name, extra)
     if oid then return {order_id=oid, before=before, target=target, name=name} end
@@ -788,6 +851,7 @@ local function dependencies(effect, list)
     if op == "x4_queue_dock" then
         out.target, out.class = identity(rows[a.station_id]), subject.ship_class
     elseif op == "x4_assign_commander" then
+        out.group = subject.subordinate_group
         local commander = rows[a.commander_id]
         out.target, out.parent = identity(commander), commander.commander_id
     elseif op == "x4_set_trade_rule" then
@@ -845,14 +909,41 @@ M.ops.action = function(args, session, deadline)
     local result, failure = execute(args.effect, rows, function() assert(not invalid()) end)
     if not result then return rejected(failure) end
     last = nil
-    result.ship, result.op = args.effect.subject, args.operation_id
+    result.ship, result.op, result.world = args.effect.subject, args.operation_id, world
     pending = result
     return {status="accepted"}
 end
 
+-- Accept a single X4-generated Undock in addition to the new tail.
+-- The old queue must still be present, in order, with the same targets.
+local function added_order(p, queue)
+    local prior, nextold, undock = {}, 1, false
+    for _, old in ipairs(p.before) do prior[old.order_id] = true end
+    local tail = queue[#queue]
+    if not tail or prior[tail.order_id] or tail.enabled == false
+       or tail.state == "failed" or tail.state == "disabled" then return end
+    if p.quote then
+        if (tail.order ~= "TradePerform" and tail.order ~= "Trade")
+           or reservations(p.quote,p.ship,p.quantity) ~= 1 then return end
+    elseif tail.order_id ~= p.order_id or tail.target ~= p.target or tail.order ~= p.name then
+        return
+    end
+    for i=1,#queue-1 do
+        local row, old = queue[i], p.before[nextold]
+        if old and row.order_id == old.order_id and row.order == old.order and row.target == old.target then
+            nextold = nextold + 1
+        elseif row.order == "Undock" and not undock and not prior[row.order_id] then
+            undock = true
+        else
+            return
+        end
+    end
+    if nextold == #p.before + 1 then return tail end
+end
+
 M.ops.verify = function(args, session)
     local p = pending
-    assert(session == active and p and p.op == args.operation_id)
+    assert(session == active and p and p.op == args.operation_id and p.world == world and M.state().loaded)
     local function verified(ok, evidence)
         if not ok then return {status="unknown"} end
         pending = nil
@@ -864,26 +955,30 @@ M.ops.verify = function(args, session)
     end
     if p.rule then
         local a = p.rule
+        for ware, sides in pairs(p.adjacent) do
+            for side, prior in pairs(sides) do
+                if tonumber(C.GetContainerTradeRuleID(uid,side,ware)) ~= prior then
+                    return {status="unknown"}
+                end
+            end
+        end
         return verified(tonumber(C.GetContainerTradeRuleID(uid,a.side,a.ware_id)) == a.rule_id and
             C.GetContainerTradeRuleID(uid,p.other,a.ware_id) == p.prior, tostring(a.rule_id))
     end
-    local queue = orders(p.ship)
+    local queue = orders(p.ship, true)
     if p.cancel then
         if #queue ~= #p.remaining then return {status="unknown"} end
         for i, row in ipairs(queue) do
-            if row.order_id ~= p.remaining[i].order_id then return {status="unknown"} end
+            local old = p.remaining[i]
+            if row.order_id ~= old.order_id or row.order ~= old.order or row.target ~= old.target then
+                return {status="unknown"}
+            end
         end
-        issued[p.cancel] = nil
         return verified(true, p.cancel)
     end
-    local tail = queue[#queue]
-    if #queue ~= #p.before + 1 or tail.order_id ~= p.order_id or (not p.quote and tail.target ~= p.target)
-       or (not p.quote and tail.order ~= p.name) or tail.state == "failed" then return {status="unknown"} end
-    for i, old in ipairs(p.before) do
-        if queue[i].order_id ~= old.order_id then return {status="unknown"} end
-    end
-    if p.quote and reservations(p.quote, p.ship, p.quantity) ~= 1 then return {status="unknown"} end
-    issued[p.order_id] = p.ship
-    pending = nil
-    return {status="applied", evidence=p.order_id}
+    local tail = added_order(p,queue)
+    if not tail then return {status="unknown"} end
+    issued[p.ship] = issued[p.ship] or {}
+    issued[p.ship][tail.order_id] = {name=tail.order, target=tail.target}
+    return verified(true, tail.order_id)
 end

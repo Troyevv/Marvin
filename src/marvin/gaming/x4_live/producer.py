@@ -303,6 +303,11 @@ class Producer:
         if proof.get("status") != "applied" or not proof.get("evidence"):
             return unknown
         evidence = proof["evidence"]
+        if self.bridge.session != req.session or self.epoch != req.epoch:
+            return unknown
+        # The paired game verified the effect. Persist that proof independently
+        # of the next UI/telemetry read (which may stall, exceed a cap or fail).
+        receipt = self.save(req, "applied", feed.revision, evidence)
         if isinstance(req.effect, Transfer):
             a = req.effect.arguments
             loading = req.effect.subject == a.to_id
@@ -312,10 +317,7 @@ class Producer:
                           side="buy" if loading else "sell", quantity=a.quantity)
             if len(self.pending) < 64:
                 self.pending[evidence] = record, self.amounts(record)
-        self.sample()
-        if self.epoch != req.epoch or self.session != req.session:
-            return unknown
-        return self.save(req, "applied", feed.revision, evidence)
+        return receipt
 
     def request(self, route, req):
         if req.game != "x4" or req.producer != "marvin_x4" or req.stream not in STREAMS:
