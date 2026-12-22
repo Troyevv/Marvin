@@ -30,10 +30,10 @@ mkdir -m 700 previous oldkeys
     gpg --export > marvin.pgp
     gpg --batch --detach-sign SHA256SUMS
 )
-hash() { sha256sum "$1" | cut -d' ' -f1; }
-sed -e "s/@OLD_KEY@/$(hash previous/marvin.pgp)/" \
+qa_file_digest() { sha256sum "$1" | cut -d' ' -f1; }
+sed -e "s/@OLD_KEY@/$(qa_file_digest previous/marvin.pgp)/" \
     -e "s/@OLD_DIGEST@/$(awk 'NR==2 {print $1}' previous/SHA256SUMS)/" \
-    -e "s/@NEW_KEY@/$(hash marvin.pgp)/" -e "s/@NEW_MANIFEST@/$(hash "$bundle/SHA256SUMS")/" \
+    -e "s/@NEW_KEY@/$(qa_file_digest marvin.pgp)/" -e "s/@NEW_MANIFEST@/$(qa_file_digest "$bundle/SHA256SUMS")/" \
     "$transition" > qa-update
 gpg --batch --detach-sign qa-update
 ssh-keygen -q -t ed25519 -N '' -f qa

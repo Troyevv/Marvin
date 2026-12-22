@@ -9,6 +9,7 @@ with patch.object(sys, "path", [str(DEPLOY), str(DEPLOY / "kit"), *sys.path]):
     import vpn
     import wizard
     import network
+    import workflows
     import connections
 
 
@@ -79,19 +80,35 @@ PersistentKeepalive = 25
         with self.assertRaises(ValueError):
             vpn.parse(self.export() + "RekeyTimeout = 1")
 
-    def test_unprotected_network_defers_only_dependent_steps(self):
-        with patch.object(wizard, "dependencies"), patch.object(wizard, "status", return_value="running"), \
-                patch.object(network, "install", side_effect=ValueError("Профиль отклонён")), \
-                patch.object(connections, "tunnel") as tunnel, \
-                patch.object(connections, "desktop", return_value={"desktop": "running"}):
-            result = wizard.components({}, {"core", "desktop", "amnezia", "adguard", "n8n", "tunnel"}, False)
-        self.assertEqual(result["core"], "running")
-        self.assertEqual(result["components"]["desktop"], "running")
-        self.assertFalse(result["ready"])
-        for name in ("n8n", "tunnel"):
-            self.assertEqual(result["components"][name], "limited")
-            self.assertIn("VPN", result[name + "_reason"])
-        tunnel.assert_not_called()
+    def test_beelink_defers_and_resumes_dependent_steps(self):
+        parts = wizard.profile(dict(schema=1, profile="beelink"))
+        channels = dict(active=vpn.AWG, amnezia="running", adguard="running", failover="running",
+                        application="running", kill_switch="running")
+        desktop = dict(desktop="running", desktop_connected="running")
+        with (patch.object(wizard, "dependencies"), patch.object(wizard, "status", return_value="running"),
+              patch.object(wizard.core, "CURRENT", DEPLOY.parent),
+              patch.object(wizard, "run", return_value='{"n8n":"running"}'),
+              patch.object(wizard.subprocess, "run", return_value=wizard.subprocess.CompletedProcess([], 0)),
+              patch.object(network, "install", side_effect=[ValueError("Профиль отклонён"), None]),
+              patch.object(network, "report", return_value=channels),
+              patch.object(workflows, "install") as workflow,
+              patch.object(connections, "tunnel", return_value={"tunnel": "running"}) as tunnel,
+              patch.object(connections, "desktop", return_value=desktop)):
+            result = wizard.components({}, parts, True)
+            self.assertEqual(result["core"], "running")
+            self.assertEqual(result["components"]["docker"], "running")
+            self.assertEqual(result["components"]["desktop_connected"], "running")
+            self.assertFalse(result["ready"])
+            for name in ("n8n", "tunnel"):
+                self.assertEqual(result["components"][name], "limited")
+                self.assertIn("VPN", result[name + "_reason"])
+            workflow.assert_not_called()
+            tunnel.assert_not_called()
+            resumed = wizard.components({}, parts, True)
+            self.assertTrue(resumed["ready"])
+            self.assertEqual(resumed["components"]["desktop_connected"], "running")
+            workflow.assert_called_once()
+            tunnel.assert_called_once()
 
     def test_strict_profile_and_no_injection(self):
         key = base64.b64encode(bytes(range(32))).decode()
