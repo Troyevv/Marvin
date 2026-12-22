@@ -17,6 +17,8 @@ _GRANTS = {
         "list_actions", "prepare_action", "get_action")},
     "get_info": "server_read",
     "run_command": "server_command",
+    "get_shell_operation": "server_command",
+    "cancel_shell_operation": "server_command",
     "confirm_access": "server_command",
     "prepare_root_script": "server_command",
     "get_operation": "server_command",
@@ -111,8 +113,10 @@ class ServerRegistry(Registry):
             elif _GRANTS.get(name) != spec.grant:
                 raise ValueError("invalid_tool_registration")
             if self.catalog.permissions[spec.grant].risk == "control":
-                if ((owner != "core" and "server_operations" not in spec.requires)
-                        or (spec.annotations and spec.annotations.readOnlyHint and name not in ("get_operation", "list_operations"))):
+                scoped = (owner == "linux" and spec.grant == "server_command"
+                          and getattr(module, "unified", False) and spec.check_current == module.route)
+                if ((owner != "core" and not scoped and "server_operations" not in spec.requires)
+                        or (spec.annotations and spec.annotations.readOnlyHint and name not in ("get_operation", "get_shell_operation", "list_operations"))):
                     raise ValueError("invalid_tool_registration")
 
     async def change(self, name, running, *, suspend=False):

@@ -82,17 +82,14 @@ print(read_device(Path("/var/lib/marvin-server/state/core.sqlite")))'
 identity=$(device_id)
 runuser -u marvin -- "$current/marvin-serverctl" policy grant server_read --scope always
 sha256sum /etc/marvin-server/marvin-route /var/lib/marvin-server/state/access-policy.json > /root/upgrade
-cp /opt/marvin-server/.installer/installed /root/record-before
-before=$(readlink "$current")
-"$current/python/bin/python3.12" -IB /root/check_admin.py
-test "$(readlink "$current")" = "$before"
-cmp /root/record-before /opt/marvin-server/.installer/installed
-cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp
-sha256sum -c /root/upgrade
 if wizard update; then exit 1; fi
 if printf 'no\n' | script -qec 'bash qa-update' /dev/null; then exit 1; fi
 cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp
-printf 'yes\nyes\n' | script -qec 'bash qa-update' /dev/null
+before=$(readlink "$current")
+"$current/python/bin/python3.12" -IB /root/check_admin.py
+test -d "/opt/marvin-server/$before"
+test ! -e /etc/marvin-server/admin-route
+test ! -e /etc/systemd/system/marvin-admin-tunnel.service
 test "$(readlink "$current")" = "$digest"
 cmp marvin.pgp /opt/marvin-server/.installer/release.pgp
 cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp.previous-qa
@@ -100,6 +97,10 @@ test "$(device_id)" = "$identity"
 sha256sum -c /root/upgrade
 echo "QA transition, device_id, route and access policy OK"
 # Start a fresh systemd rate-limit interval after the distinct upgrade scenario.
+systemctl reset-failed marvin-server.service
+"$current/python/bin/python3.12" -IB /root/check_admin.py grant
+systemctl restart marvin-server
+"$current/python/bin/python3.12" -IB /root/check_admin.py restarted
 systemctl reset-failed marvin-server.service
 sha256sum /etc/marvin-server/marvin-route > /root/checks
 wizard install

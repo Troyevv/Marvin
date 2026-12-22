@@ -93,7 +93,7 @@ def administration(*, admin=False, workflows=False):
     lines = []
     if admin or read("admin-local"):
         lines.append(f"MARVIN_ADMIN_DIRECTORY={DATA}/admin")
-        lines.append("MARVIN_ADMIN_STANDALONE=1")
+        lines.append("MARVIN_UNIFIED_SHELL=1")
     if workflows or read("provisioned"):
         lines.append(f"MARVIN_WORKFLOWS_DIRECTORY={DATA}/workflow-settings")
     managed(CONFIG / "administration.env", "".join(line + "\n" for line in lines))

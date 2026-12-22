@@ -24,6 +24,7 @@ ORIGIN = "https://owner.test"
 
 
 class ShellFixture(unittest.IsolatedAsyncioTestCase):
+    unified = False
     peer = test_transport.TransportTests.peer
 
     async def asyncSetUp(self):
@@ -34,7 +35,7 @@ class ShellFixture(unittest.IsolatedAsyncioTestCase):
         key = secrets.token_hex(32)
         self.keyfile.write_text(key)
         self.keyfile.chmod(0o600)
-        self.shell = self.app.enable_admin(directory)
+        self.shell = self.app.enable_shell() if self.unified else self.app.enable_admin(directory)
         await self.enterAsyncContext(self.core.registry.provider(self.shell))
         self.admin_key = key
         salt = os.urandom(16)
@@ -82,14 +83,16 @@ class ShellFixture(unittest.IsolatedAsyncioTestCase):
     async def form(self, choice, minutes=60):
         page = await self.browser.get(ADMIN)
         self.assertEqual(page.status_code, 200, page.text)
-        self.assertIn('value="60" selected', page.text)
+        self.assertIn('value="15" selected' if self.unified else 'value="60" selected', page.text)
         data = dict(choice=choice, minutes=str(minutes),
                     challenge=re.search('name="challenge" value="([^"]+)"', page.text)[1])
         reply = await self.browser.post(ADMIN, data=data)
-        self.assertEqual(reply.status_code, 303, reply.text)
+        self.assertEqual(reply.status_code, 200 if choice == "logout" else 303, reply.text)
         return data
 
     async def call(self, name, **args):
+        if self.unified and name in (GET, CANCEL):
+            name = name.replace("_operation", "_shell_operation")
         reply = await self.admin.call_tool(name, args)
         self.assertFalse(reply.isError, reply.structuredContent)
         return reply.structuredContent["data"]

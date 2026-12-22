@@ -259,7 +259,10 @@ class Owner:
 
     def shell_form(self, token, fields):
         shell = self.shell
-        shell.expire()
+        if shell.unified:
+            shell.current_permission()
+        else:
+            shell.expire()
         challenges = self.session(token)
         if fields is not None:
             if (set(fields) != {"choice", "challenge", "minutes"}
@@ -267,7 +270,8 @@ class Owner:
                     or fields["minutes"] not in {str(m) for m in DURATIONS}):
                 raise ValueError("permission_denied")
             if fields["choice"] == "logout":
-                shell.close()
+                if shell.mode != "always":
+                    shell.close()
                 self.sessions.pop(token)
                 response = page("Вы вышли из Marvin")
                 response.delete_cookie(COOKIE, secure=True, httponly=True)
@@ -283,20 +287,40 @@ class Owner:
                           for m in DURATIONS)
         state = "Сессия закрыта"
         actions = '<button class="primary" name="choice" value="open">Открыть сессию</button>'
-        if shell.session:
+        if shell.unified:
+            options = options.replace('value="60" selected', 'value="60"').replace('value="15"', 'value="15" selected')
+            state = "Выполнение команд запрещено"
+            actions = """<button name="choice" value="once">Разрешить одну команду</button>
+                <button class="primary" name="choice" value="open">Разрешить временно</button>
+                <button name="choice" value="always">Разрешить постоянно до отзыва</button>"""
+            if shell.session:
+                actions = '<button class="danger" name="choice" value="close">Отозвать право и остановить</button>'
+                if shell.mode == "always":
+                    state = "Разрешено постоянно. Выход со страницы сохраняет разрешение."
+                elif shell.mode == "session":
+                    state = "Разрешено до остановки сервера"
+                else:
+                    end = datetime.now(timezone.utc).timestamp() + shell.deadline - monotonic()
+                    state = ("Одна команда уже принята. Доступ к результату до " if shell.consumed else
+                             "Одна команда до " if shell.mode == "once" else "Разрешено до ")
+                    state += datetime.fromtimestamp(end, timezone.utc).strftime("%d.%m %H:%M:%S UTC")
+        elif shell.session:
             end = datetime.now(timezone.utc).timestamp() + shell.deadline - monotonic()
             state = "Активна до " + datetime.fromtimestamp(end, timezone.utc).strftime("%d.%m %H:%M:%S UTC")
             actions = ('<button class="primary" name="choice" value="extend">Продлить</button>'
                        '<button class="primary danger" name="choice" value="close">Закрыть и остановить</button>')
         active = next(iter(shell.pending), None)
         current = f"Операция · {active}" if active else "Нет активных команд"
+        warning = ("Все чаты, Codex и Dot с доступом к приватному Marvin Server смогут выполнять команды "
+                   "от marvin-shell и читать результаты. Для каждого скрипта root нужна ваша отдельная подпись."
+                   if shell.unified else "Все клиенты административного подключения смогут выполнять команды "
+                   "с правами marvin-shell и читать результаты. Закрытие сессии остановит выполняемую команду.")
         response = page("Команды Linux", f"""
         <aside><b>{state}</b><br>{current}</aside>{review}
-        <p>Все клиенты административного подключения смогут выполнять команды с правами
-        marvin-shell и читать результаты. Закрытие сессии остановит выполняемую команду.</p>
+        <p>{warning}</p>
         <small>Устройство · {escape(shell.core.device_id)}</small>
         <form method="post"><input type="hidden" name="challenge" value="{nonce}">
-        <p><label>Срок от текущего момента <select name="minutes">{options}</select></label></p>
+        <p><label>{"Срок разового и временного доступа" if shell.unified else "Срок от текущего момента"} <select name="minutes">{options}</select></label></p>
         {actions}<br><button class="logout" name="choice" value="logout">Выйти из Marvin</button>
         </form><a href="{ADMIN}">Обновить состояние</a>""")
 

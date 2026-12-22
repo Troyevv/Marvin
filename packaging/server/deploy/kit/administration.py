@@ -9,6 +9,7 @@ import re
 import secrets
 import subprocess
 import time
+import tempfile
 
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -20,11 +21,9 @@ from marvin.server.n8n.owner import derive
 
 OWNER = "https://admin.marvin.localhost:18445"
 REVIEW = "https://review.marvin.localhost:18444"
-TUNNEL = "marvin-admin-tunnel.service"
 LOCAL = ("marvin-shell.socket", "marvin-root.socket", "marvin-review.service")
-UNITS = (*LOCAL, TUNNEL, "marvin-shell@.service", "marvin-root@.service")
+UNITS = (*LOCAL, "marvin-shell@.service", "marvin-root@.service")
 CONFIG = core.CONFIG
-ROUTE = CONFIG / "admin-route"
 CA = "admin-ca.crt"
 PINS = CONFIG / "approvers"
 
@@ -45,15 +44,56 @@ for name in ('access-policy.json', 'access-policy.modules.json'):
     return profile, {path: core.digest(path) for path in files if path.exists()}
 
 
-def separate(tid, key, prefix=""):
-    other = CONFIG / (prefix + "tunnel.env")
-    if other.exists():
-        require(core.private(other)[0].decode().strip() != "CONTROL_PLANE_TUNNEL_ID=" + tid,
-                "Для Linux Shell нужен отдельный tunnel ID")
-    for path in (CONFIG / (prefix + "control-plane"), ROUTE, core.ROUTE):
-        if path.exists():
-            require(not secrets.compare_digest(key.encode(), core.private(path)[0].strip()),
-                    "Используйте разные ключи туннелей и маршрутов")
+def running_tunnel():
+    if core.query("-p", "ActiveState", core.TUNNEL) == "active":
+        return core.access_files(time.time_ns())
+    return None
+
+
+def resume_tunnel(credentials):
+    if credentials:
+        require(credentials == core.access_files(time.time_ns()), "Изменились реквизиты MCP")
+        core.ctl("start", core.TUNNEL)
+
+
+def upgrade(record, info):
+    """Same schema and units only. Keep the profile, pairing and tunnel enablement."""
+    import lifecycle
+    if record["digest"] == info["digest"]:
+        return record
+    archive = Path(f"marvin-server-{info['revision']}.tar.gz")
+    with tempfile.TemporaryDirectory(dir=core.BASE) as work:
+        tree = core.unpack(archive, info["digest"], Path(work))
+        require((tree / "REVISION").read_text().strip() == info["revision"], "Неверная ревизия")
+        release = core.stage(tree, info["digest"])
+    units = core.unit_pair()
+    require(units == [(release / name).read_bytes() for name in (core.SERVER, core.TUNNEL)],
+            "Для изменения unit-файлов нужен мастер полного обновления")
+    previous = core.BASE / record["digest"]
+    pending = core.BASE / ".next"
+    require(not os.path.lexists(pending), "Проверьте незавершённое обновление")
+    credentials = running_tunnel()
+    before = identity()
+    if credentials:
+        core.ctl("stop", core.TUNNEL)
+    try:
+        core.ctl("stop", core.SERVER)
+        lifecycle.backup()
+        core.publish(release, pending, False, units, units)
+        core.ctl("start", core.SERVER)
+        require(identity() == before, "Изменились профиль или доступ")
+        resume_tunnel(credentials)
+        updated = dict(record, **info)
+        lifecycle.verify_install(updated)
+        save("installed", updated)
+        return updated
+    except BaseException:
+        if os.readlink(core.CURRENT) == release.name:
+            core.ctl("stop", core.SERVER)
+            core.publish(previous, pending, False, units, units)
+        core.ctl("start", core.SERVER)
+        resume_tunnel(credentials)
+        raise
 
 
 def units():
@@ -77,7 +117,7 @@ def stop(*, remove=False, purge=False):
     for name in UNITS:
         if (core.UNITS / name).exists():
             verify_managed(core.UNITS / name, 0o644)
-    for name in (TUNNEL, *LOCAL):
+    for name in LOCAL:
         if (core.UNITS / name).exists():
             core.ctl("disable", "--now", name)
     if remove:
@@ -90,32 +130,10 @@ def stop(*, remove=False, purge=False):
                 run("userdel", name)
 
 
-def running_tunnel():
-    return (read("admin-local") and core.query("-p", "UnitFileState", TUNNEL) == "enabled"
-            and core.query("-p", "ActiveState", TUNNEL) == "active")
-
-
-def resume_tunnel():
-    # Only for a planned Core pause within the same release. A new owner
-    # session is still required. Never restore access after recovery/update.
-    for path in (ROUTE, CONFIG / "admin-control-plane", CONFIG / "admin-tunnel.env"):
-        verify_managed(path)
-    verify_managed(core.UNITS / TUNNEL, 0o644)
-    if core.query("-p", "UnitFileState", TUNNEL) == "enabled":
-        core.ctl("start", TUNNEL)
-
-
 def settings(password):
-    if not ROUTE.exists():
-        require(not read("admin-local"), "Утрачен ключ административного маршрута")
-        managed(ROUTE, secrets.token_hex(32))
-    verify_managed(ROUTE)
-    key = core.private(ROUTE)[0]
-    require(re.fullmatch(b"[a-f0-9]{64}", key) and key != core.private(core.ROUTE)[0],
-            "Проверьте разделение маршрутов")
     if not read("admin-configured"):
         require(not os.path.lexists(core.DATA / "admin"), "Обнаружена прежняя настройка Linux Shell")
-    values = {"admin-route": key, "owner.crt": core.private(CONFIG / "admin.crt")[0],
+    values = {"owner.crt": core.private(CONFIG / "admin.crt")[0],
               "owner.key": core.private(CONFIG / "admin.key")[0],
               "browser.json": json.dumps(dict(bind="127.0.0.1", origin=OWNER, review_origin=REVIEW)).encode()}
     if not read("admin-configured"):
@@ -158,7 +176,7 @@ def check_https():
 def provision(password):
     require(Path("/sys/fs/cgroup/cgroup.controllers").is_file(), "Нужен cgroup v2")
     users = read("admin-accounts", {})
-    for name in ("marvin-shell", "marvin-admin-tunnel", "marvin-review"):
+    for name in ("marvin-shell", "marvin-review"):
         uid = core.account(name, name not in users).pw_uid
         require(users.get(name, uid) == uid, "Сменился UID " + name)
         users[name] = uid
@@ -179,9 +197,8 @@ def provision(password):
         previous = env.read_text() if env.exists() else ""
         # A manually started ordinary tunnel may intentionally be disabled
         # on boot. Keep both its runtime state and its enablement unchanged.
-        active = core.query("-p", "ActiveState", core.TUNNEL) == "active"
-        credentials = core.access_files(time.time_ns()) if active else None
-        if active:
+        credentials = running_tunnel()
+        if credentials:
             core.ctl("stop", core.TUNNEL)
         core.ctl("stop", core.SERVER)
         try:
@@ -195,9 +212,7 @@ def provision(password):
             core.ctl("start", core.SERVER)
             raise
         finally:
-            if active:
-                require(credentials == core.access_files(time.time_ns()), "Изменились реквизиты обычного MCP")
-                core.ctl("start", core.TUNNEL)
+            resume_tunnel(credentials)
         save("admin-local", True)
     for attempt in range(20):
         try:
@@ -223,38 +238,6 @@ def enrolled():
     return False
 
 
-def connect():
-    env, token = CONFIG / "admin-tunnel.env", CONFIG / "admin-control-plane"
-    if not env.exists() or approved("Заменить реквизиты административного подключения?"):
-        tid = input("ID отдельного закрытого туннеля Linux Shell > ").strip()
-        require(re.fullmatch(r"tunnel_[a-zA-Z0-9_-]{1,128}", tid), "Нужен tunnel ID")
-        key = getpass.getpass("Отдельный ограниченный runtime-ключ > ")
-        require(re.fullmatch(r"[!-~]{16,4096}", key), "Проверьте runtime-ключ")
-        separate(tid, key)
-        core.ctl("disable", "--now", TUNNEL)
-        managed(token, key)
-        managed(env, f"CONTROL_PLANE_TUNNEL_ID={tid}\n")
-    for path in (env, token, ROUTE):
-        verify_managed(path)
-    separate(core.private(env)[0].decode().strip().split("=", 1)[1], core.private(token)[0].decode())
-    try:
-        core.ctl("start", TUNNEL)
-        state = "limited"
-        for _ in range(24):
-            try:
-                state = connections.polling(connections.health("marvin-admin-tunnel"))
-                if state != "limited":
-                    break
-            except subprocess.SubprocessError:
-                pass
-            time.sleep(2)
-        require(state == "running", "Нет polling административного туннеля (" + state + ")")
-        core.ctl("enable", TUNNEL)
-    except BaseException:
-        core.ctl("disable", "--now", TUNNEL)
-        raise
-
-
 def report():
     result = dict(https="limited", polling="limited", root="awaiting_owner", chatgpt="unverified")
     try:
@@ -262,7 +245,7 @@ def report():
         result["https"] = "running"
         if enrolled():
             result["root"] = "enrolled"
-        result["polling"] = connections.polling(connections.health("marvin-admin-tunnel"))
+        result["polling"] = connections.polling(connections.health())
     except (ValueError, KeyError, OSError, subprocess.SubprocessError):
         pass
     return result
@@ -283,13 +266,14 @@ def setup():
             pin = fingerprint(point)
             require(approved("Отпечаток совпадает с браузером? " + pin), "Ключ не добавлен")
             managed(PINS / pin, point)
-    if approved("Запустить выделенный туннель Linux Shell с автозапуском? Доступ только владельцу."):
-        connect()
-    print("Откройте сессию на 15 минут и обновите инструменты отдельного подключения ChatGPT.")
-    state = report()
-    if core.query("-p", "ActiveState", core.TUNNEL) == "active":
-        try:
-            state["ordinary_polling"] = connections.polling(connections.health())
-        except (ValueError, KeyError, OSError, subprocess.SubprocessError):
-            state["ordinary_polling"] = "limited"
-    return state
+    print("Используется действующий плагин Marvin Server. Выберите права на странице владельца.")
+    return report()
+
+
+def offer_permission():
+    if approved("Разрешить обычные команды marvin-shell постоянно во всех чатах, Codex и Dot до отзыва? "
+                "Root требует отдельной подписи. Для другого режима нажмите Enter."):
+        run("runuser", "-u", "marvin", "--", core.CURRENT / "marvin-serverctl",
+            "policy", "grant", "server_command", "--scope", "always")
+        return "always"
+    return "unchanged"

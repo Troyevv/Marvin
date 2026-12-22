@@ -183,12 +183,15 @@ def components(config, parts, interactive):
             result[name + "_reason"] = reason
 
     if interactive and config.get("profile") == "beelink" and not read("admin-local"):
-        if approved("Настроить Linux Shell и отдельный закрытый туннель до установки VPN?"):
+        if approved("Подключить Linux Shell к общему Gateway до установки VPN?"):
             try:
                 dependencies(["openssl", "openssh-server"])
                 result["admin"] = admin.setup()
+                result["shell_permission"] = admin.offer_permission()
             except (ValueError, OSError, subprocess.SubprocessError) as exc:
                 result["admin_reason"] = str(exc) if type(exc) is ValueError else type(exc).__name__
+    if "tunnel" in parts:
+        attempt("tunnel", lambda: connections.tunnel(config, interactive))
     if "docker" in parts:
         def docker():
             run("systemctl", "enable", "--now", "docker.service")
@@ -219,9 +222,8 @@ def components(config, parts, interactive):
         attempt("desktop", lambda: connections.desktop(interactive))
     protected = ("amnezia" not in parts or
                  (result["components"].get("kill_switch") == "running" and result["components"].get("active")))
-    if not protected:
-        for name in parts & {"n8n", "tunnel"}:
-            result[name + "_reason"] = "Настройка отложена до подтверждения активного VPN и kill switch"
+    if not protected and "n8n" in parts:
+        result["n8n_reason"] = "Настройка отложена до подтверждения активного VPN и kill switch"
     elif "n8n" in parts and result["components"]["docker"] != "running":
         result["n8n_reason"] = "Настройка отложена до готовности Docker и образа n8n"
     elif "n8n" in parts:
@@ -232,8 +234,6 @@ def components(config, parts, interactive):
                     "Не подтверждена готовность провайдера n8n")
             return {"n8n": "running", "https": "running"}
         attempt("n8n", n8n)
-    if "tunnel" in parts and protected:
-        attempt("tunnel", lambda: connections.tunnel(config, interactive))
     for component in parts - {"core"}:
         if result["components"][component] == "skipped":
             result["components"][component] = "limited"
@@ -267,18 +267,28 @@ def apply(args, info, key):
     if args.action == "admin":
         require(record and not pending and not args.profile and info["core_schema"] == record["core_schema"]
                 and status() == "running", "Нужны действующий Core и интерактивная консоль")
-        require(version(record["version"]) >= (0, 1, 2) or not read("provisioned"),
-                "Для одновременной работы с уже подключённым P2-G обновите поставку до 0.1.2")
-        print("Linux Shell и подпись root. При первом подключении перезапустятся Core и активный туннель.")
+        require(record["digest"] == info["digest"] or version(info["version"]) > version(record["version"]),
+                "Для Gateway нужна текущая или более новая поставка")
+        print("Обновление Gateway на месте. Core и действующий туннель кратко перезапустятся. "
+              "Сохраните доступ к консоли. Плагин, устройство, VPN, Docker и Desktop сохраняются.")
         require(approved("Настроить службы и установить недостающие openssl и openssh-server?"), "Отмена")
         dependencies(["openssl", "openssh-server"])
-        before = admin.identity()
-        state = admin.setup()
-        require(admin.identity() == before and read("installed") == record, "Изменились профиль или доступ")
-        lifecycle.verify_install(record)
-        return dict(core=status(), admin=state, identity="unchanged", device_id=before[0].splitlines()[0],
-                    ready=state["polling"] == "running" and state["root"] == "enrolled"
-                    and state["https"] == "running")
+        fd = os.open(core.BASE, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lifecycle.verify_install(record)
+            before = admin.identity()
+            updated = admin.upgrade(record, info)
+            state = admin.setup()
+            require(admin.identity() == before and read("installed") == updated, "Изменились профиль или доступ")
+            lifecycle.verify_install(updated)
+            permission = admin.offer_permission()
+            return dict(core=status(), admin=state, identity="unchanged", device_id=before[0].splitlines()[0],
+                        shell_permission=permission, version=updated["version"],
+                        ready=state["polling"] == "running" and state["root"] == "enrolled"
+                        and state["https"] == "running")
+        finally:
+            os.close(fd)
     if args.action == "check":
         try:
             available = info if args.offline else latest(key)
@@ -325,7 +335,6 @@ def apply(args, info, key):
             return dict(snapshot=lifecycle.remove(record, purge, keep_code=bool(read("vpn"))))
         if args.action == "backup":
             require(approved("Остановить службы для снимка?"), "Отмена")
-            resume_admin = admin.running_tunnel()
             resume = core.pause_tunnel()
             core.ctl("stop", core.SERVER)
             try:
@@ -337,8 +346,6 @@ def apply(args, info, key):
                 return dict(snapshot=snapshot)
             finally:
                 core.activate(resume)
-                if resume_admin:
-                    admin.resume_tunnel()
         snapshot = json.loads(secret(args.snapshot)) if args.snapshot else read("snapshot")
         require(snapshot and approved(f"Вернуть {snapshot}? Позднейшие записи будут потеряны."), "Отмена")
         if args.action == "emergency":
@@ -403,7 +410,6 @@ def apply(args, info, key):
                 core.install(archive, info["digest"], Path(work), revision=info["revision"], interactive=interactive)
                 if read("admin-local"):
                     admin.provision(None)
-                    print("После обновления подтвердите повторное включение туннеля через bash marvin admin")
         selection = {k: v for k, v in config.items() if k in ("schema", "profile", "components")}
         result = dict(info, selection=selection, components=sorted(parts),
                       uids={user: pwd.getpwnam(user).pw_uid for user in ("marvin", "marvin-tunnel")})
@@ -418,7 +424,7 @@ def apply(args, info, key):
         os.close(fd)
 
 
-def main(argv, *, admin_key=None):
+def main(argv):
     parser = argparse.ArgumentParser(description="Мастер Marvin Server")
     parser.add_argument("action", choices=("admin", "plan", "install", "status", "check", "update", "rollback",
                                           "backup", "restore", "emergency", "remove"), nargs="?", default="install")
@@ -439,9 +445,6 @@ def main(argv, *, admin_key=None):
             stack.callback(os.close, fd)
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             key = STATE / "release.pgp"
-            if admin_key is not None:
-                require(argv == ["admin"], "Только настройка Linux Shell")
-                key = admin_key
             if not key.exists():
                 key = Path("marvin.pgp")
             info = metadata(Path("."), key)

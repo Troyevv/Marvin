@@ -27,11 +27,12 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
         if not admin:
             await stack.enter_async_context(core.registry.provider(Linux(core)))
         else:
-            shell = server.config.app.enable_admin(admin)
+            unified = systemd and os.environ.get("MARVIN_UNIFIED_SHELL") == "1"
+            shell = server.config.app.enable_shell() if unified else server.config.app.enable_admin(admin)
             await stack.enter_async_context(core.registry.provider(shell))
             # The installer provisions a dedicated owner origin. Keep the
             # original shared P2-G setup for existing manual installations.
-            if not directory or (systemd and os.environ.get("MARVIN_ADMIN_STANDALONE") == "1"):
+            if not directory or unified:
                 settings = Browser.model_validate_json(read_file(admin / "browser.json"))
                 await stack.enter_async_context(browser_listener(None, settings, admin, shell))
                 # Never expose the same administrative session in P2-G.

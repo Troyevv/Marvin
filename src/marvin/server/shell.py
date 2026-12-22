@@ -1,4 +1,4 @@
-"""Temporary owner-authorized Linux shell on a dedicated authenticated MCP route."""
+"""Owner-authorized Linux Shell with isolated workers on the local MCP Gateway."""
 
 import asyncio
 from collections import OrderedDict
@@ -25,6 +25,9 @@ from .root_worker import ROOT_SOCKET, Script, SignedScript
 from .shell_worker import Command, Output, SOCKET
 
 
+# Only authenticated /mcp requests receive this context. Keep the legacy
+# separate-route discriminator independent of ordinary device discovery.
+gateway_shell = ContextVar("gateway_shell", default=None)
 admin_session = ContextVar("admin_session", default=None)
 DURATIONS = (15, 30, 60, 120)
 GRANTS = ("server_operations", "server_command")
@@ -170,9 +173,13 @@ def dispatch(command, check, connection=None, access=None):
 
 
 class Shell(Linux):
-    def __init__(self, core, admin_valid):
+    def __init__(self, core, admin_valid, *, unified=False):
         super().__init__(core)
         self.admin_valid = admin_valid
+        self.unified = unified
+        self.grants = ("server_command",) if unified else GRANTS
+        self.mode = None
+        self.consumed = None
         self.ops = core.operations
         self.deadline = 0
         self.revision = uuid4().hex
@@ -189,6 +196,45 @@ class Shell(Linux):
         self.ops.register_provider("linux_command", self)
         self.ops.register_provider("linux_root", self)
 
+    def current_permission(self):
+        # A generation is an internal revocation boundary, not a login.
+        # Permanent consent is restored by LocalAccess on Core startup.
+        with self.access.lock:
+            self.expire()
+            if self.session:
+                try:
+                    self.check()
+                except ValueError:
+                    self.close("revoked")
+            if not self.session:
+                try:
+                    epoch = self.access.require("server_command")
+                except ValueError:
+                    return None
+                mode = "always" if self.access.permanent["server_command"].value else "session"
+                self._bind(mode, epoch, float("inf"))
+            return self.session
+
+    def _bind(self, mode, epoch, deadline):
+        self.epoch, self.mode, self.deadline = epoch, mode, deadline
+        self.revision, self.session = uuid4().hex, uuid4().hex
+        self.consumed = None
+        self.ops.core.run(audit, "shell.permission." + mode, self.session)
+        self.loop.call_soon_threadsafe(self.schedule)
+
+    def permission(self, choice, minutes):
+        with self.access.lock:
+            self.current_permission()
+            if choice == "close":
+                self.core.set_policy("server_command", "denied")
+                self.close("revoked")
+                return
+            if (self.session or choice not in ("once", "open", "always") or minutes not in DURATIONS):
+                raise ValueError("conflict")
+            self.core.set_policy("server_command", "always" if choice == "always" else "session")
+            deadline = float("inf") if choice == "always" else time.monotonic() + minutes * 60
+            self._bind(choice, self.access.require("server_command"), deadline)
+
     def expire(self):
         with self.access.lock:
             if self.session and time.monotonic() >= self.deadline:
@@ -199,6 +245,11 @@ class Shell(Linux):
             if not self.session:
                 return
             old, self.session = self.session, None
+            if (self.unified and self.mode in ("open", "once")
+                    and not self.access.permanent["server_command"].value
+                    and self.access.changed_at["server_command"].value <= self.epoch):
+                self.access.set_grant("server_command", False)
+            self.mode = self.consumed = None
             self.revision = uuid4().hex
             self.outputs.clear()
             self.access.invalidate_tickets("server_command")
@@ -226,10 +277,12 @@ class Shell(Linux):
     def schedule(self):
         if self.timer:
             self.timer.cancel()
-        if self.session:
+        if self.session and self.deadline != float("inf"):
             self.timer = self.loop.call_later(max(0, self.deadline - time.monotonic()), self.expire)
 
     def change_session(self, action, minutes):
+        if self.unified:
+            return self.permission(action, minutes)
         # The owner consumes the bound form challenge under this same lock.
         with self.access.lock:
             self.expire()
@@ -242,7 +295,7 @@ class Shell(Linux):
                 self.session = uuid4().hex
                 self.deadline = 0
                 try:
-                    for grant in GRANTS:
+                    for grant in self.grants:
                         if not self.access.live[grant].value:
                             self.access.set_grant(grant, True)
                             self.temporary.add(grant)
@@ -265,12 +318,12 @@ class Shell(Linux):
         if (self.state != "running" or self.core.jobs.stopping or not self.session
                 or time.monotonic() >= self.deadline):
             raise ValueError("permission_denied")
-        for grant in GRANTS:
+        for grant in self.grants:
             self.access.require(grant, self.epoch)
 
     def route(self):
         self.check()
-        if admin_session.get() != self.session:
+        if (gateway_shell if self.unified else admin_session).get() != self.session:
             raise ValueError("permission_denied")
 
     def inspect(self, plan):
@@ -281,9 +334,10 @@ class Shell(Linux):
     def authorize(self, plan, epoch):
         self.check()
         if (plan.device_id != self.core.device_id or plan.instance_id != self.core.instance_id
-                or plan.session != self.session or epoch != plan.policy_epoch):
+                or plan.session != self.session or epoch != plan.policy_epoch or plan.grants != self.grants
+                or (self.mode == "once" and self.consumed not in (None, plan.operation_id))):
             raise ValueError("permission_denied")
-        for grant in GRANTS:
+        for grant in self.grants:
             self.access.require(grant, epoch)
 
     def discard(self, oid):
@@ -347,7 +401,7 @@ class Shell(Linux):
         digest = command.fingerprint()
         with self.access.lock:
             self.route()
-            if not self.review_origin:
+            if not self.review_origin or self.mode == "once":
                 raise ValueError("permission_denied")
             epoch, session = self.epoch, self.session
 
@@ -361,7 +415,7 @@ class Shell(Linux):
                     raise ValueError("queue_full")
             connection = root_connection()
             return RootPlan(device_id=self.core.device_id, instance_id=self.core.instance_id,
-                            profile=profile, operation_id=oid, session=session, grants=GRANTS,
+                            profile=profile, operation_id=oid, session=session, grants=self.grants,
                             policy_epoch=epoch, expires=expires + 7200, steps=(digest,),
                             script_sha256=sha(command.script), parameters_sha256=sha(command.parameters()),
                             challenge=connection[2], approve_by=expires)
@@ -413,17 +467,22 @@ class Shell(Linux):
             epoch = self.access.require("server_command")
 
             def build(oid, profile, expires):
+                if self.mode == "once" and self.consumed is not None:
+                    raise ValueError("permission_denied")
                 if len(self.pending) >= 16:
                     raise ValueError("queue_full")
                 return ShellPlan(device_id=self.core.device_id, instance_id=self.core.instance_id,
                                  profile=profile, operation_id=oid, session=self.session,
-                                 grants=GRANTS, policy_epoch=epoch, expires=expires + 7200, steps=(digest,))
+                                 grants=self.grants, policy_epoch=epoch, expires=expires + 7200, steps=(digest,))
 
             op = self.ops.prepare_provider("linux_command", sha(request.idempotency_key), digest, build, epoch)
             oid = op.plan.operation_id
             if type(op.plan) is not ShellPlan:
                 raise ValueError("conflict")
             if op.state == "awaiting_approval":
+                if self.mode == "once":
+                    self.consumed = oid
+                    self.ops.core.run(audit, "shell.once.used", oid)
                 self.pending[oid] = command
                 self.ops._decide(OwnerDecision(**op.binding(), allow=True))
             return self.result(oid)
@@ -434,6 +493,8 @@ class Shell(Linux):
             op = self.ops.get(oid)
             if not isinstance(op.plan, ShellPlan) or op.plan.device_id != self.core.device_id:
                 raise ValueError("permission_denied")
+            if self.unified:
+                self.inspect(op.plan)
             if cancel:
                 self.inspect(op.plan)
                 op = self.ops.cancel(oid, self.route, remote=True)
@@ -509,11 +570,21 @@ class Shell(Linux):
             ):
                 if name in {"prepare_root_script", "confirm_access"} and not self.review_origin:
                     continue
+                if self.unified:
+                    if name in ("get_operation", "cancel_operation"):
+                        name = name.replace("_operation", "_shell_operation")
+                    if self.mode == "once" and name not in ("run_command", "get_shell_operation", "cancel_shell_operation"):
+                        continue
+                    help_text = help_text.replace("marvin_server_get_operation", "marvin_server_get_shell_operation")
+                    help_text = help_text.replace("sign in P2-G", "sign on the independent owner page")
+                    help_text += " Requires owner permission server_command on this server."
+                else:
+                    help_text += " Requires active owner session on admin route, server_command and server_operations."
                 tools.append(ProviderTool(
                     "marvin_server_" + name, "server_command",
-                    help_text + " Requires active owner session on admin route, server_command and server_operations.",
-                    handler, requires=("server_operations",), check_current=self.route,
-                    annotations=ToolAnnotations(readOnlyHint=name == "get_operation",
-                                                destructiveHint=name != "get_operation", idempotentHint=name != "confirm_access"),
+                    help_text, handler, requires=self.grants[:-1], check_current=self.route,
+                    revision=self.epoch if self.unified else 1,
+                    annotations=ToolAnnotations(readOnlyHint=name in ("get_operation", "get_shell_operation"),
+                                                destructiveHint=name not in ("get_operation", "get_shell_operation"), idempotentHint=name != "confirm_access"),
                 ))
             return tuple(tools)

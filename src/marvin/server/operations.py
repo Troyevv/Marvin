@@ -20,6 +20,7 @@ class Binding(Model, frozen=True):
     operation_id: Id
     grants: (tuple[Literal["server_operations"], Literal["server_service_change"]]
              | tuple[Literal["server_operations"], Literal["server_command"]]
+             | tuple[Literal["server_command"]]
              | tuple[Literal["server_operations"], Literal["server_workflow_change"]]
              | tuple[Literal["server_operations"], Literal["server_gaming"]]
              | tuple[Literal["server_operations"]])
@@ -50,7 +51,7 @@ class ShellPlan(Binding, frozen=True):
     provider: Literal["linux"] = "linux"
     action: Literal["linux_command"] = "linux_command"
     risk: Literal["control"] = "control"
-    grants: tuple[Literal["server_operations"], Literal["server_command"]]
+    grants: (tuple[Literal["server_operations"], Literal["server_command"]] | tuple[Literal["server_command"]])
     session: Id
     # Keep the actual command and working directory out of persistent storage.
     steps: tuple[Digest]
@@ -210,6 +211,13 @@ class ServerOperations(Operations):
         self.changes = Changes(self)
         self.register_provider("workflow_change", self.changes)
         self.register_provider("catalog_registration", self.registration)
+
+    def _check_operation(self, kind, epoch):
+        # The owner granted execution and tracking of Linux commands only.
+        # Never toggle the generic Operations right for other providers.
+        if kind in ("linux_command", "linux_root") and getattr(self.providers.get(kind), "unified", False):
+            return self.provider.access.require("server_command", epoch)
+        return super()._check_operation(kind, epoch)
 
     def expire_waiting(self, db):
         super().expire_waiting(db)
