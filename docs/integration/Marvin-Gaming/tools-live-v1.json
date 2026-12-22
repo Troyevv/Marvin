@@ -907,6 +907,67 @@
           "title": "Cargo",
           "type": "object"
         },
+        "Contact": {
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Region",
+              "type": "string"
+            },
+            "control": {
+              "maximum": 100,
+              "minimum": -100,
+              "title": "Control",
+              "type": "integer"
+            },
+            "conflict": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Conflict",
+              "type": "integer"
+            },
+            "round": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "Round",
+              "type": "integer"
+            },
+            "advantage": {
+              "maximum": 24,
+              "minimum": -24,
+              "title": "Advantage",
+              "type": "integer"
+            },
+            "forces": {
+              "description": "Resistance line, reserve, ADVENT line, reserve. Each row is ID, living, ready, dead.",
+              "items": {
+                "items": {
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "title": "Forces",
+              "type": "array"
+            }
+          },
+          "required": [
+            "region",
+            "control",
+            "conflict",
+            "round",
+            "advantage",
+            "forces"
+          ],
+          "title": "Contact",
+          "type": "object"
+        },
         "EntityRow": {
           "additionalProperties": false,
           "properties": {
@@ -1002,7 +1063,8 @@
                   "x4.station.v1": "#/$defs/Station",
                   "x4.station_stock.v1": "#/$defs/Stockpile",
                   "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote",
-                  "xcom2.global_resistance.v1": "#/$defs/War"
+                  "xcom2.global_resistance.v1": "#/$defs/War",
+                  "xcom2.global_resistance.war.v2": "#/$defs/Theater"
                 },
                 "propertyName": "schema_id"
               },
@@ -1021,6 +1083,9 @@
                 },
                 {
                   "$ref": "#/$defs/War"
+                },
+                {
+                  "$ref": "#/$defs/Theater"
                 },
                 {
                   "$ref": "#/$defs/Stockpile"
@@ -1066,6 +1131,61 @@
             "data"
           ],
           "title": "EntityRow",
+          "type": "object"
+        },
+        "Estimate": {
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Region",
+              "type": "string"
+            },
+            "as_of": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "As Of",
+              "type": "integer"
+            },
+            "band": {
+              "enum": [
+                -1,
+                0,
+                1
+              ],
+              "title": "Band",
+              "type": "integer"
+            },
+            "resistance_min": {
+              "description": "Lower bound of a five-person band",
+              "maximum": 20,
+              "minimum": 0,
+              "multipleOf": 5,
+              "title": "Resistance Min",
+              "type": "integer"
+            },
+            "advent_min": {
+              "description": "Lower bound of a five-person band",
+              "maximum": 20,
+              "minimum": 0,
+              "multipleOf": 5,
+              "title": "Advent Min",
+              "type": "integer"
+            },
+            "fighting": {
+              "title": "Fighting",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "region",
+            "as_of",
+            "band",
+            "resistance_min",
+            "advent_min",
+            "fighting"
+          ],
+          "title": "Estimate",
           "type": "object"
         },
         "EventRow": {
@@ -2476,6 +2596,95 @@
             "transport"
           ],
           "title": "Stockpile",
+          "type": "object"
+        },
+        "Theater": {
+          "additionalProperties": false,
+          "description": "One bounded, player-visible frame. No roster or exact fields on estimates.",
+          "properties": {
+            "schema_id": {
+              "const": "xcom2.global_resistance.war.v2",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "revision": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Revision",
+              "type": "integer"
+            },
+            "step": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Step",
+              "type": "integer"
+            },
+            "capacity": {
+              "maximum": 12,
+              "minimum": 8,
+              "title": "Capacity",
+              "type": "integer"
+            },
+            "weapon": {
+              "enum": [
+                0,
+                1,
+                2
+              ],
+              "title": "Weapon",
+              "type": "integer"
+            },
+            "armor": {
+              "enum": [
+                0,
+                1,
+                2
+              ],
+              "title": "Armor",
+              "type": "integer"
+            },
+            "force_level": {
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Force Level",
+              "type": "integer"
+            },
+            "supply_pct": {
+              "description": "Forecast only, never a resource grant",
+              "maximum": 35,
+              "minimum": -35,
+              "title": "Supply Pct",
+              "type": "integer"
+            },
+            "regions": {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Contact"
+                  },
+                  {
+                    "$ref": "#/$defs/Estimate"
+                  }
+                ]
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Regions",
+              "type": "array"
+            }
+          },
+          "required": [
+            "schema_id",
+            "revision",
+            "step",
+            "capacity",
+            "weapon",
+            "armor",
+            "force_level",
+            "supply_pct",
+            "regions"
+          ],
+          "title": "Theater",
           "type": "object"
         },
         "TradeEvent": {
@@ -3437,6 +3646,67 @@
           "title": "Cargo",
           "type": "object"
         },
+        "Contact": {
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Region",
+              "type": "string"
+            },
+            "control": {
+              "maximum": 100,
+              "minimum": -100,
+              "title": "Control",
+              "type": "integer"
+            },
+            "conflict": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Conflict",
+              "type": "integer"
+            },
+            "round": {
+              "maximum": 6,
+              "minimum": 0,
+              "title": "Round",
+              "type": "integer"
+            },
+            "advantage": {
+              "maximum": 24,
+              "minimum": -24,
+              "title": "Advantage",
+              "type": "integer"
+            },
+            "forces": {
+              "description": "Resistance line, reserve, ADVENT line, reserve. Each row is ID, living, ready, dead.",
+              "items": {
+                "items": {
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "title": "Forces",
+              "type": "array"
+            }
+          },
+          "required": [
+            "region",
+            "control",
+            "conflict",
+            "round",
+            "advantage",
+            "forces"
+          ],
+          "title": "Contact",
+          "type": "object"
+        },
         "EntityRow": {
           "additionalProperties": false,
           "properties": {
@@ -3532,7 +3802,8 @@
                   "x4.station.v1": "#/$defs/Station",
                   "x4.station_stock.v1": "#/$defs/Stockpile",
                   "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote",
-                  "xcom2.global_resistance.v1": "#/$defs/War"
+                  "xcom2.global_resistance.v1": "#/$defs/War",
+                  "xcom2.global_resistance.war.v2": "#/$defs/Theater"
                 },
                 "propertyName": "schema_id"
               },
@@ -3551,6 +3822,9 @@
                 },
                 {
                   "$ref": "#/$defs/War"
+                },
+                {
+                  "$ref": "#/$defs/Theater"
                 },
                 {
                   "$ref": "#/$defs/Stockpile"
@@ -3596,6 +3870,61 @@
             "data"
           ],
           "title": "EntityRow",
+          "type": "object"
+        },
+        "Estimate": {
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Region",
+              "type": "string"
+            },
+            "as_of": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "As Of",
+              "type": "integer"
+            },
+            "band": {
+              "enum": [
+                -1,
+                0,
+                1
+              ],
+              "title": "Band",
+              "type": "integer"
+            },
+            "resistance_min": {
+              "description": "Lower bound of a five-person band",
+              "maximum": 20,
+              "minimum": 0,
+              "multipleOf": 5,
+              "title": "Resistance Min",
+              "type": "integer"
+            },
+            "advent_min": {
+              "description": "Lower bound of a five-person band",
+              "maximum": 20,
+              "minimum": 0,
+              "multipleOf": 5,
+              "title": "Advent Min",
+              "type": "integer"
+            },
+            "fighting": {
+              "title": "Fighting",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "region",
+            "as_of",
+            "band",
+            "resistance_min",
+            "advent_min",
+            "fighting"
+          ],
+          "title": "Estimate",
           "type": "object"
         },
         "EventRow": {
@@ -5006,6 +5335,95 @@
             "transport"
           ],
           "title": "Stockpile",
+          "type": "object"
+        },
+        "Theater": {
+          "additionalProperties": false,
+          "description": "One bounded, player-visible frame. No roster or exact fields on estimates.",
+          "properties": {
+            "schema_id": {
+              "const": "xcom2.global_resistance.war.v2",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "revision": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Revision",
+              "type": "integer"
+            },
+            "step": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Step",
+              "type": "integer"
+            },
+            "capacity": {
+              "maximum": 12,
+              "minimum": 8,
+              "title": "Capacity",
+              "type": "integer"
+            },
+            "weapon": {
+              "enum": [
+                0,
+                1,
+                2
+              ],
+              "title": "Weapon",
+              "type": "integer"
+            },
+            "armor": {
+              "enum": [
+                0,
+                1,
+                2
+              ],
+              "title": "Armor",
+              "type": "integer"
+            },
+            "force_level": {
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Force Level",
+              "type": "integer"
+            },
+            "supply_pct": {
+              "description": "Forecast only, never a resource grant",
+              "maximum": 35,
+              "minimum": -35,
+              "title": "Supply Pct",
+              "type": "integer"
+            },
+            "regions": {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Contact"
+                  },
+                  {
+                    "$ref": "#/$defs/Estimate"
+                  }
+                ]
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Regions",
+              "type": "array"
+            }
+          },
+          "required": [
+            "schema_id",
+            "revision",
+            "step",
+            "capacity",
+            "weapon",
+            "armor",
+            "force_level",
+            "supply_pct",
+            "regions"
+          ],
+          "title": "Theater",
           "type": "object"
         },
         "TradeEvent": {

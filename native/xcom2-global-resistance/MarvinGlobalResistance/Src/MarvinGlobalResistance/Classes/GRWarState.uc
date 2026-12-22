@@ -46,9 +46,177 @@ struct GRMember
     var TAppearance Appearance;
     var string FirstName;
     var string LastName;
+    var bool Unavailable;
 };
 
 var array<GRMember> Roster;
+
+// The original region and member layouts remain intact for in-flight v1 saves.
+// Line formations stay in Regions. Each reserve rotates as an entire record.
+struct GRWing
+{
+    var GRFormation Reserve;
+    var int LastRotation;
+    var int ReplaceLine;
+    var int ReplaceReserve;
+    var int LineCredit;
+    var int ReserveCredit;
+};
+
+struct GRSector
+{
+    var GRWing Militia;
+    var GRWing Garrison;
+    var int Seed;
+    var int IntelStep;
+    var int ReportControl;
+    var int ReportR;
+    var int ReportA;
+    var bool ReportBattle;
+    var int StartR;
+    var int StartA;
+    var int DisruptedUntil;
+    var int SupportedUntil;
+    var int Victories;
+    var int Defeats;
+    var int DeadR;
+    var int DeadA;
+    var int LastAttacker;
+};
+
+struct GREntry
+{
+    var int AtStep;
+    var int RegionIndex;
+    var int Battle;
+    var int UnitR;
+    var int UnitA;
+    var int Outcome;
+    var int LostR;
+    var int LostA;
+    var int Change;
+    var int Control;
+    var int Kind;
+    var int Wounded;
+    var int Earned;
+    var int Saved;
+};
+
+struct GRMemorial
+{
+    var int Formation;
+    var int Serial;
+    var int Battle;
+    var int AtStep;
+    var int XP;
+    var string Soldier;
+};
+
+struct GRDay
+{
+    var int Signal;
+    var bool Observed;
+    var int DeadR;
+    var int DeadA;
+    var int Wins;
+    var int Defeats;
+};
+
+struct GRProfile
+{
+    var int Capacity;
+    var int Initial;
+    var int Minimum;
+    var int Cooldown;
+    var int Rounds;
+    var int ControlDelta;
+    var int MaxBattles;
+    var int MaxSites;
+    var int Fatality;
+    var int Bonus;
+    var int Penalty;
+    var int ReformSteps;
+};
+
+var GRProfile Rules;
+var array<GRSector> Sectors;
+var array<GREntry> Journal;
+var array<GRMemorial> Fallen;
+var array<GRDay> Days;
+var int NextFormation;
+var int Revision;
+var int Dominant, Candidate, Held, Below;
+var int DayLossR, DayLossA, DayWins, DayDefeats;
+var int LastOperationBattle, LastOperationSite, LastOperationSeed;
+var int LastResultId;
+var GREntry LastResult;
+var int MigrationStep;
+
+// Opt in at native campaign creation only. Absent (false) in pre-A5 saves.
+var bool bOccupiedStart;
+var int CellSize, CellReserve, OpeningControl;
+
+function LogEntry(GREntry Entry)
+{
+    Entry.AtStep = Step;
+    if (Journal.Length >= 512) Journal.Remove(0, Journal.Length - 511);
+    Journal.AddItem(Entry);
+}
+
+function Memorial(GRMember M, int Battle)
+{
+    local GRMemorial Entry;
+    Entry.Formation=M.Formation;
+    Entry.Serial=M.Serial;
+    Entry.XP=M.Experience;
+    Entry.AtStep=Step;
+    Entry.Battle=Battle;
+    Entry.Soldier=M.FirstName @ M.LastName;
+    if (Fallen.Length >= 384) Fallen.Remove(0, Fallen.Length-383);
+    Fallen.AddItem(Entry);
+}
+
+function int Ready(int Id, optional out int TotalXP)
+{
+    local int I, N;
+    TotalXP=0;
+    for (I=0; I<Roster.Length; ++I)
+    {
+        if (Roster[I].Formation != Id || Roster[I].Wounds != 0) continue;
+        TotalXP += Roster[I].Experience;
+        ++N;
+    }
+    return N;
+}
+
+function int FindSector(int RegionId)
+{
+    local int I;
+    for(I=0; I<Regions.Length; ++I)
+        if(Regions[I].WorldRegion.ObjectID == RegionId) return I;
+    return INDEX_NONE;
+}
+
+function bool Contact(int Index)
+{
+    local XComGameState_WorldRegion Region;
+    if(Index<0 || Index>=Regions.Length) return false;
+    Region=XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(Regions[Index].WorldRegion.ObjectID));
+    return Region!=none && Region.HaveMadeContact();
+}
+
+function int Rate()
+{
+    local int I, N, Sum;
+    for(I=Max(0,Days.Length-7); I<Days.Length; ++I)
+    {
+        if(!Days[I].Observed) continue;
+        ++N;
+        Sum+=Days[I].Signal;
+    }
+    if(N<5) return 0;
+    return (Sum * (Sum>=0 ? Rules.Bonus : Rules.Penalty)) / 7000;
+}
 
 function int MemberIndex(int Formation, int Serial)
 {
