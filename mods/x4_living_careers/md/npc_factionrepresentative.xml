@@ -12,8 +12,11 @@
       <do_if value="not md.LivingCareers.Service.$Active and md.LivingCareers.Service.$Lease?">
         <add_player_choice section="cLivingCareers_Home" text="{1950311,169}" tooltip="md.LivingCareers.Service.$Lease.$Status" selectable="false"/>
       </do_if>
+      <do_elseif value="not md.LivingCareers.Service.$Active and $LCFile and $LCFile.$BarredUntil? and player.age lt $LCFile.$BarredUntil">
+        <add_player_choice section="cLivingCareers_Home" text="{1950311,228}.[$LCFile.$BarredUntil.formatted.default]" tooltip="{1950311,212}.[$LCFile.$BarredUntil.formatted.default]" selectable="false"/>
+      </do_elseif>
       <do_elseif value="not md.LivingCareers.Service.$Active">
-        <add_player_choice_sub section="cLivingCareers_Terms" text="{1950311,1}" tooltip="{1950311,81}"
+        <add_player_choice_sub section="cLivingCareers_Terms" text="if $LCFile and $LCFile.$BarredUntil? then {1950311,229} else {1950311,1}" tooltip="{1950311,81}"
           selectable="faction.player.relation.{$Faction.relationto.{faction.player}}.uivalue ge 10"/>
       </do_elseif>
       <do_elseif value="$Faction == md.LivingCareers.Service.$Employer">
@@ -33,7 +36,7 @@
     <do_elseif value="event.param == 'cLivingCareers_Terms'">
       <add_player_choice section="cLivingCareers_Terms" text="{1950311,87}" tooltip="{1950311,81}" selectable="false"/>
       <add_player_choice section="cLivingCareers_Terms" text="{1950311,88}" tooltip="{1950311,89}" selectable="false"/>
-      <add_player_choice_sub section="cLivingCareers_Join" text="{1950311,90}" tooltip="{1950311,89}" choiceparam="[$LCSerial,'request']" selectable="player.container.isclass.station and player.container.trueowner == $Faction"/>
+      <add_player_choice_sub section="cLivingCareers_Join" text="{1950311,90}" tooltip="{1950311,89}" choiceparam="[$LCSerial,'request']" selectable="player.container.isclass.station and player.container.trueowner == $Faction and (not $LCFile or not $LCFile.$Sanction? or $LCFile.$Sanction lt 2 or $LCFile.$BarredUntil?)"/>
       <add_player_choice_sub section="cLivingCareers_Join" text="{1950311,91}" tooltip="{1950311,92}" choiceparam="[$LCSerial,'personal']"/>
       <add_player_choice_sub section="cLivingCareers_Join" text="{1950311,168}" choiceparam="[$LCSerial,'reserve']"/>
       <add_player_choice_return text="{1002,20}" position="bottom_right"/>
@@ -50,10 +53,57 @@
     </do_elseif>
     <do_elseif value="event.param == 'cLivingCareers_Record' and @$LCFile">
       <add_player_choice section="cLivingCareers_Record" text="{1950311,95}.[md.LivingCareers.Service.$Ranks.{$LCFile.$Rank},$LCFile.$XP]" selectable="false"/>
-      <add_player_choice section="cLivingCareers_Record" text="{1950311,96}.[$LCFile.$Success,$LCFile.$Partial,$LCFile.$Kills]" selectable="false"/>
+      <add_player_choice_sub section="cLivingCareers_Dossier" text="{1950311,96}.[$LCFile.$Success,$LCFile.$Partial,$LCFile.$Kills]" tooltip="{1950311,226}"/>
       <add_player_choice_sub section="cLivingCareers_Merits" text="{1950311,196}" tooltip="{1950311,97}.[$LCFile.$Hours.formatted.default]"/>
       <add_player_choice_sub section="cLivingCareers_Pay" text="{1950311,98}"/>
       <add_player_choice_sub section="cLivingCareers_History" text="{1950311,99}" choiceparam="0"/>
+      <add_player_choice_return text="{1002,20}" position="bottom_right"/>
+    </do_elseif>
+    <do_elseif value="event.param == 'cLivingCareers_Dossier' and @$LCFile">
+      <add_player_choice section="cLivingCareers_Dossier" text="{1950311,230}.[md.LivingCareers.Service.$Ranks.{$LCFile.$Highest}]" selectable="false"/>
+      <add_player_choice section="cLivingCareers_Dossier" text="{1950311,231}.[$LCFile.$Tours,$LCFile.$Cancelled]" selectable="false"/>
+      <add_player_choice_sub section="cLivingCareers_Awards" text="{1950311,220}"/>
+      <add_player_choice_sub section="cLivingCareers_Conduct" text="if $LCFile.$Sanction? then {1950311,215} else {1950311,214}"/>
+      <add_player_choice_return text="{1002,20}" position="bottom_right"/>
+    </do_elseif>
+    <do_elseif value="event.param == 'cLivingCareers_Awards' and @$LCFile">
+      <set_value name="$LCTitles" exact="[{1950311,221},{1950311,222},{1950311,223},{1950311,224}]"/>
+      <set_value name="$LCNotes" exact="[{1950311,232},{1950311,233},{1950311,234},{1950311,235}]"/>
+      <do_for_each name="$LCAward" in="[1,2,3,4]">
+        <do_if value="$LCFile.$Awards? and $LCFile.$Awards.{$LCAward}?">
+          <add_player_choice section="cLivingCareers_Awards" text="$LCTitles.{$LCAward}"
+            tooltip="{1950311,236}.[$LCFile.$Awards.{$LCAward}.{1}.formatted.default,$LCNotes.{$LCAward}]" selectable="false"/>
+        </do_if>
+        <do_else>
+          <add_player_choice section="cLivingCareers_Awards" text="{1950311,227}.[$LCTitles.{$LCAward}]" tooltip="$LCNotes.{$LCAward}" selectable="false"/>
+        </do_else>
+      </do_for_each>
+      <add_player_choice_return text="{1002,20}" position="bottom_right"/>
+    </do_elseif>
+    <do_elseif value="event.param == 'cLivingCareers_Conduct' and @$LCFile">
+      <do_if value="$LCFile.$Sanction?">
+        <set_value name="$LCRulings" exact="[{1950311,209},{1950311,210},{1950311,211}.[md.LivingCareers.Service.$Ranks.{$LCFile.$Rank}],{1950311,237}]"/>
+        <add_player_choice section="cLivingCareers_Conduct" text="$LCRulings.{$LCFile.$Sanction}" selectable="false"/>
+        <add_player_choice section="cLivingCareers_Conduct" text="{1950311,238}.[$LCFile.$Evidence.{3},$LCFile.$Evidence.{7}]" tooltip="{1950311,208}.[$LCFile.$Evidence.{3}]" selectable="false"/>
+        <do_if value="$LCFile.$BarredUntil?">
+          <add_player_choice section="cLivingCareers_Conduct" text="{1950311,228}.[$LCFile.$BarredUntil.formatted.default]" tooltip="{1950311,212}.[$LCFile.$BarredUntil.formatted.default]" selectable="false"/>
+        </do_if>
+        <do_else>
+          <set_value name="$LCTime" exact="[0s, $LCFile.$ReviewHours - $LCFile.$Hours].max"/>
+          <set_value name="$LCWins" exact="[0, $LCFile.$ReviewWins - $LCFile.$Success].max"/>
+          <add_player_choice section="cLivingCareers_Conduct" text="{1950311,216}.[$LCWins,$LCTime.formatted.default]" selectable="false"/>
+          <do_if value="$LCFile.$Sanction ge 2 and md.LivingCareers.Service.$Active and $Faction == @md.LivingCareers.Service.$Employer">
+            <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,217}" tooltip="{1950311,239}"
+              choiceparam="[$LCSerial,'review',$LCFile.$Incident]" selectable="$LCTime == 0s and $LCWins == 0"/>
+          </do_if>
+          <do_elseif value="$LCFile.$Sanction == 1">
+            <add_player_choice section="cLivingCareers_Conduct" text="{1950311,240}" selectable="false"/>
+          </do_elseif>
+        </do_else>
+      </do_if>
+      <do_else>
+        <add_player_choice section="cLivingCareers_Conduct" text="{1950311,214}" selectable="false"/>
+      </do_else>
       <add_player_choice_return text="{1002,20}" position="bottom_right"/>
     </do_elseif>
     <do_elseif value="event.param == 'cLivingCareers_Merits' and @$LCFile">
@@ -106,7 +156,7 @@
       </do_else>
       <do_if value="md.LivingCareers.Service.$Post ge 2 and not md.LivingCareers.Service.$Recall?">
         <add_player_choice_sub section="cLivingCareers_Postings" text="{1950311,186}" tooltip="{1950311,187}"
-          selectable="not md.LivingCareers.Service.$Mandate? and not @md.LivingCareers.Service.$WingOffer
+          selectable="(not $LCFile.$Sanction? or $LCFile.$Sanction lt 2) and not md.LivingCareers.Service.$Mandate? and not @md.LivingCareers.Service.$WingOffer
             and (not @md.LivingCareers.Service.$DutyOpen or (not @md.LivingCareers.Service.$Milestone and not @md.LivingCareers.Service.$Useful and not md.LivingCareers.Service.$Gunner?))"/>
       </do_if>
       <add_player_choice_return text="{1002,20}" position="bottom_right"/>
@@ -147,16 +197,19 @@
         <add_player_choice section="cLivingCareers_Post" text="{1950311,112}.[md.LivingCareers.Service.$Ranks.{$LCNext},md.LivingCareers.Service.$Thresholds.{$LCNext},md.LivingCareers.Service.$Reputations.{$LCNext}]"
           tooltip="if $LCNext == 2 then {1950311,113} else (if $LCNext == 3 then {1950311,114} else (if $LCNext == 4 then {1950311,133} else {1950311,115}))" selectable="false"/>
       </do_if>
-      <do_if value="md.LivingCareers.Service.$Post == 1">
+      <do_if value="$LCFile.$Sanction? and $LCFile.$Sanction ge 2">
+        <add_player_choice_sub section="cLivingCareers_Conduct" text="{1950311,215}" tooltip="{1950311,239}"/>
+      </do_if>
+      <do_elseif value="md.LivingCareers.Service.$Post == 1">
         <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,116}" tooltip="{1950311,117}"
           selectable="$LCFile.$Rank ge 2 and @md.LivingCareers.Service.$Commander.isoperational" choiceparam="[$LCSerial,'post']"/>
-      </do_if>
-      <do_if value="md.LivingCareers.Service.$Post == 2">
+      </do_elseif>
+      <do_elseif value="md.LivingCareers.Service.$Post == 2">
         <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,127}" tooltip="{1950311,128}"
           selectable="$LCFile.$Rank ge 3 and md.LivingCareers.Service.$Personal and @md.LivingCareers.Service.$DutyOpen
             and @md.LivingCareers.Service.$Standing ge 15 and not @md.LivingCareers.Service.$WingOffer"
           choiceparam="[$LCSerial,'wing',md.LivingCareers.Service.$Revision]"/>
-      </do_if>
+      </do_elseif>
       <add_player_choice_return text="{1002,20}" position="bottom_right"/>
     </do_elseif>
     <do_elseif value="event.param == 'cLivingCareers_Ship' and $Faction == @md.LivingCareers.Service.$Employer">
@@ -172,6 +225,9 @@
         <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,165}" selectable="not @$LCAsset.$Withdrawn"
           choiceparam="[$LCSerial,'return',$LCAsset.$Number]"/>
       </do_if>
+      <do_elseif value="$LCFile.$Sanction? and $LCFile.$Sanction ge 2">
+        <add_player_choice_sub section="cLivingCareers_Conduct" text="{1950311,215}" tooltip="{1950311,239}"/>
+      </do_elseif>
       <do_elseif value="md.LivingCareers.Service.$Post gt 2">
         <add_player_choice section="cLivingCareers_Ship" text="{1950311,205}" selectable="false"/>
       </do_elseif>

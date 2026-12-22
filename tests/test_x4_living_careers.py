@@ -453,6 +453,75 @@ class LivingCareersTests(unittest.TestCase):
         self.assertEqual([n.get("ref") for n in step.iter("run_actions")], ["Accrue", "Settle", "Accrue"])
         self.assertEqual([n.get("value") for n in step.iter("param")], ["$First", "$Span - $First"])
 
+    def test_ambiguous_identity_never_authorises_fire_or_the_handoff(self):
+        reader = ET.tostring(self.library("ReadOrder"), encoding="unicode")
+        for guard in ("@$T.owner != @$T.trueowner", "$Threat.owner == $Threat.trueowner",
+                      "@$Ship.owner != Service.$Employer"):
+            self.assertIn(guard, reader)
+        hit = self.md.find(".//cue[@name='Hit']//check_value").get("value")
+        self.assertIn("$SeenTarget.owner == $Opponent and $SeenTarget.trueowner == $Opponent", hit)
+        for guard in (self.exact(self.library("FlightAccess"), "Service.$Cleared"),
+                      self.library("Launch").find("do_if").get("value"),
+                      self.library("Dispatch").find("do_if").get("value")):
+            self.assertIn("ishostileto.{faction.player}", guard)
+            self.assertIn("uivalue ge 10", guard)
+        change = next(n for n in self.library("ObserveDuty").findall("do_elseif") if "20s" in n.get("value"))
+        self.assertIn("not @$R.$Front and $R.$Type != 'Intercept'", change.get("value"))
+
+    def test_no_discipline_without_repeated_attributed_fire_after_warning(self):
+        fire = self.md.find(".//cue[@name='FriendlyFire']")
+        for token in ("@$DutyOpen", "event.param == @$Commander", "$Commander.trueowner == $Employer",
+                      "@player.target == $Commander", "$Commander.lastattacker == player.controlled",
+                      "not $Commander.mayattack.{player.ship}", "not $MissingSince?", "not $PendingChange?"):
+            self.assertIn(token, fire.find("conditions/check_value").get("value"))
+        paths = list(fire.iter("run_actions"))
+        self.assertEqual([n.get("ref") for n in paths], ["FlightAccess", "ReadOrder", "Sanction"])
+        self.assertEqual(self.md.findall(".//run_actions[@ref='Sanction']"), [paths[-1]])
+        warning = next(n for n in fire.iter("do_if") if n.find("show_help") is not None)
+        self.assertIn("$FireWarning.$Revision != $Revision", warning.get("value"))
+        self.assertIsNone(warning.find(".//run_actions"))
+        repeat = fire.find(".//do_elseif")
+        self.assertIn("$FireWarning.$Last + 2s", repeat.get("value"))
+        self.assertIn("$FireWarning.$Hits ge 3", repeat.find("do_if").get("value"))
+        self.assertIn("$FireWarning.$Start + 10s", repeat.find("do_if").get("value"))
+        self.assertIsNotNone(self.md.find(".//cue[@name='Restore']//remove_value[@name='$FireWarning']"))
+        self.assertIsNotNone(self.library("Conclude").find(".//remove_value[@name='Service.$FireWarning']"))
+
+    def test_review_uses_distinct_episodes_and_earned_flight_time(self):
+        decision = self.library("Sanction").find("do_if")
+        self.assertIn("not Service.$Ledger.$Keys.indexof.{Service.$Episode}", decision.get("value"))
+        self.assertIn("$D.$Success + (if $D.$Sanction == 1 then 1 else 2)", self.exact(decision, "$D.$ReviewWins"))
+        self.assertIn("$D.$Hours + (if $D.$Sanction == 1 then 30min else 60min)", self.exact(decision, "$D.$ReviewHours"))
+        self.assertEqual(self.exact(decision, "$D.$BarredUntil"), "player.age + 120min")
+        self.assertEqual(self.exact(decision, "$D.$Rank"), "[1, $D.$Rank - 1].max")
+        self.assertIsNone(decision.find(".//set_value[@name='$D.$Highest']"))
+        self.assertIsNone(decision.find(".//set_value[@name='$D.$XP']"))
+        review = self.md.find(".//cue[@name='Personnel']/actions/do_if").get("value")
+        for token in ("@event.param.{4} == $File.$Incident", "$File.$Success ge $File.$ReviewWins",
+                      "$File.$Hours ge $File.$ReviewHours", "$File.$Sanction ge 2"):
+            self.assertIn(token, review)
+        for name in ("Review", "RequestFighter"):
+            self.assertIn("$Sanction lt 2", self.library(name).find("do_if").get("value"))
+        hire = self.md.find(".//cue[@name='Toggle']/actions/do_if").get("value")
+        self.assertIn("player.age ge $Files.{event.param.owner}.$BarredUntil", hire)
+        self.assertIn("not $Lease?", hire)
+
+    def test_awards_are_once_per_employer_and_never_grant_money_or_grade(self):
+        titles = self.library("Distinction")
+        guard = titles.findall("do_if")[1]
+        self.assertEqual(guard.get("value"), "not Service.$File.$Awards.{$Award}?")
+        self.assertEqual(self.exact(guard, "Service.$File.$Awards.{$Award}"),
+                         "[player.age,Service.$Contract,Service.$Revision]")
+        self.assertEqual([n.get("ref") for n in titles.iter("run_actions")], ["Record"])
+        awards = self.md.findall(".//run_actions[@ref='Distinction']/param")
+        self.assertEqual(sorted(n.get("value") for n in awards), ["1", "2", "3", "4"])
+        returned = next(n for n in self.library("EndRecall").iter("do_if")
+                        if n.find("run_actions[@ref='Distinction']") is not None)
+        self.assertIn("not @player.autopilottarget", returned.get("value"))
+        self.assertIn("$Approach le 90s", returned.get("value"))
+        self.assertIn("@Service.$ThreatenedConvoy == Service.$Revision",
+                      ET.tostring(self.library("Conclude"), encoding="unicode"))
+
     def test_research_probe_operates_only_on_a_new_hull(self):
         game = ET.parse(CAREERS / "LivingCareers.xml")
         probe = ET.parse(MODS / "x4_living_careers_probe" / "md" / "LivingCareersProbe.xml")
