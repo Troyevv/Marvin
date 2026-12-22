@@ -924,7 +924,6 @@ class RuntimePanel(QObject):
             if previous.get("game") == "x4" and previous.get("action") == "gaming_action":
                 self.operationDetails(previous["operation_id"])
         if self.media_dirty is not None and "media-view" not in self.pending and self.media_dirty.is_set():
-            self.media_dirty.clear()
             self.media_host.sync(None)
         self.flight_host.update()
         self.gameplay.poll(t)

@@ -185,7 +185,9 @@ def record(panel,variants,folder):
     panel.preference("animations",True)
     panel.preference("mediaMotion",True)
     def change(n):
-        panel.media.accept(dict(variants[n],stamp=round(time.time()*1000),duration=268000+1000*n))
+        current = panel.media.data
+        seq = current.get("trackRevision",0) + (variants[n]["title"] != current.get("title"))
+        panel.media.accept(dict(variants[n],trackRevision=seq,stamp=round(time.time()*1000),duration=268000+1000*n))
     def show(n):
         change(n)
         toast.present(False)

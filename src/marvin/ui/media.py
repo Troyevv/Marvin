@@ -129,64 +129,6 @@ def foreground():
 PLAYING_POSITION_MS = 6000
 
 
-class TrackChange:
-    """Join independently published GSMTC timeline and title changes once."""
-
-    def __init__(self):
-        self.identity = None
-        self.timeline = None
-        self.pending = ''
-        self.until = 0
-
-    def observe(self, data, now, valid, direction=0):
-        # Keep the last usable values through transient empty metadata/timelines.
-        title = data.get('title')
-        identity = (title, data.get('artist')) if title else None
-        changed = bool(identity and self.identity and identity != self.identity)
-        new_title = changed and title != self.identity[0]
-        if identity:
-            self.identity = identity
-        if now > self.until:
-            self.pending = ''
-        boundary = False
-        if valid:
-            stamp, duration, position = data['stamp'], data['duration'], data['position']
-            if self.timeline:
-                last, length, point = self.timeline
-                boundary = stamp >= last and (duration != length or
-                                              (position <= 3000 and point > position + 750))
-                # During a burst Windows may reuse the same near-zero timeline
-                # for several different titles. Only a confirmed start can
-                # carry that evidence forward, never an arbitrary title edit.
-                if new_title and data.get('playing') and position <= 3000 and point <= 3000:
-                    boundary |= (stamp > last and position <= point or
-                                 stamp >= last and self.pending in ('start', 'consumed'))
-                # An unrelated seek invalidates evidence from an earlier reset.
-                advance = (stamp - last) * (data.get('rate') or 1) if data.get('playing') else 0
-                if stamp >= last and not boundary and abs(position - point - advance) > 1500:
-                    self.pending = ''
-            if not self.timeline or stamp >= self.timeline[0]:
-                self.timeline = stamp, duration, position
-        # A local skip may already have consumed the new title. Discard its
-        # trailing timeline so a later metadata correction cannot reuse it.
-        if self.pending == 'consumed' and boundary and not changed:
-            self.pending = 'start'
-            return False
-        if (changed and (direction or boundary or self.pending == 'timeline')
-                or boundary and self.pending == 'title'):
-            self.pending = 'consumed' if direction and not boundary and self.pending != 'timeline' else 'start'
-            self.until = now + 4000
-            return True
-        # A late artist credit must not consume a confirmed start or prime
-        # a second notification for the trailing timeline of the same skip.
-        if changed and not new_title and self.pending in ('start', 'consumed'):
-            return False
-        if changed or boundary:
-            self.pending = 'title' if changed else 'timeline'
-            self.until = now + 4000
-        return False
-
-
 class MediaHost(QObject):
     changed = Signal()
     shortcutsChanged = Signal()
@@ -220,7 +162,7 @@ class MediaHost(QObject):
         self.transition = {}
         self.confirmed = None
         self.refresh_view = True
-        self.track_change = TrackChange()
+        self.requested_revision = -1
         self.skip = None
         self.volume_request = 0
         self.volume_handled = 0
@@ -356,8 +298,27 @@ class MediaHost(QObject):
         return False
 
     def sync(self, revision):
-        if self.refresh_view or revision != self.revision:
-            self.panel.request("media", {"action":"view"}, self.accept, key="media-view", trusted=True)
+        if revision is not None:
+            if not self.refresh_view and revision <= self.revision:
+                return
+            self.requested_revision = max(self.requested_revision, revision)
+        if "media-view" in self.panel.pending or self.panel.closed:
+            return
+        if self.panel.media_dirty is not None:
+            self.panel.media_dirty.clear()
+        self.panel.request("media", {"action":"view"}, self.receive_view, key="media-view", trusted=True)
+
+    def receive_view(self, data):
+        # The panel coalesces equal request keys. Remember notifications that
+        # arrived during the read and drain them when the key is released.
+        wanted, self.requested_revision = self.requested_revision, -1
+        revision = data.get("revision", -1)
+        superseded = 0 <= revision < wanted
+        if not superseded:
+            self.accept(data)
+        dirty = self.panel.media_dirty
+        if superseded or (dirty is not None and dirty.is_set()):
+            self.sync(None)
 
     def allowed(self):
         prefs = self.panel.prefs
@@ -388,75 +349,86 @@ class MediaHost(QObject):
         self._presentation(data)
         self.changed.emit()
 
+    def _notification(self, data, status):
+        """Decide whether to start a new deadline. Never filter card content."""
+        source = data["source"]
+        old = self.confirmed
+        self.confirmed = data
+        playing = status == "PLAYING"
+        if not old or old.get("source") != source:
+            self.skip = None
+            if old and old.get("sources") == [] and playing:
+                return "start", 0
+            return "", 0
+        if old.get("status") in ("STOPPED", "CLOSED", "OPENED"):
+            return ("start" if playing else ""), 0
+
+        # A command is only a hint for the slide direction. The session owns
+        # the transition, even if several titles were folded into one read.
+        direction = 0
+        if self.skip:
+            ticket, origin, rev, expiry, sign = self.skip
+            if self.clock() > expiry or old.get("token") != origin:
+                self.skip = None
+            elif self.revision > rev and data.get("token") != origin:
+                direction = sign
+                self.skip = None
+        previous = old.get("trackRevision", 0)
+        if previous and data.get("trackRevision", 0) > previous:
+            return "track", direction
+        if playing != bool(old.get("playing")):
+            return ("resume" if playing else "pause"), 0
+        return "", 0
+
     def _presentation(self, data):
         if not self.allowed():
             self.suppress()
         source = data.get("source")
         status = data.get("status", "PLAYING" if data.get("playing") else "PAUSED")
-        if data.get("error") or status == "CHANGING" or (not source and data.get("sources")):
+        if data.get("error") or (not source and data.get("sources")):
             return
-        old = self.confirmed
-        self.confirmed = data
-        same = old and source and old.get("source") == source
-        if not same or status not in ("PLAYING", "PAUSED"):
-            self.track_change = TrackChange()
+        if not source or status not in ("PLAYING", "PAUSED", "CHANGING"):
+            self.confirmed = data
             self.skip = None
-        if not source or status not in ("PLAYING", "PAUSED"):
             self.suppress()
-            self.skip = None
             return
 
+        if status == "CHANGING":
+            # Titles can arrive before the new playback state. Keep the last
+            # confirmed transport state and consume no notification yet.
+            if not data.get("title"):
+                return
+            data = dict(data, playing=self.card.get("playing",False))
+            reason, direction = "", 0
+        else:
+            reason, direction = self._notification(data, status)
+        self.transition = dict(reason=reason, direction=direction)
+        self._update_card(data, reason, direction)
+
+    def _update_card(self, data, reason, direction):
+        card = {k: data.get(k) for k in ("source", "title", "artist", "cover", "tones",
+                                         "duration", "position", "stamp", "rate", "playing")}
+        if not reason and all(self.card.get(k) == v for k,v in card.items()):
+            return
         now = self.clock()
-        stamp = data.get("stamp") or 0
-        age = time.time()*1000 - stamp
+        age = time.time()*1000 - (data.get("stamp") or 0)
         position, duration = data.get("position"), data.get("duration")
-        playing = status == "PLAYING"
-        rate = data.get("rate") or 1
+        playing = data.get("playing")
         freshness = PLAYING_POSITION_MS if playing else 4000
         valid = (duration and duration > 0 and position is not None and 0 <= position <= duration
                  and -1000 <= age < freshness)
-        point = min(duration, position + (max(0, age)*rate if playing else 0)) if valid else None
-        reason, direction = "", 0
-        # A token can also rotate when only the mixer changes.
-        if same and self.skip:
-            ticket, origin, rev, expiry, sign = self.skip
-            if now > expiry or old.get("token") != origin:
-                self.skip = None
-            elif self.revision > rev and data.get("token") != origin:
-                direction = sign
-                self.skip = None
-        track_changed = self.track_change.observe(data, now, valid, direction)
-        if not track_changed:
-            direction = 0
-        if same:
-            if old.get("status") in ("STOPPED", "CLOSED", "OPENED"):
-                reason = "start" if playing else ""
-            elif track_changed:
-                reason = "track"
-            elif playing != bool(old.get("playing")):
-                reason = "resume" if playing else "pause"
-        elif old is not None and not old.get("source") and old.get("sources") == [] and playing:
-            reason = "start"
-        elif old and old.get("source") and not any(
-                s["id"] == old["source"] for s in data.get("sources", ())):
-            self.suppress()
-            return
-
-        self.transition = dict(reason=reason, direction=direction)
-        # Do not publish a new animation target for mixer or revision noise.
-        card = {k: data.get(k) for k in ("source", "title", "artist", "cover", "tones",
-                                         "duration", "position", "stamp", "rate", "playing")}
-        if reason or not same or any(self.card.get(k) != v for k, v in card.items()):
-            self.card = dict(card, reason=reason, direction=direction, at=now, point=point,
-                             validUntil=now+freshness-age if playing and valid else None)
-            # Reverse a closing window before its last animation sample can
-            # retire the Loader. A new Loader reads the snapshot on creation.
-            if reason and self.allowed():
-                live = self.toast.isVisible() and not self.toast.property("example")
-                self.show(False, False)
-                if not live:
-                    return
-            self.compactChanged.emit()
+        advance = max(0,age)*(data.get("rate") or 1) if playing else 0
+        point = min(duration, position + advance) if valid else None
+        self.card = dict(card, reason=reason, direction=direction, at=now, point=point,
+                         validUntil=now+freshness-age if playing and valid else None)
+        # Reverse closing before the Loader can retire. A newly created
+        # Loader reads this snapshot directly and needs no second signal.
+        if reason and self.allowed():
+            live = self.toast.isVisible() and not self.toast.property("example")
+            self.show(False, False)
+            if not live:
+                return
+        self.compactChanged.emit()
 
     @Slot(str, "QVariantMap")
     def send(self, action, fields):
