@@ -58,9 +58,32 @@ test -e /root/transition/upgrade.py
 cd /root/transition
 sqv --keyring marvin.pgp --signature-file UPDATE.sig UPDATE
 sha256sum --strict -c UPDATE >/dev/null
+# Inject one failure after publishing in this test process only. Prove
+# recovery and read the actual report through 0.1.3 without a root grant.
+"$current/python/bin/python3.12" -IB - <<'FAULT'
+import sys
+from pathlib import Path
+sys.path.insert(0,"/root/transition")
+import upgrade
+step = upgrade.Progress.step
+def fault(progress, stage):
+    step(progress, stage)
+    if stage == "identity":
+        raise RuntimeError("PRIVATE_MARKER_MUST_NOT_LEAK")
+upgrade.Progress.step = fault
+try:
+    upgrade.main("192.168.1.123/24", Path("/root/id").read_text())
+except RuntimeError as error:
+    assert str(error) == "PRIVATE_MARKER_MUST_NOT_LEAK"
+else:
+    raise AssertionError("fault not reached")
+FAULT
+sha256sum --strict -c /root/baseline
+test "$(readlink "$current")" = 634d5267e540750e7755cdd791e33c8b04bf4b7c4c1b9f599c7c05e54b66d438
+systemctl reset-failed marvin-server marvin-tunnel
 "$current/python/bin/python3.12" -IB /root/check_admin.py transition
 for attempt in {1..230}; do
-    if test -f /opt/marvin-server/qa-transition.json && ! grep -q '"state": "running"' /opt/marvin-server/qa-transition.json; then break; fi
+    if grep -qs '"state": "succeeded"' /opt/marvin-server/qa-transition.json; then break; fi
     if systemctl is-failed --quiet qa-transition.service; then break; fi
     sleep 1
 done

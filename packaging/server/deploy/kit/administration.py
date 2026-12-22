@@ -338,12 +338,19 @@ print(read_file(Path('/var/lib/marvin-server/admin/owner-verifier')).hex())
     units()
     administration(admin=True)
     core.ctl("restart", "marvin-review.service")
-    for attempt in range(20):
+    wait_mobile(address)
+
+
+def wait_mobile(address):
+    # Type=exec confirms the interpreter started. The reviewer may still be
+    # importing modules or waiting for the first DHCP lease. Fail closed on TLS.
+    deadline = time.monotonic() + 120
+    while True:
         try:
             tls.check(address, 18446, "/v1/owner/shell", {200}, "mobile-ca.crt")
             return
-        except subprocess.CalledProcessError:
-            if attempt == 19:
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 7 or time.monotonic() >= deadline:
                 raise
             time.sleep(.5)
 

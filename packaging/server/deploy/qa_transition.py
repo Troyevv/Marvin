@@ -166,8 +166,9 @@ def update(network, device, progress):
         files += [core.CONFIG / name for name in ("review.json", "administration.env", "mobile.crt",
                                                    "mobile.key", "mobile-verifier", "mobile-ca.crt")]
         files += [BASE / "mobile-ca.crt", core.UNITS / "marvin-review.service"]
-        before = {p: (p.read_bytes(), stat.S_IMODE(p.stat().st_mode)) if p.exists() else None for p in files}
+        files += [STATE / "admin-update", BASE / "admin-update-014.json"]
         check(all(not p.is_symlink() and (not p.exists() or p.stat().st_uid == 0) for p in files))
+        before = {p: (p.read_bytes(), stat.S_IMODE(p.stat().st_mode)) if p.exists() else None for p in files}
         updated = admin.upgrade(record, info, staged=tree, progress=progress)
         granted = False
         try:
@@ -238,11 +239,11 @@ with closing(sql.connect("file:/var/lib/marvin-server/state/core.sqlite?mode=ro"
             raise
 
 
-if __name__ == "__main__":
+def main(network, device):
     check(os.geteuid() == 0 and ROOT.parent == Path("/root") and ROOT.stat().st_uid == 0)
     progress = Progress()
     try:
-        update(*sys.argv[1:], progress=progress)
+        update(network, device, progress=progress)
     except BaseException as exc:
         progress.fail(exc)
         state = "needs_review"
@@ -256,3 +257,7 @@ if __name__ == "__main__":
         finally:
             progress.write(state)
         raise
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

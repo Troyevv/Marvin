@@ -106,6 +106,20 @@ class AdministrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 admin.lan_address(value)
 
+    def test_mobile_cold_start_and_permanent_failures(self):
+        import subprocess
+        refused = subprocess.CalledProcessError(7, ["curl"])
+        with (patch.object(admin.tls, "check", side_effect=[refused] * 24 + [None]) as probe,
+              patch.object(admin.time, "sleep")):
+            admin.wait_mobile("192.168.1.123")
+            self.assertEqual(probe.call_count, 25)
+        for error in (subprocess.CalledProcessError(60, ["curl"]), refused):
+            with (patch.object(admin.tls, "check", side_effect=error) as probe,
+                  patch.object(admin.time, "monotonic", side_effect=[0, 121]),
+                  self.assertRaises(subprocess.CalledProcessError)):
+                admin.wait_mobile("192.168.1.123")
+            self.assertEqual(probe.call_count, 1)
+
     def test_mobile_health_uses_real_interface(self):
         with patch.object(admin.tls, "run", return_value="200") as curl:
             admin.tls.check("192.168.1.123", 18446, "/v1/owner/shell", {200})

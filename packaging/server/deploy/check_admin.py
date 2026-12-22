@@ -1,5 +1,6 @@
 """Only in the disposable Debian CI guest. Exercise the signed installer and real systemd."""
 import asyncio
+import json
 from contextlib import asynccontextmanager
 import os
 from pathlib import Path
@@ -174,6 +175,19 @@ async def reproduce():
             return r.structuredContent["data"]
         info=await call("get_info")
         print(info["device_id"],info["sources"],flush=True)
+        read = await call("run_command", dict(command="id -un && cat /opt/marvin-server/qa-transition.json",
+                                              cwd="/", timeout_seconds=20, idempotency_key="vm-report"))
+        for _ in range(60):
+            report = await call("get_shell_operation", dict(operation_id=read["operation_id"]))
+            if report["state"] not in ("approved", "running"):
+                break
+            await asyncio.sleep(.2)
+        assert report["exit_code"] == 0
+        user, raw = report["stdout"].split("\n", 1)
+        assert user == "marvin-shell" and "PRIVATE_MARKER" not in raw
+        assert json.loads(raw)["state"] == "rollback_verified"
+        assert json.loads(raw)["failure"] == {"stage": "identity", "reason": "internal"}
+        print("Rollback verified via unprivileged 0.1.3 MCP", flush=True)
         script = """set -eu
 cd /root/transition
 systemd-run --quiet --unit=qa-transition --on-active=10s --timer-property=AccuracySec=1s --property=RuntimeMaxSec=540s --property=UMask=0077 --property=WorkingDirectory=/root/transition /opt/marvin-server/current/python/bin/python3.12 -IB /root/transition/upgrade.py 192.168.1.123/24 """ + info["device_id"] + "\n"
