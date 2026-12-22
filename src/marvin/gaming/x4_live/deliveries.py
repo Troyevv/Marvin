@@ -21,17 +21,22 @@ class Route(SupplyGoal):
                            destination_station_id=self.destination_station_id, ware_id=self.ware_id)
 
 
-class Journey(Model):
+class Intent(Model):
     leg: Transfer
-    stage: Literal["approval", "sending", "loading", "aboard", "transit", "unloading"]
-    operation: OperationId
-    order: ObjectID | None = None
     cargo: Position
     station: Position
     transport: Key
     volume: Position
+    request_key: Key | None = None
+
+
+class Journey(Intent):
+    stage: Literal["approval", "sending", "loading", "aboard", "transit", "unloading"]
+    operation: OperationId
+    order: ObjectID | None = None
     missing: int = 0
     in_space: bool = False
+    pickup: "Journey | None" = None
 
     @property
     def loading(self):
@@ -47,6 +52,7 @@ class Entry(Model):
     message: str
     operation: str = ""
     order: str = ""
+    leg: Transfer | None = None
 
 
 class Delivery(Model):
@@ -66,24 +72,45 @@ class Delivery(Model):
     shortfall: Position | None = None
     delivered: Position = 0
     trips: dict[ObjectID, Journey] = Field(default_factory=dict)
-    history: list[Entry] = Field(default_factory=list, max_length=64)
+    intent: Intent | None = None
+    history: list[Entry] = Field(default_factory=list)
+    archives: list[OperationId] = Field(default_factory=list)
+    recovering: bool = False
     problems: dict[ObjectID, str] = Field(default_factory=dict)
 
     @property
     def closed(self):
-        return self.state in ("completed", "stopped", "interrupted")
+        return self.state in ("completed", "stopped")
 
     def record(self, message, trip=None):
-        self.history = [Entry(at=int(time.time()), message=message, operation=trip.operation if trip else "",
-                              order=(trip.order or "") if trip else "")] + self.history[:63]
+        self.history.insert(0, Entry(at=int(time.time()), message=message, operation=trip.operation if trip else "",
+                                     order=(trip.order or "") if trip else "", leg=trip.leg if trip else None))
 
     def halt(self, state, reason, trip=None):
         self.state, self.reason = state, reason
+        if self.closed or state == "review":
+            self.recovering = False
         self.record(reason, trip)
 
     def same_world(self, point):
         return (point.world() == (self.campaign, self.branch, self.session)
                 and point.stream_epoch == self.epoch)
+
+    def bind(self, operation):
+        intent = self.intent
+        key = intent.leg.subject
+        prior = self.trips.get(key)
+        if prior and (prior.stage != "aboard" or intent.leg.arguments.from_id != key):
+            raise ValueError("conflict")
+        trip = Journey(**intent.model_dump(), operation=operation, stage="approval", pickup=prior)
+        self.trips[key] = trip
+        self.intent = None
+        return trip
+
+    def rejected(self, ship):
+        trip = self.trips.pop(ship)
+        if trip.pickup:
+            self.trips[ship] = trip.pickup
 
     def update_stock(self, rows):
         inventory = stock(rows, self.route.destination_station_id, self.route.ware_id)
@@ -99,7 +126,7 @@ class Delivery(Model):
 
     def finish(self):
         need = self.need()
-        if self.state != "active" or need is None or need > 0:
+        if self.recovering or self.state not in ("active", "paused") or need is None or need > 0:
             return
         if all(t.stage == "aboard" for t in self.trips.values()):
             reason = "Целевой запас достигнут."
@@ -172,8 +199,11 @@ def propose(jobs, job, ship, rows):
             return None
         demand = min(demand, own.amount)
     for other in jobs:
-        if other.closed or other.source != job.source or other.epoch != job.epoch or other.session != job.session:
+        if other.closed or other.source != job.source or other.campaign != job.campaign:
             continue
+        if other is not job and other.intent and other.intent.leg.subject == ship:
+            job.problems[ship] = "allocated"
+            return None
         for key, trip in other.trips.items():
             if trip is own:
                 continue

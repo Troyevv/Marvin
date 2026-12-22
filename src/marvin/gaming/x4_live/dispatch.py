@@ -6,24 +6,16 @@ from threading import RLock
 import time
 from uuid import uuid4
 
-from pydantic import Field
-
-from marvin.core.config import Model
 from ..protocol.actions import Lookup, Prepare
 from ..protocol.live_tools import StateQuery
 from ..protocol.x4 import DetailQuery, Production
-from .deliveries import Delivery, Journey, Route, propose
-from .install import regular, write_json
+from . import delivery_store, recovery
+from .deliveries import Delivery, Intent, Route, propose
+from .recovery import WAITING
 from .supply import stock
 
 TRANSFER = "x4_queue_transfer"
-WAITING = ("approval", "sending")
 LOG = logging.getLogger(__name__)
-
-
-class Ledger(Model):
-    version: int = 1
-    jobs: list[Delivery] = Field(default_factory=list)
 
 
 class Dispatch:
@@ -38,27 +30,17 @@ class Dispatch:
         self.changed = 0
         self.blocked = ""
         self.grants = {}
+        self.scans = {}
+        self.poll = {}
+        self.polled = False
         try:
-            if self.path.exists():
-                regular(self.path)
-                self.jobs = Ledger.model_validate_json(self.path.read_bytes()).jobs
-                # A profile copy or restart must never restore permission to prepare orders.
-                for job in self.jobs:
-                    if not job.closed:
-                        job.halt("interrupted", "Предыдущий сеанс завершён. Проверьте незавершённые приказы в X4.")
+            self.jobs = delivery_store.load(self.path)
         except (ValueError, OSError):
             self.failure = "Не удалось открыть журнал снабжения. Подготовка приказов остановлена."
 
     def save(self):
         try:
-            closed = [job for job in self.jobs if job.closed]
-            if len(closed) > 128:
-                expired = {job.id for job in closed[:-128]}
-                self.jobs = [job for job in self.jobs if job.id not in expired]
-                self.due = {k:v for k,v in self.due.items() if k[0] not in expired}
-                for key in expired:
-                    self.grants.pop(key, None)
-            write_json(self.path, Ledger(jobs=self.jobs).model_dump())
+            delivery_store.commit(self.path, self.jobs)
         except OSError:
             self.failure = "Не удалось сохранить задание. Проверьте диск и журнал Operations."
             raise
@@ -148,7 +130,7 @@ class Dispatch:
                 for ship in route.ship_ids:
                     route.detail(ship).selection("control")
                 for old in self.jobs:
-                    if old.closed or old.source != item.source or not old.same_world(point):
+                    if old.closed or old.source != item.source or old.campaign != point.campaign:
                         continue
                     if (old.route.destination_station_id, old.route.ware_id) == (route.destination_station_id, route.ware_id):
                         raise ValueError("x4_duplicate")
@@ -168,25 +150,30 @@ class Dispatch:
                     job.priority = fields["priority"]
                     job.record("Приоритет изменён.")
                 elif action == "resume" and job.state in ("paused", "blocked"):
-                    if not job.same_world(self.manager.check_world(item)) or item.epoch != job.permit:
+                    if job.recovering or not job.same_world(self.manager.check_world(item)) or item.epoch != job.permit:
                         raise ValueError("x4_session")
                     self.grants[job.id] = self.authorized(item)
                     job.state, job.reason = "active", ""
                     job.problems.clear()
                     job.record("Запрошен пересчёт по текущим данным.")
                 elif action in ("pause", "stop"):
-                    if job.state != "review" and any(t.stage in WAITING for t in job.trips.values()):
-                        raise ValueError("x4_pending")
-                    if action == "pause" and job.state == "active":
-                        job.halt("paused", "Новые приказы на паузе. Принятые приказы продолжаются в игре.")
-                    elif action == "stop":
-                        job.halt("stopped", "Сопровождение завершено. Приказы и груз в X4 сохранены.")
-                    else:
+                    if action == "pause" and job.state != "active":
                         raise ValueError("invalid_argument")
+                    try:
+                        recovery.withdraw(self.manager.service.connections.actions.ops, job)
+                    except ValueError:
+                        job.halt("review", "Не удалось отозвать операцию. Проверьте её в Operations.")
+                    if action == "stop":
+                        job.halt("stopped", "Сопровождение завершено. Проверьте незавершённые операции в Marvin. "
+                                 "Принятые приказы сохраняются в X4.")
+                    elif job.state != "review":
+                        job.halt("paused", "Новые приказы на паузе. Принятые приказы продолжаются в игре.")
                 else:
                     raise ValueError("invalid_argument")
                 for ship in job.route.ship_ids:
                     self.due.pop((job.id, ship), None)
+                if job.closed:
+                    self.scans.pop(job.id, None)
             self.changed += 1
             self.save()
         return {}
@@ -199,7 +186,8 @@ class Dispatch:
             try:
                 await asyncio.to_thread(self.step)
             except (OSError, ValueError) as exc:
-                self.blocked = "permission_denied" if str(exc) == "permission_denied" else "x4_disconnected"
+                with self.lock:
+                    self.disconnect(str(exc))
             except Exception:
                 LOG.exception("X4 delivery worker stopped")
                 self.failure = "Сопровождение остановлено. Проверьте состояние приказов в Marvin."
@@ -208,7 +196,7 @@ class Dispatch:
     def select(self, now):
         candidates = []
         for job in self.jobs:
-            if job.closed or job.state == "review":
+            if job.closed or job.state == "review" or job.recovering:
                 continue
             for key in job.route.ship_ids:
                 trip = job.trips.get(key)
@@ -226,6 +214,92 @@ class Dispatch:
             return job, key
         return None
 
+    def disconnect(self, error):
+        self.blocked = "permission_denied" if error == "permission_denied" else "x4_disconnected"
+        self.scans.clear()
+        self.poll.clear()
+        for job in self.jobs:
+            if not job.closed and job.state != "review":
+                job.recovering = True
+
+    def recover_next(self, item, anchor, stamp):
+        """Reconcile existing operations first. Never prepare from a restored projection."""
+        scope = (*anchor.world(), anchor.stream_epoch, item.epoch, stamp)
+        pending = candidate = None
+        now = time.monotonic()
+        waiting = set()
+        dirty = False
+        for job in self.jobs:
+            if job.closed or job.state == "review" or job.source != item.source:
+                continue
+            changed = not job.same_world(anchor) or job.permit != item.epoch or self.grants.get(job.id) != stamp
+            if changed:
+                job.recovering = True
+            scan = self.scans.get(job.id)
+            if job.recovering and (not scan or scan[0] != scope):
+                dirty = True
+                try:
+                    if changed:
+                        recovery.withdraw(self.manager.service.connections.actions.ops, job)
+                        if job.state == "active":
+                            job.halt("paused", "Сменился сеанс или доступ. После сверки возобновите задание.")
+                except ValueError:
+                    job.halt("review", "Не удалось подтвердить связь с прежней операцией. Повтор исключён.")
+                if job.state == "review":
+                    continue
+                # Check every outstanding shipment and at least one carrier for an idle route.
+                scan = self.scans[job.id] = (scope, list(job.trips) or job.route.ship_ids.copy())
+                job.problems.clear()
+                job.shortfall = None
+                job.record("Связь восстановлена. Начата сверка." if job.campaign == anchor.campaign
+                           else "Загружена другая кампания. Ожидаем исходную.")
+            if job.campaign != anchor.campaign:
+                continue
+            unresolved = [(key, trip) for key, trip in job.trips.items() if trip.stage in WAITING]
+            for key, trip in unresolved:
+                waiting.add(trip.operation)
+                due = self.poll.get(trip.operation, 0)
+                if due <= now and (not pending or due < self.poll.get(pending[2].operation, 0)):
+                    pending = job, key, trip
+            if (job.recovering and not unresolved and not candidate
+                    and self.due.get((job.id, scan[1][0]), 0) <= now):
+                candidate = job, scan[1][0]
+        self.poll = {key: due for key, due in self.poll.items() if key in waiting}
+        if dirty:
+            self.save()
+        return pending, candidate
+
+    def checked(self, item, point, stamp, job, ship, rows):
+        trip = job.trips.get(ship)
+        if trip:
+            try:
+                op = recovery.linked(self.manager.service.connections.actions.ops, job, trip)
+                if op.state != "succeeded":
+                    raise ValueError("conflict")
+            except ValueError:
+                job.halt("review", "Исходная операция не подтверждена. Повтор исключён.", trip)
+                return
+        try:
+            recovery.verify(job, ship, rows)
+        except ValueError:
+            job.halt("review", "Не удалось подтвердить собственность или остатки в X4.", trip)
+        if job.closed or job.state == "review":
+            self.scans.pop(job.id, None)
+            return
+        remaining = self.scans[job.id][1]
+        remaining.remove(ship)
+        if remaining and any(key in job.trips for key in remaining):
+            return
+        job.session, job.branch, job.epoch = point.session, point.branch, point.stream_epoch
+        job.permit = item.epoch
+        job.recovering = False
+        self.grants[job.id] = stamp
+        self.scans.pop(job.id)
+        job.record("Склад, груз и очередь сверены с X4.")
+        job.finish()
+        if job.state == "paused":
+            job.reason = "Сверка завершена. Для продолжения возобновите задание."
+
     def step(self):
         with self.lock:
             if self.failure or not any(not j.closed and j.state != "review" for j in self.jobs):
@@ -236,26 +310,19 @@ class Dispatch:
             if not anchor.complete:
                 raise ValueError("x4_incomplete")
             self.blocked = ""
-            pending = None
-            for job in self.jobs:
-                if job.closed or job.state == "review":
-                    continue
-                if (job.source != item.source or job.permit != item.epoch or not job.same_world(anchor)
-                        or self.grants.get(job.id) != stamp):
-                    job.halt("interrupted", "Сеанс или доступ изменился. Новые приказы остановлены.")
-                    self.save()
-                    continue
-                for ship, trip in job.trips.items():
-                    if trip.stage in WAITING:
-                        pending = job, ship, trip
-            if not pending:
-                selected = self.select(time.monotonic())
-                if not selected:
+            pending, checking = self.recover_next(item, anchor, stamp)
+            if not pending or self.polled:
+                selected = checking or self.select(time.monotonic())
+                if selected:
+                    pending = None
+                elif not pending:
                     return
+            self.polled = bool(pending)
+            if not pending:
                 job, ship = selected
                 request = StateQuery(source_id=item.source, stream="control", x4=job.route.detail(ship))
                 trip = job.trips.get(ship)
-                refresh = job.route.module_id and (not trip or trip.stage == "aboard")
+                refresh = not checking and job.route.module_id and (not trip or trip.stage == "aboard")
             version = self.changed
 
         # No panel, DB or registry lock during the signed probe or receipt lookup.
@@ -273,10 +340,15 @@ class Dispatch:
                     return
                 if str(exc) == "busy":
                     self.blocked = "busy"
+                elif str(exc) in ("source_unavailable", "x4_world", "permission_denied"):
+                    self.disconnect(str(exc))
                 else:
                     self.due[job.id, ship] = time.monotonic() + 8
                     job.problems[ship] = {"x4_demand":"demand", "x4_station_access":"station_access"}.get(
                         str(exc), "unavailable")
+                    if checking and not job.trips:
+                        carriers = self.scans[job.id][1]
+                        carriers.append(carriers.pop(0))
             return
         with self.lock:
             if version != self.changed or stamp != self.authorized(item):
@@ -288,7 +360,10 @@ class Dispatch:
             before = job.model_dump()
             self.due[job.id, ship] = time.monotonic() + 3
             trip = job.trips.get(ship)
-            if trip and trip.stage != "aboard":
+            if checking:
+                job.problems.pop(ship, None)
+                self.checked(item, point, stamp, job, ship, rows)
+            elif trip and trip.stage != "aboard":
                 job.problems.pop(ship, None)
                 job.observe(ship, rows)
             elif job.state == "active":
@@ -315,31 +390,46 @@ class Dispatch:
             return
         request = Prepare(source_id=item.source, stream="control", effect=TRANSFER, subject=key,
                           arguments=args, view_revision=revision, idempotency_key="supply_" + uuid4().hex)
+        job.intent = Intent(leg=leg, request_key=request.idempotency_key, cargo=cargo["quantity"],
+                            station=inventory["quantity"], transport=cargo["transport"], volume=cargo["volume_m3"])
+        self.save()
         try:
             status = self.manager.service.connections.actions.request(item, request)
         except ValueError as exc:
+            # Even inspect() after prepare_provider can fail if the grant was revoked.
+            recovery.attach(self.manager.service.connections.actions.ops, job, failed_prepare=True)
+            self.save()
+            if key in job.trips and job.trips[key].stage in WAITING:
+                self.disconnect(str(exc))
+                return
             if str(exc) in ("stale_target", "x4_capacity", "x4_exchange", "x4_stock"):
                 # No operation was prepared. Re-read all preconditions on the next turn.
                 job.problems[key] = "changed"
                 return
             job.halt("blocked", str(exc) if str(exc) in ("permission_denied", "queue_full") else "x4_unavailable")
             return
-        trip = Journey(leg=leg, stage="approval", operation=status.operation_id, cargo=cargo["quantity"],
-                       station=inventory["quantity"], transport=cargo["transport"], volume=cargo["volume_m3"])
-        job.trips[key] = trip
+        trip = job.bind(status.operation_id)
         phase = "погрузка" if trip.loading else "выгрузка"
         job.record(f"{job.names[key]} · {phase} {trip.amount} ед. Ожидается подтверждение.", trip)
 
     def reconcile(self, item, job, ship, trip):
         actions = self.manager.service.connections.actions
-        op = actions.ops.get(trip.operation)
         status = None
-        denied = op.state == "cancelled" and actions.ops.local_details(trip.operation).get("denied")
-        if op.state == "succeeded":
-            status = actions.request(item, Lookup(source_id=item.source, stream="control", operation_id=trip.operation))
+        try:
+            op = recovery.linked(actions.ops, job, trip)
+            denied = op.state == "cancelled" and actions.ops.local_details(trip.operation).get("denied")
+            if op.state == "succeeded":
+                status = actions.request(item, Lookup(source_id=item.source, stream="control", operation_id=trip.operation))
+        except ValueError:
+            with self.lock:
+                if not job.closed and job.trips.get(ship) is trip:
+                    job.halt("review", "Не удалось проверить исходную операцию. Повтор исключён.", trip)
+                    self.save()
+            return
         with self.lock:
             if job.closed or job.trips.get(ship) is not trip:
                 return
+            self.poll[trip.operation] = time.monotonic() + 2.5
             if op.state == "awaiting_approval":
                 return
             if op.state in ("approved", "running"):
@@ -358,7 +448,7 @@ class Dispatch:
                 job.record(f"{job.names[ship]} · приказ принят X4, ожидаем изменения груза.", trip)
                 self.due[job.id, ship] = 0
             elif op.state in ("cancelled", "expired") or op.state == "failed" and op.error not in (None, "needs_review"):
-                del job.trips[ship]
+                job.rejected(ship)
                 job.halt("blocked", "denied" if denied else op.error or "cancelled", trip)
             else:
                 job.halt("review", "Нет однозначной квитанции. Проверьте приказ в X4. Повтор исключён.", trip)
@@ -380,7 +470,7 @@ class Dispatch:
                     if str(exc) == "permission_denied" else "Для расчёта нужны свежие данные X4.")
         with self.lock:
             view = board([j for j in self.jobs if j.source == item.source], fields, self.failure or hint,
-                         self.blocked)
+                         self.blocked, self.path, point.campaign if not hint else None)
             if not view["hint"]:
                 view["session"] = point.session
             return view

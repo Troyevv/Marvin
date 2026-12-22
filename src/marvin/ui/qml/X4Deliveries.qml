@@ -14,6 +14,7 @@ ColumnLayout {
         host.deliveryGroup = group
         host.deliveryPage = page
         host.deliveryId = id || ""
+        host.deliveryOffset = 0
         stopping = ""
         host.refresh()
     }
@@ -96,8 +97,8 @@ ColumnLayout {
                 }
                 Button {
                     visible:!row.job.closed && row.job.state !== "review"
-                    enabled:board.hub.ready && !row.job.pending
-                    text:row.job.state === "active" ? "Пауза" : "Возобновить"
+                    enabled:board.hub.ready && (row.job.state === "active" || (!row.job.recovering && !row.job.pending && !board.dataView.hint))
+                    text:row.job.state === "active" ? (row.job.pending ? "Отозвать и приостановить" : "Пауза") : "Возобновить"
                     onClicked:board.change(row.job,row.job.state === "active" ? "pause" : "resume")
                 }
                 Button {
@@ -106,7 +107,7 @@ ColumnLayout {
                 }
                 Button {
                     visible:!row.job.closed && row.expanded
-                    enabled:board.hub.ready && !row.job.pending
+                    enabled:board.hub.ready
                     text:"Завершить"; variant:"link"; onClicked:board.stopping = row.job.id
                 }
             }
@@ -117,6 +118,16 @@ ColumnLayout {
                 Button { text:"Назад"; onClicked:board.stopping = "" }
             }
             Label { visible:row.expanded; text:"Оставить у отправителя   " + row.job.keep + " ед.\n" + row.job.ships.join("   /   ") }
+            Label { visible:row.expanded && row.job.pending
+                text:"Пауза отзывает ожидающий приказ в Operations. Если X4 уже приняла приказ, он останется в игре." }
+            RowLayout {
+                visible:row.expanded && row.job.total > row.job.pageSize
+                Button { text:"Новее"; enabled:board.hub.ready && row.job.offset>0
+                    onClicked:{ board.host.deliveryOffset = Math.max(0,row.job.offset-row.job.pageSize); board.host.refresh() } }
+                Label { text:(row.job.offset+1)+"–"+(row.job.offset+row.job.history.length)+" из "+row.job.total }
+                Button { text:"Ранее"; enabled:board.hub.ready && row.job.offset+row.job.pageSize < row.job.total
+                    onClicked:{ board.host.deliveryOffset = row.job.offset+row.job.pageSize; board.host.refresh() } }
+            }
             Repeater {
                 model:row.job.history
                 Label {

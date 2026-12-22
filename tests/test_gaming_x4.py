@@ -174,7 +174,80 @@ class ManagedRoutes(unittest.TestCase):
             restored = Dispatch(manager)
             self.assertEqual(len(restored.jobs),9)
             self.assertIsNone(restored.select(15))
-            self.assertTrue(all(j.state == "interrupted" for j in restored.jobs))
+            self.assertTrue(all(j.state == "paused" and j.recovering for j in restored.jobs))
+
+    def test_delivery_history_pages_and_atomic_upgrade(self):
+        import json
+        from unittest.mock import patch
+        from marvin.gaming.x4_live import delivery_store as store
+        from marvin.gaming.x4_live.delivery_view import board
+        from marvin.gaming.x4_live.dispatch import Dispatch
+        from types import SimpleNamespace
+        self.pickup()
+        self.job.delivered = 42
+        with tempfile.TemporaryDirectory() as folder:
+            manager = SimpleNamespace(deploy=SimpleNamespace(path=Path(folder)/"test.json"))
+            path = Dispatch(manager).path
+            original = json.dumps(dict(version=1, jobs=[self.job.model_dump(exclude={
+                "archives","recovering","intent"})])).encode()
+            path.write_bytes(original)
+            worker = Dispatch(manager)
+            self.assertEqual(path.with_suffix(".v1.bak").read_bytes(),original)
+            job, = worker.jobs
+            for index in range(153):
+                job.record(str(index), job.trips["41"])
+            worker.save()
+            self.assertLessEqual(len(job.history),64)
+            restored, = Dispatch(manager).jobs
+            self.assertEqual(restored.delivered,42)
+            found = []
+            for offset in range(0,153,store.PAGE):
+                data = board([restored],dict(delivery_id=job.id,history_offset=offset),"","",path)
+                card, = data["items"]
+                self.assertEqual(card["total"],153)
+                for entry in card["history"]:
+                    self.assertEqual(entry["order"], "111")
+                    self.assertEqual(entry["operation"], "a"*32)
+                    found.append(int(entry["text"].splitlines()[0]))
+            self.assertEqual(found,list(reversed(range(153))))
+            job.delivered = 99
+            with patch("marvin.core.config.os.replace",side_effect=OSError("disk")):
+                with self.assertRaises(OSError):
+                    worker.save()
+            self.assertTrue(worker.failure)
+            self.assertEqual(Dispatch(manager).jobs[0].delivered,42)
+            path.write_bytes(b'{"version":2,"jobs":')
+            broken = Dispatch(manager)
+            self.assertTrue(broken.failure)
+            self.assertEqual(path.read_bytes(),b'{"version":2,"jobs":')
+
+    def test_recovery_refuses_ambiguous_orders(self):
+        from marvin.gaming.x4_live.recovery import verify
+        self.pickup()
+        for bad in ("wrong_id", "wrong_kind", "unmarked", "missing_stock", "foreign_delta", "wrong_code"):
+            job = self.job.model_copy(deep=True)
+            rows = self.rows()
+            order = dict(schema_id="x4.ship_order.v1",ship_id="41",order_id="111",
+                         order="Trade", state="running", index=1, marvin=True)
+            if bad == "wrong_id":
+                order["order_id"] = "999"
+            elif bad == "wrong_kind":
+                order["order"] = "MoveWait"
+            elif bad == "unmarked":
+                order["marvin"] = False
+            elif bad == "missing_stock":
+                rows = self.rows(cargo=8,inventory=20)
+                verify(job,"41",rows)
+                self.assertEqual(job.state,"review",bad)
+                continue
+            elif bad == "foreign_delta":
+                rows = self.rows(cargo=8, inventory=12)
+                order["order_id"] = "222"
+            else:
+                rows[0]["code"] = "AAA-111"
+            verify(job,"41",rows+[order])
+            self.assertEqual(job.state,"review",bad)
+            self.assertEqual(job.delivered,0)
 
     def test_shared_hold_and_changing_need(self):
         from marvin.gaming.x4_live.deliveries import propose
@@ -209,15 +282,21 @@ class ManagedRoutes(unittest.TestCase):
         from threading import RLock
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from marvin.gaming.protocol.actions import Lookup
+        from marvin.core.operations import GamingPlan, GamingStep
+        from marvin.gaming.protocol.actions import Lookup, describe
         from marvin.gaming.x4_live.dispatch import Dispatch
         self.pickup()
         trip = self.job.trips["41"]
         trip.order, trip.stage = None, "sending"
         worker = Dispatch.__new__(Dispatch)
         worker.lock, worker.manager, worker.save, worker.due = RLock(), Mock(), Mock(), {}
+        worker.poll = {}
         actions = worker.manager.service.connections.actions
-        actions.ops.get.return_value.state = "succeeded"
+        step = GamingStep(effect=trip.leg.effect, subject="41", description=describe(trip.leg),
+                          arguments_json=trip.leg.model_dump_json())
+        actions.ops.get.return_value = SimpleNamespace(state="succeeded", plan=Mock(
+            spec=GamingPlan, profile=actions.ops.profile, game="x4", source_id=self.job.source, stream="control",
+            campaign=self.job.campaign, idempotency_key="supply_test", steps=(step,)))
         actions.request.side_effect = [SimpleNamespace(receipt=None), SimpleNamespace(
             receipt=SimpleNamespace(status="applied", evidence="115"), effect=trip.leg)]
         for expected in ("sending", "loading"):
@@ -721,8 +800,7 @@ class X4Gateway(WireHarness):
                 await asyncio.sleep(.05)
         return command, registry, selector
 
-    async def test_managed_delivery_confirm_each_leg(self):
-        import asyncio
+    async def hauler(self):
         from marvin.core.ipc import GamingRequest
 
         class Hauler(Peer):
@@ -771,7 +849,6 @@ class X4Gateway(WireHarness):
 
         game = Hauler()
         configure, reg, selector = await self.setup_peer(game, "x4_queue_transfer", ["control","fleet","stations","economy"])
-        dispatch = reg.x4.dispatch
         point = reg.x4_points[selector["source_id"]]
         def catalog():
             for kind, keys in (("ships", ["41"]), ("stations", ["10","11"]), ("ware", ["ore"])):
@@ -781,6 +858,169 @@ class X4Gateway(WireHarness):
         command = GamingRequest(op="gaming", panel_token="1"*64, game_id="x4", action="x4_delivery",
                                 snapshot_id=point.session, condition=dict(verb="create", station_id="10",
                                 destination_station_id="11", ware_id="ore", ships="41", target_stock=8, keep=2))
+        return game, configure, reg, selector, catalog, command
+
+    async def test_dispatch_restart_rebind_and_withdraw(self):
+        import asyncio
+        from marvin.gaming.x4_live.dispatch import Dispatch
+        from marvin.gaming.x4_live.deliveries import Intent
+        from marvin.gaming.x4_live.delivery_store import commit
+
+        game, _, reg, selector, _, command = await self.hauler()
+        service = reg.x4.service
+        # Drive one worker turn at a time with real signed probes and real Operations.
+        service.dispatcher.cancel()
+        await asyncio.gather(service.dispatcher, return_exceptions=True)
+        worker = reg.x4.dispatch
+        reg.x4.command(command)
+        await asyncio.to_thread(worker.step)
+        job, = worker.jobs
+        trip = job.trips["41"]
+        self.assertEqual(self.ops.get(trip.operation).state, "awaiting_approval")
+
+        # Crash after Operations committed, before the second ledger write.
+        job.intent = Intent(**trip.model_dump(include=set(Intent.model_fields)))
+        job.trips.clear()
+        commit(worker.path, [job])
+        self.ops.recover()
+        worker = reg.x4.dispatch = Dispatch(reg.x4)
+        job, = worker.jobs
+        self.assertTrue(job.recovering)
+        self.assertIsNone(worker.select(time.monotonic()))
+        def control(verb):
+            reg.x4.command(command.model_copy(update={"condition":{"verb":verb},
+                           "snapshot_id":job.session, "view_id":job.id}))
+        with self.assertRaisesRegex(ValueError, "x4_session"):
+            control("resume")
+        await asyncio.to_thread(worker.step)
+        self.assertEqual(self.ops.get(trip.operation).state, "needs_review")
+        self.assertFalse(job.recovering)
+        self.assertEqual(job.state, "paused")
+        self.assertFalse(job.trips)
+        self.assertEqual(game.writes, 0)
+        control("resume")
+        await asyncio.to_thread(worker.step)
+        pickup = job.trips["41"]
+        self.assertNotEqual(pickup.operation, trip.operation)
+        op = self.ops.get(pickup.operation)
+        self.ops.decide(pickup.operation, op.digest, True)
+        self.jobs.wake.set()
+        async with asyncio.timeout(8):
+            while self.ops.get(pickup.operation).state in ("approved", "running"):
+                await asyncio.sleep(.05)
+        await asyncio.to_thread(worker.step)
+        self.assertEqual(pickup.stage, "loading")
+        self.assertEqual(game.writes, 1)
+        # X4 finishes loading while the bridge is offline. Never issue another pickup.
+        game.loaded, game.waiting = True, False
+        worker.disconnect("source_unavailable")
+        worker = reg.x4.dispatch = Dispatch(reg.x4)
+        job, = worker.jobs
+        await asyncio.to_thread(worker.step)
+        self.assertEqual(job.trips["41"].stage, "aboard")
+        self.assertEqual((job.state,job.current,game.writes), ("paused",0,1))
+        control("resume")
+        await asyncio.to_thread(worker.step)
+        unload = job.trips["41"]
+        self.assertEqual((unload.stage,unload.loading), ("approval", False))
+        control("pause")
+        self.assertEqual(self.ops.get(unload.operation).state, "cancelled")
+        self.assertEqual(job.trips["41"].stage, "aboard")
+        self.assertEqual(job.state, "paused")
+        self.assertEqual(game.writes, 1)
+        control("stop")
+        self.assertEqual(Dispatch(reg.x4).jobs[0].state, "stopped")
+
+    async def test_dispatch_lost_link(self):
+        import asyncio
+        from unittest.mock import patch
+        game, _, reg, _, _, command = await self.hauler()
+        service = reg.x4.service
+        service.dispatcher.cancel()
+        await asyncio.gather(service.dispatcher, return_exceptions=True)
+        worker = reg.x4.dispatch
+        reg.x4.command(command)
+        job, = worker.jobs
+        worker.disconnect("source_unavailable")
+        self.assertTrue(job.recovering)
+        await asyncio.to_thread(worker.step)
+        self.assertEqual((job.recovering, job.state, job.current), (False, "active", 0))
+        self.assertFalse(job.trips)
+        worker.due.clear()
+        # Revocation can race Actions.inspect after prepare_provider has committed.
+        original = reg.actions.request
+        def lose_access(*args):
+            original(*args)
+            raise ValueError("permission_denied")
+        with patch.object(reg.actions, "request", lose_access):
+            await asyncio.to_thread(worker.step)
+        trip = job.trips["41"]
+        self.assertIsNone(job.intent)
+        self.assertTrue(job.recovering)
+        self.assertEqual(self.ops.get(trip.operation).state, "awaiting_approval")
+        reg.x4.command(command.model_copy(update={"condition":{"verb":"stop"}, "view_id":job.id}))
+        self.assertEqual(self.ops.get(trip.operation).state, "cancelled")
+        self.assertEqual(game.writes, 0)
+
+    async def test_dispatch_restart_in_doubt(self):
+        import asyncio
+        from marvin.gaming.x4_live.dispatch import Dispatch
+        game, _, reg, _, _, command = await self.hauler()
+        service = reg.x4.service
+        service.dispatcher.cancel()
+        await asyncio.gather(service.dispatcher, return_exceptions=True)
+        reg.x4.command(command)
+        await asyncio.to_thread(reg.x4.dispatch.step)
+        oid = reg.x4.dispatch.jobs[0].trips["41"].operation
+        # Crash with a durable intent but no receipt. Even matching inventory is insufficient.
+        def interrupted(db):
+            db.execute("UPDATE operations SET state='running' WHERE id=?", (oid,))
+            db.execute("UPDATE operation_steps SET state='intent' WHERE operation_id=?", (oid,))
+        self.ops.core.run(interrupted)
+        self.ops.recover()
+        self.assertEqual(self.ops.get(oid).steps, ["observed_unknown"])
+        game.loaded = True
+        worker = reg.x4.dispatch = Dispatch(reg.x4)
+        await asyncio.to_thread(worker.step)
+        restored, = Dispatch(reg.x4).jobs
+        self.assertEqual((restored.state, restored.delivered, game.writes), ("review", 0, 0))
+        self.assertEqual(restored.history[0].operation, oid)
+        with self.assertRaisesRegex(ValueError, "invalid_argument"):
+            reg.x4.command(command.model_copy(update={"condition":{"verb":"resume"}, "view_id":restored.id}))
+        self.assertIsNone(worker.select(time.monotonic()))
+
+    async def test_dispatch_world_boundary(self):
+        import asyncio
+        game, _, reg, selector, _, command = await self.hauler()
+        service = reg.x4.service
+        service.dispatcher.cancel()
+        await asyncio.gather(service.dispatcher, return_exceptions=True)
+        reg.x4.command(command)
+        worker = reg.x4.dispatch
+        job, = worker.jobs
+        job.delivered = 17
+        old = reg.x4_points[selector["source_id"]]
+        other = old.model_copy(update={"campaign":"other","branch":"other","session":"other",
+                                       "stream_epoch":old.stream_epoch+1})
+        reg.x4_points[selector["source_id"]] = other
+        worker.step()
+        self.assertTrue(job.recovering)
+        self.assertEqual(job.campaign, "first")
+        self.assertFalse(job.trips)
+        game.session = "d"*32
+        reg.x4_points[selector["source_id"]] = old
+        async with asyncio.timeout(8):
+            while reg.x4_points[selector["source_id"]].session != game.session:
+                await asyncio.sleep(.05)
+        await asyncio.to_thread(worker.step)
+        self.assertEqual((job.state,job.session,job.delivered),("paused",game.session,17))
+        self.assertFalse(job.recovering)
+        self.assertEqual(game.writes, 0)
+
+    async def test_managed_delivery_confirm_each_leg(self):
+        import asyncio
+        game, configure, reg, selector, catalog, command = await self.hauler()
+        dispatch = reg.x4.dispatch
         reg.x4.command(command)
         job, = dispatch.jobs
         with self.assertRaisesRegex(ValueError, "x4_duplicate"):

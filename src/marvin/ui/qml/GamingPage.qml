@@ -31,6 +31,7 @@ ColumnLayout {
     property int deliveryGroup: 0
     property int deliveryPage: 0
     property string deliveryId: ""
+    property int deliveryOffset: 0
     property string sourceId: ""
     property string viewId: ""
     property string pinned: ""
@@ -111,7 +112,8 @@ ColumnLayout {
         if (x4 && tab !== 1) {
             issue("read", {catalog_revision:catalogRevision, tab:tab, page:pickPage, search:pickQuery,
                            condition:pickKind ? {picker:pickKind} :
-                                {deliveries:deliveryGroup, delivery_page:deliveryPage, delivery_id:deliveryId}})
+                                {deliveries:deliveryGroup, delivery_page:deliveryPage, delivery_id:deliveryId,
+                                 history_offset:deliveryOffset}})
             return
         }
         issue("read", {catalog_revision:catalogRevision, tab:tab, view_id:viewId, page:currentPage, search:search.text,
@@ -227,6 +229,7 @@ ColumnLayout {
                 page.deliveryGroup = 1
                 page.deliveryPage = 0
                 page.deliveryId = ""
+                page.deliveryOffset = 0
             }
             if (page.action === "connect") {
                 page.addingStream = false

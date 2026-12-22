@@ -1,4 +1,5 @@
 """Small, paged local view. No projections to remote consumers."""
+from . import delivery_store
 from .overview import REASONS
 
 STAGES = {"approval":"Ожидает подтверждения", "sending":"Ожидает ответа X4",
@@ -42,7 +43,7 @@ def group(job):
     return 1
 
 
-def card(job, expanded):
+def card(job, expanded, path=None, offset=0, campaign=None):
     goal = job.route
     detail = f"{job.names[goal.station_id]} → {job.names[goal.destination_station_id]}"
     lines = []
@@ -57,15 +58,31 @@ def card(job, expanded):
     if job.closed:
         problems = []
     reason = NOTICES.get(job.reason, job.reason)
+    if job.recovering:
+        reason = ("Загружена другая кампания. Задание сохранено до возврата в исходную."
+                  if campaign and job.campaign != campaign else
+                  "Сверяем корабли, склад и приказы с X4. Новые приказы пока не готовятся.")
     if not reason and problems and job.state == "active":
         reason = "Пересчёт по свежим данным выполняется автоматически."
-    history = []
+    history, total = [], 0
     if expanded:
-        for record in job.history:
-            history.append(dict(at=record.at, text=NOTICES.get(record.message, record.message),
+        try:
+            events, offset, total = delivery_store.history(path, job, offset if type(offset) is int else 0)
+        except (ValueError, OSError):
+            events = []
+            reason = "Не удалось прочитать страницу истории. Исходные данные сохранены."
+        for record in events:
+            text = NOTICES.get(record.message, record.message)
+            if record.leg:
+                args = record.leg.arguments
+                text += (f"\n{job.names[args.from_id]} → {job.names[args.to_id]}"
+                         f" · {job.names[args.ware_id]} × {args.quantity}")
+            history.append(dict(at=record.at, text=text,
                                 operation=record.operation, order=record.order))
     return dict(id=job.id, session=job.session, title=job.names[goal.ware_id], detail=detail,
-                state=job.state, label=STATUS[job.state], closed=job.closed, reason=reason,
+                state=job.state, label="Ожидает сверки" if job.recovering else STATUS[job.state],
+                recovering=job.recovering, closed=job.closed, reason=reason,
+                offset=offset, total=total, pageSize=delivery_store.PAGE,
                 pending=job.state != "review" and any(t.stage in ("approval","sending") for t in job.trips.values()),
                 current=job.current, target=goal.target_stock, keep=goal.keep, delivered=job.delivered,
                 batch=bool(goal.module_id), shortfall=job.shortfall,
@@ -74,7 +91,7 @@ def card(job, expanded):
                 ships=[job.names[k] for k in goal.ship_ids] if expanded else [])
 
 
-def board(jobs, fields, hint, blocked):
+def board(jobs, fields, hint, blocked, path=None, campaign=None):
     groups = [[], [], [], []]
     for job in jobs:
         groups[group(job)].append(job)
@@ -92,4 +109,5 @@ def board(jobs, fields, hint, blocked):
     subset = rows[page*6:page*6+6]
     return dict(hint=hint, status=NOTICES.get(blocked, "") if any(not j.closed for j in jobs) else "",
                 counts=list(map(len, groups)), selected=selected, page=page, pages=pages,
-                items=[card(j, j.id == fields.get("delivery_id")) for j in subset])
+                items=[card(j, j.id == fields.get("delivery_id"), path, fields.get("history_offset", 0), campaign)
+                       for j in subset])
