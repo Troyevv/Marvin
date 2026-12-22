@@ -190,6 +190,11 @@ def uninstall():
         run("ip", "netns", "del", vpn.NS)
         for option in ("-i", "-o"):
             subprocess.run(["iptables", "-D", "DOCKER-USER", option, vpn.AD, "-j", "ACCEPT"], capture_output=True)
+    resolver = Path("/etc/netns") / vpn.NS / "resolv.conf"
+    if str(resolver) in inventory and resolver.exists():
+        from common import verify_managed
+        verify_managed(resolver, 0o644)
+        resolver.unlink()
     for priority in range(12479, 12486):
         if vpn.ip("rule", "show", "pref", str(priority)):
             vpn.ip("rule", "del", "pref", str(priority))

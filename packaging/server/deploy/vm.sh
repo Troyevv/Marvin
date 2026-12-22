@@ -66,6 +66,62 @@ for _ in range(2):
     run("nft", "-f", "-", data=policy.encode())
 assert "unrelated" in run("nft", "list", "tables")
 assert run("nft", "list", "table", "inet", "marvin_vpn").count("policy drop") == 2
+# A private dummy uplink has routes for both families and no physical peers.
+# Check the kernel's actual verdict instead of relying on the ruleset text.
+import base64
+import os
+import socket
+import subprocess
+import tempfile
+from pathlib import Path
+import vpn
+for command in ("link add wan type dummy", "link set wan up", "addr add 192.168.1.10/24 dev wan",
+                "-6 addr add 2001:db8::10/64 dev wan nodad", "route add default dev wan",
+                "-6 route add default dev wan"):
+    run("ip", *command.split())
+
+def send(address, port, allowed):
+    with socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.sendto(b"probe", (address, port))
+        except PermissionError:
+            assert not allowed
+        else:
+            assert allowed
+
+send("192.168.1.12", 22, True)
+send("192.168.1.12", 53, False)
+send("198.51.100.1", 443, False)
+send("2001:db8::1", 443, False)
+send("1.1.1.1", 23456, False)
+# Exercise the shipped TUN binary and the real UAPI with disposable keys.
+with tempfile.TemporaryDirectory(dir="/root") as folder:
+    vpn.CONFIG = Path(folder)
+    key = lambda: base64.b64encode(os.urandom(32)).decode()
+    path = vpn.CONFIG / "amnezia.conf"
+    path.write_text(f"""[Interface]
+Address=10.1.0.2/32
+PrivateKey={key()}
+[Peer]
+PublicKey={key()}
+AllowedIPs=0.0.0.0/0
+Endpoint=1.1.1.1:23456
+""")
+    path.chmod(0o600)
+    with subprocess.Popen(["./amneziawg-go", "-f", vpn.AWG], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL) as client:
+        try:
+            vpn.configure()
+            assert "10.1.0.2" in vpn.ip("address", "show", vpn.AWG)
+            vpn.policy()
+            vpn.ip("route", "replace", "default", "dev", vpn.AWG, "table", vpn.TABLE)
+            assert vpn.AWG in vpn.ip("route", "get", "198.51.100.1")
+        finally:
+            client.kill()
+            client.wait()
+    send("198.51.100.1", 443, False)
+    send("192.168.1.12", 22, True)
+print("AmneziaWG UAPI, LAN and kernel drops OK")
 NETWORK
 cd /root/kit
 # Disposable owner. No production trust, approvals, credentials or external MCP.
@@ -98,4 +154,15 @@ for i in {1..100}; do
 done
 curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"running"'
 test "$invocation" = "$(systemctl show marvin-server -p InvocationID --value)"
+# Exercise the same TTY and confirmation path on this disposable machine.
+printf 'yes\n' | script -qec 'bash marvin backup' /dev/null
+test -s /opt/marvin-server/.installer/snapshot
+printf 'yes\nyes\n' | script -qec 'bash marvin restore' /dev/null
+sha256sum -c /root/checks
+systemctl is-active marvin-server
+printf 'yes\nyes\n' | script -qec 'bash marvin remove --purge' /dev/null
+test ! -e /opt/marvin-server/current
+test ! -e /var/lib/marvin-server
+test -s /opt/marvin-server/.installer/last-snapshot/core.sqlite
+! docker volume inspect marvin-p2d_data
 GUEST

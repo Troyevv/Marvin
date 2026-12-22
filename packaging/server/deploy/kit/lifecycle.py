@@ -77,6 +77,12 @@ def remove(record, purge, keep_code=False):
     if not keep_code:
         core.CURRENT.unlink()
     if purge:
+        # Include credentials from interrupted onboarding and revoked tunnel
+        # files. Deliberately keep the independently protected backup material.
+        for name in ("tokens", "n8n-effects", "revoked-control-plane", "revoked-tunnel.env"):
+            (STATE / name).unlink(missing_ok=True)
+        if (STATE / "adguard").exists():
+            shutil.rmtree(STATE / "adguard")
         for root in (core.DATA, core.CONFIG):
             shutil.rmtree(root)
         for user in record["uids"]:

@@ -33,7 +33,7 @@ def authorize():
     print("Войдите в AdGuard через штатный браузерный вход. Дождитесь подтверждения тарифа.")
     subprocess.run([CLIENT, "login"], check=True, env=env)
     subprocess.run([CLIENT, "license"], check=True, env=env)
-    require(approved("Авторизация Linux и действующий тариф подтверждены?"), "Тариф не подтверждён")
+    require(approved("Вход и тариф подтверждены, разрешить автоматический выбор быстрого сервера AdGuard?"), "Тариф не подтверждён")
     for option, value in (("set-mode", "TUN"), ("set-tun-device-name", "mv-ad-tun")):
         subprocess.run([CLIENT, "config", option, value], check=True, env=env, capture_output=True)
     managed(UNITS / UNIT, f"""[Unit]
@@ -43,7 +43,7 @@ Requires=marvin-guard.service
 Type=exec
 Environment=HOME={HOME}
 UMask=0077
-ExecStart=/usr/sbin/ip netns exec {NS} {CLIENT} connect --no-fork --ipv4only --boot
+ExecStart=/usr/sbin/ip netns exec {NS} {CLIENT} connect --fastest --no-fork --ipv4only --boot
 StandardOutput=null
 StandardError=null
 Restart=on-failure

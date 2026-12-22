@@ -98,6 +98,7 @@ table inet marvin_vpn {{
  chain nat {{
   type nat hook postrouting priority srcnat; policy accept;
   ip saddr 169.254.248.2 masquerade
+  oifname {{ "{AWG}", "{AD}" }} meta nfproto ipv4 masquerade
  }}
 }}
 """

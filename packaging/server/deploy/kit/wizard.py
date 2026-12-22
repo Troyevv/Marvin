@@ -39,8 +39,10 @@ def profile(value):
             and all(isinstance(part, str) and part in OPTIONS for part in parts)
             and (not parts or mode == "custom"), "Неверный профиль или состав")
     files = value.get("files", {})
-    require(isinstance(files, dict) and all(isinstance(path, str) and path.startswith("/")
-            for path in files.values()), "Допустимы только пути к реквизитам")
+    fields = {"email", "password", "form", "owner", "amnezia", "lan", "runtime_key"}
+    require(isinstance(files, dict) and files.keys() <= fields
+            and all(isinstance(path, str) and path.startswith("/")
+                    for path in files.values()), "Допустимы только пути к реквизитам")
     # AdGuard is only a standby.
     selected = {"core"} | (BEELINK if mode == "beelink" else set(parts))
     if "adguard" in selected:
@@ -78,7 +80,9 @@ def answers(parts):
         for key, prompt in (("email", "Email владельца n8n"), ("password", "Пароль владельца n8n"),
                             ("form", "Пароль формы для marvin"), ("owner", "Секрет подтверждения Marvin")):
             values[key] = getpass.getpass(prompt + " > ")
-    if "tunnel" in parts and not (core.CONFIG / "tunnel.env").exists():
+    if "tunnel" in parts and (not (core.CONFIG / "tunnel.env").exists() or
+                              (core.query("-p", "UnitFileState", core.TUNNEL) != "enabled"
+                               and approved("Заменить реквизиты отключённого туннеля?"))):
         values["tunnel_id"] = input("Выделенный Tunnel ID Marvin Server > ").strip()
         values["runtime_key"] = getpass.getpass("Минимальный runtime-ключ туннеля > ")
     return values

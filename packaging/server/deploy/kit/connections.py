@@ -63,7 +63,7 @@ def tunnel(config, interactive):
     enabled = core.query("-p", "UnitFileState", core.TUNNEL) == "enabled"
     if not enabled:
         require(interactive, "Вход закрыт до решения владельца")
-        if not (core.CONFIG / "tunnel.env").exists():
+        if "tunnel_id" in config.get("answers", {}):
             tid = config["answers"]["tunnel_id"]
             require(re.fullmatch("tunnel_[a-zA-Z0-9_-]{1,128}", tid), "Нужен выделенный tunnel ID")
             path = config.get("files", {}).get("runtime_key")

@@ -24,6 +24,18 @@ class ComponentsTest(unittest.TestCase):
         self.assertEqual(wizard.profile(dict(schema=1, profile="custom", components=["desktop"])),
                          {"core", "desktop"})
 
+    def test_secrets_are_prompted_without_echo_and_never_accepted_in_profile(self):
+        profile = dict(schema=1, profile="beelink")
+        with patch.object(wizard, "read", return_value=None), \
+                patch("builtins.input", side_effect=["/root/awg.conf", "192.168.1.0/24", "tunnel_probe"]), \
+                patch.object(wizard.getpass, "getpass", side_effect=["email", "pass", "form", "owner", "key"]) as prompt:
+            values = wizard.answers(wizard.profile(profile))
+        self.assertEqual(prompt.call_count, 5)
+        self.assertEqual(values["runtime_key"], "key")
+        for extra in (dict(answers=values), dict(files={"unknown": "/root/other"})):
+            with self.assertRaises(ValueError):
+                wizard.profile(profile | extra)
+
     def test_control_plane_evidence_independent_of_http_200(self):
         details = dict(consecutive_failures=0)
         snapshot = dict(schema_version=1, ready=True, components={"control-plane": dict(status="ok", details=details)})
