@@ -12,8 +12,8 @@ from pathlib import Path
 
 import httpx
 import private_https as tls
-from common import STATE, approved, atomic, managed, read, require, run, save, secret
-from install import CONFIG, CURRENT, DATA, PROFILE, PYTHON, SERVER, account, as_server, ctl
+from common import STATE, approved, atomic, managed, read, require, run, save, secret, verify_managed
+from install import CONFIG, CURRENT, DATA, PROFILE, PYTHON, SERVER, UNITS, account, as_server, ctl
 from marvin.server.n8n.owner import derive
 
 PROJECT = "marvin-p2d"
@@ -51,7 +51,8 @@ def prepare():
         require(not KEY.exists(), "Чужой ключ n8n")
         save("compose", plan)
     if not KEY.exists():
-        require(not plan.get("started"), "Утрачен ключ шифрования n8n")
+        require(not plan.get("started") and PROJECT + "_data" not in run("docker", "volume", "ls", "-q").split(),
+                "Утрачен ключ шифрования n8n")
         atomic(KEY, secrets.token_hex(32), 0o400)
         os.chown(KEY, 1000, -1)  # container node, parent accessible only to root
     info = KEY.lstat()
@@ -60,7 +61,9 @@ def prepare():
     network = str(block[1])
     peer = str(block[2])
     template = (ROOT / "compose.yaml").read_text()
-    template = template.replace('    environment:', f'''    networks:
+    template = template.replace('    environment:', f'''    labels:
+      marvin.owner: "{plan['identity']}"
+    networks:
       default:
         ipv4_address: {peer}
     environment:
@@ -84,6 +87,7 @@ networks:
     require(re.fullmatch(r"docker.n8n.io/n8nio/n8n:[0-9.]+@sha256:[0-9a-f]{64}", image), "Требуется закреплённый образ")
     if plan.get("started"):
         volume(plan)
+    protect_management(network, peer)
     if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode:
         run(*COMPOSE, "pull", timeout=900)
     run(*COMPOSE, "up", "-d", "--wait", "--wait-timeout", "180", "--pull", "never", timeout=240)
@@ -92,7 +96,43 @@ networks:
     return network, peer
 
 
+def protect_management(host, peer):
+    table = "marvin_workflow"
+    service = UNITS / "marvin-workflow-filter.service"
+    if not read("management-filter"):
+        require("table inet " + table not in run("nft", "list", "tables"), "Чужая таблица управления n8n")
+    policy = f"""destroy table inet {table}
+table inet {table} {{
+ chain input {{
+  type filter hook input priority -10; policy accept;
+  iifname "mv-n8n" ip saddr {peer} ip daddr {host} tcp dport 18767 accept
+  ip daddr {host} tcp dport 18767 drop
+ }}
+}}
+"""
+    managed(CONFIG / "management.nft", policy)
+    managed(service, f"""[Unit]
+Before=docker.service marvin-server.service
+After=nftables.service
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f {CONFIG}/management.nft
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+""", 0o644)
+    ctl("daemon-reload")
+    ctl("enable", "--now", service.name)
+    run("nft", "-f", "-", data=policy.encode())
+    save("management-filter", True)
+
+
 def volume(plan):
+    verify_managed(CONFIG / "n8n.yaml")
+    containers = run("docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=" + PROJECT)
+    for cid in containers.split():
+        label = run("docker", "inspect", "--format", '{{index .Config.Labels "marvin.owner"}}', cid)
+        require(label == plan["identity"], "Обнаружен сторонний контейнер проекта")
     item = json.loads(run("docker", "volume", "inspect", PROJECT + "_data"))[0]
     require(item["Driver"] == "local" and item["Labels"]["marvin.owner"] == plan["identity"]
             and not item["Options"], "Неизвестный том n8n")
@@ -369,6 +409,12 @@ def remove(purge):
         ctl("disable", "--now", tls.UNIT)
         path.unlink()
     run(*COMPOSE, "down", *(["--volumes"] if purge else []), timeout=160)
+    if read("management-filter"):
+        path = UNITS / "marvin-workflow-filter.service"
+        verify_managed(path, 0o644)
+        ctl("disable", "--now", path.name)
+        path.unlink()
+        run("nft", "destroy", "table", "inet", "marvin_workflow")
     if purge:
         for name in ("tokens", "n8n-effects"):
             (STATE / name).unlink(missing_ok=True)

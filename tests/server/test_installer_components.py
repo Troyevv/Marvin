@@ -58,6 +58,23 @@ class ComponentsTest(unittest.TestCase):
             self.assertEqual(workflows.once("echo", lambda: "known"), "known")
             self.assertEqual(workflows.once("echo", lambda: self.fail("duplicate")), "known")
 
+    def test_diagnostic_rejects_stale_or_untrusted_vpn_status(self):
+        from marvin.server.linux import system
+        from types import SimpleNamespace
+        import os
+        import time
+
+        for uid, age, expected in ((0, 0, "adguard"), (0, 120, None), (1000, 0, None)):
+            missing = []
+            with tempfile.TemporaryFile() as f:
+                f.write(b"mv-reserve\n")
+                f.seek(0)
+                info = SimpleNamespace(st_uid=uid, st_mode=0o100644, st_nlink=1, st_mtime=time.time() - age)
+                with patch.object(system.os, "open", return_value=os.dup(f.fileno())), \
+                        patch.object(system.os, "fstat", return_value=info):
+                    self.assertEqual(system.vpn_egress(missing), expected)
+            self.assertEqual(bool(missing), expected is None)
+
     def test_subnet(self):
         self.assertNotEqual(workflows.subnet([{"dst": "172.29.248.0/24"}]), "172.29.248.0/29")
         with self.assertRaises(ValueError):

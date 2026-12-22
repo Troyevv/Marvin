@@ -146,9 +146,13 @@ def install(config, interactive, parts):
     if not result["reserve"] and cfg["authorized"]:
         time.sleep(6)
         result = vpn.tick()
-    if result["primary"] and result["reserve"] and not read("failover"):
-        vpn.exercise()
-    ctl("enable", "--now", WATCH)
+    try:
+        if result["primary"] and result["reserve"] and not read("failover") and interactive:
+            if approved("Проверить отказ Amnezia и возврат? Текущие внешние соединения могут оборваться."):
+                ctl("stop", WATCH, "marvin-watch.service")
+                vpn.exercise()
+    finally:
+        ctl("enable", "--now", WATCH)
     return result
 
 
@@ -191,7 +195,13 @@ def uninstall():
     for priority in range(12479, 12486):
         if vpn.ip("rule", "show", "pref", str(priority)):
             vpn.ip("rule", "del", "pref", str(priority))
-    vpn.ip("route", "flush", "table", vpn.TABLE)
+    for device, original in read("rp-filter", {}).items():
+        path = Path("/proc/sys/net/ipv4/conf") / device / "rp_filter"
+        if path.exists() and path.read_text().strip() == "2":
+            path.write_text(original)
+    Path("/run/marvin-vpn-state").unlink(missing_ok=True)
+    if vpn.TABLE in vpn.ip("route", "show", "table", "all"):
+        vpn.ip("route", "flush", "table", vpn.TABLE)
     run("nft", "destroy", "table", "inet", "marvin_vpn")
     ctl("daemon-reload")
     (STATE / "vpn").unlink()

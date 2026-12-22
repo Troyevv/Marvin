@@ -48,6 +48,18 @@ def instance():
     raise ValueError("Нет записи запуска Core")
 
 
+def echo_evidence():
+    # Keep SQLite access under the service UID. Return only the latest validated
+    # completion sequence, never a request, workflow output or database dump.
+    return int(run("runuser", "-u", "marvin", "--", core.PYTHON, "-IB", "-c", """
+from contextlib import closing
+import pysqlite3 as sql
+with closing(sql.connect("file:/var/lib/marvin-server/state/core.sqlite?mode=ro", uri=True)) as db:
+    print(db.execute("SELECT coalesce(max(id), 0) FROM audit WHERE event='workflow.ok' "
+                     "AND object_id GLOB 'echo_report:[0-9]*:*'").fetchone()[0])
+"""))
+
+
 def tunnel(config, interactive):
     enabled = core.query("-p", "UnitFileState", core.TUNNEL) == "enabled"
     if not enabled:
@@ -93,15 +105,25 @@ def tunnel(config, interactive):
         raise
     local = instance()
     receipt = read("delivery")
+    check_echo = bool(read("registered"))
+    if check_echo and read("echo-delivery") != local["instance_id"]:
+        receipt = None
     if interactive and receipt != local["instance_id"]:
         baseline = snapshot["components"]["response-delivery"]["details"].get("accepted", 0)
+        sequence = echo_evidence() if check_echo else None
         print("В ChatGPT вызовите marvin_server_get_info через выбранный сервер", local["device_id"])
+        if check_echo:
+            print("В этом подключении выполните опубликованный echo_report один раз с меткой mvp. "
+                  "После получения label=mvp и count=1 подтвердите результат идентификатором экземпляра.")
         observed = input("Вставьте возвращённый instance_id либо Enter для продолжения позже > ").strip()
         if observed and observed == local["instance_id"]:
             current = health()
             if (current["runtime"]["instance_id"] == snapshot["runtime"]["instance_id"] and
-                    current["components"]["response-delivery"]["details"].get("accepted", 0) > baseline):
+                    current["components"]["response-delivery"]["details"].get("accepted", 0) > baseline
+                    and (not check_echo or echo_evidence() > sequence)):
                 receipt = observed
+                if check_echo:
+                    save("echo-delivery", receipt)
                 save("delivery", receipt)
     return dict(polling=state, tunnel="running" if receipt == local["instance_id"] else "awaiting_owner")
 
