@@ -52,4 +52,19 @@ systemctl is-active marvin-server
 test ! -e /etc/systemd/system/marvin-vpn.service
 curl -fsS http://127.0.0.1:8766/readyz
 wizard check --offline
+apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nftables
+cd /opt/marvin-server/current
+./amneziawg-go --version
+unshare -n ./python/bin/python3.12 -IB - <<'NETWORK'
+import sys
+sys.path.insert(0, "kit")
+from vpn import rules, run
+policy = rules(dict(lan="192.168.1.0/24", endpoint="1.1.1.1", port=23456))
+run("nft", "add", "table", "inet", "unrelated")
+for _ in range(2):
+    run("nft", "-f", "-", data=policy.encode())
+assert "unrelated" in run("nft", "list", "tables")
+assert run("nft", "list", "table", "inet", "marvin_vpn").count("policy drop") == 2
+NETWORK
 GUEST
