@@ -2,12 +2,14 @@
 from contextlib import contextmanager, ExitStack
 import hashlib
 import json
+import logging
 from pathlib import Path
 import re
 import secrets
 import shutil
 import stat
 from uuid import uuid4
+from xml.etree import ElementTree
 
 import psutil
 
@@ -115,6 +117,11 @@ def closed():
         raise ValueError("x4_running")
 
 
+def absent(root):
+    return not any(path.exists() or path.is_symlink() or path.is_junction()
+                   for path in (root/"extensions"/MOD, root/DLL))
+
+
 def discard_stage(stage, hashes):
     # A failed switch can leave a paired DLL and its staging directory behind.
     # Preserve foreign or modified content even in the private staging area.
@@ -158,13 +165,35 @@ class Deployment:
     def verify(root, state):
         mod, dll = root/"extensions"/MOD, root/DLL
         if not state:
-            if any(path.exists() or path.is_symlink() or path.is_junction() for path in (mod,dll)):
+            if not absent(root):
                 raise ValueError("x4_conflict")
             return
         regular(dll)
         if (contents(mod) != state["hashes"] or dll.stat().st_size > 1024**2
                 or digest(dll.read_bytes()) != state["hashes"][DLL]):
             raise ValueError("x4_conflict")
+        # A receipt pins the pairing and rollback files. Independently check the
+        # version X4 actually displays, and pin the current kit to the shipped manifest.
+        manifest = json.loads((BUNDLE/"manifest.json").read_text("utf8"))
+        version = state["version"]
+        if version == manifest["version"] and (
+                {k:v for k,v in state["hashes"].items() if k != "ui/pair.lua"} != manifest["sha256"]):
+            raise ValueError("x4_conflict")
+        try:
+            content = ElementTree.fromstring((mod/"content.xml").read_bytes())
+        except ElementTree.ParseError:
+            raise ValueError("x4_conflict") from None
+        if (content.tag != "content" or content.get("id") != MOD or
+                content.get("version") != version.replace(".", "")):
+            raise ValueError("x4_conflict")
+
+    def check(self, state):
+        if not state.get("identity") or self.tx.exists():
+            raise ValueError("stale_target")
+        with self.target(state["root"], state["identity"]) as (root, _):
+            if absent(root):
+                raise ValueError("x4_missing")
+            self.verify(root, state)
 
     def restore(self):
         txn = json.loads(self.tx.read_text("utf8"))
@@ -201,6 +230,17 @@ class Deployment:
             self.tx.unlink()
 
     def change(self, folder, verb, authorize):
+        log = logging.getLogger(__name__)
+        profile = "testing" if self.testing else "stable"
+        try:
+            self._change(folder, verb, authorize)
+        except Exception as exc:
+            log.warning("X4 deployment %s %s failed (%s, errno=%s)", profile, verb,
+                        type(exc).__name__, getattr(exc, "errno", None))
+            raise
+        log.info("X4 deployment %s %s verified", profile, verb)
+
+    def _change(self, folder, verb, authorize):
         closed()
         if self.tx.exists():
             authorize()
@@ -212,7 +252,18 @@ class Deployment:
         if before and Path(folder) != Path(before["root"]):
             raise ValueError("x4_conflict")
         with self.target(folder, before.get("identity")) as (root, ident), ExitStack() as cleanup:
+            if self.testing:
+                stable = self.profile/"x4-install.json"
+                if stable.is_file():
+                    recorded = json.loads(stable.read_text("utf8"))
+                    if recorded and (recorded.get("identity") == ident or Path(recorded["root"]) == root):
+                        raise ValueError("x4_conflict")
             recovering = verb == "recover"
+            # A fully removed kit has no on-disk predecessor to swap or roll back.
+            # Retain this profile's binding. Never reclaim a partial or foreign kit.
+            binding = before
+            if verb == "install" and before and absent(root):
+                before = {}
             if recovering:
                 if before:
                     raise ValueError("stale_target")
@@ -261,9 +312,9 @@ class Deployment:
                 with stage.with_suffix(".dll").open("xb") as file:
                     file.write(files[DLL])
                 after = dict(root=str(root), identity=ident, hashes=hashes, version=version,
-                             wire=1, enabled=True, focus=before.get("focus", {}))
-                if self.testing and before.get("test_source"):
-                    after["test_source"] = before["test_source"]
+                             wire=1, enabled=True, focus=binding.get("focus", {}))
+                if self.testing and binding.get("test_source"):
+                    after["test_source"] = binding["test_source"]
                 if before:
                     after["previous"] = dict(folder=saved.name, hashes=before["hashes"],
                                              wire=before["wire"], version=before["version"], rekey=recovering)

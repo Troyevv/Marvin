@@ -8,7 +8,8 @@ ColumnLayout {
     objectName: "gamingX4"
     required property var host
     readonly property var info: host.dataSet.x4 || ({})
-    readonly property bool installed: !!info.root
+    readonly property bool installed: !!info.verified
+    readonly property bool bound: !!info.root
     readonly property bool recover: !!info.recoverable?.includes(path)
     readonly property bool settings: host.tab === 2
     readonly property bool setup: !installed || !!info.update || !!info.repair
@@ -64,12 +65,14 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth:true; visible:center.setup || center.settings; spacing:10
             Line {}
+            Note { visible:!!center.info.otherGame; text:"Запущена игра из " + (center.info.otherGame || ""); wrapMode:Text.WrapAnywhere }
             Heading { text:center.installed ? "Marvin Gaming  " + center.info.version +
                         (center.info.update ? "   →   " + center.info.versionAvailable : "   ·   установлен") :
+                        center.bound ? "Папка мода в этом профиле" :
                         center.path ? "Установка X4 найдена" : "Выберите установку X4" }
             Choice {
                 id:installations
-                visible: !center.installed && model.length > 1
+                visible: !center.bound && model.length > 1
                 Layout.fillWidth:true; Layout.minimumWidth:0
                 model:center.info.paths || []; currentIndex:-1
                 displayText:currentIndex < 0 ? "Выберите папку игры" : currentText
@@ -79,10 +82,11 @@ ColumnLayout {
                 Layout.fillWidth:true; spacing:7; visible:!center.confirm
                 Action { text:"Восстановить"; visible:!!center.info.repair; onClicked:center.plan("repair") }
                 Action { objectName:"x4Install"; variant:"primary"
-                    visible:!center.info.repair && !!center.path && center.setup
+                    visible:!center.info.repair && !!center.path && center.setup &&
+                            (!center.bound || center.installed || !!center.info.missing)
                     text:center.recover ? "Проверить и подключить" : center.installed ? "Обновить мод" : "Установить мод"
                     onClicked:center.plan(center.recover ? "recover" : "install") }
-                Action { visible:!center.installed && !center.info.repair; variant:"link"
+                Action { visible:!center.bound && !center.info.repair; variant:"link"
                     text:center.path ? "Другая папка" : "Выбрать папку"; onClicked:host.chooseFolder(true) }
                 Action { visible:center.installed && !center.info.repair
                     text:center.info.enabled ? "Отключить" : "Подключить"
@@ -115,6 +119,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth:true; visible:center.installed && !center.info.live && !center.setup
             Heading { text:"Настройки X4" }
+            Note { visible:!center.settings; text:"Папка мода · " + center.path; wrapMode:Text.WrapAnywhere }
             Note { text:"1. Включите Marvin Gaming в расширениях. Для DLL отключите Protected UI Mode только если доверяете всем модам." }
             Note { text:"2. Перезапустите X4 и загрузите копию сохранения. Если после Alt+Tab данные устарели, вернитесь в игру и проверьте паузу." }
         }
@@ -193,7 +198,7 @@ ColumnLayout {
                         "   ·   " + modelData.count + "\n" + modelData.changes.map(c=>c.subject+"   "+c.fields.join(", ")).join("\n") }
             }
             Flow {
-                Layout.fillWidth:true; spacing:6; visible:!center.confirm && !center.info.repair
+                Layout.fillWidth:true; spacing:6; visible:!center.confirm && center.installed && !center.info.repair
                 Action { text:"Переустановить"; onClicked:center.plan("install") }
                 Action { visible:!!center.info.rollback; text:"Откатить"; onClicked:center.plan("rollback") }
                 Action { text:"Удалить мод"; variant:"danger"; onClicked:center.plan("remove") }

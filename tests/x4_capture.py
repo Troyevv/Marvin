@@ -32,7 +32,7 @@ def capture(directory, profile):
         dict(schema_id="x4.ambient.v1", balance_text="12 453 000 Cr", ships=24, stations=3)],
         {"1":dict(docking=[dict(station_id="2", possible=True),dict(station_id="3", possible=False)])})
     game = dict(game_id="x4", title="X4: Foundations", profile_state="available", running=True, installed=True)
-    info = dict(**state, live=True, enabled=True, testing=True, observed=datetime.now(UTC).isoformat(),
+    info = dict(**state, live=True, verified=True, enabled=True, testing=True, observed=datetime.now(UTC).isoformat(),
                 headline="На связи", root="D:/SteamLibrary/steamapps/common/X4 Foundations", version="1.1.3",
                 source="fixture", rights=dict(collect=4, local=4, external=4), sources=[
                     dict(name=k,label=v,rights=dict(collect=True,local=True,external=True)) for k,v in LABELS.items()],
@@ -148,7 +148,14 @@ def capture(directory, profile):
             change = click_command(visual(window.contentItem(), "x4Access-external-switch"), "x4_access")
             assert change["right"] == "external" and change["enabled"] is False, change
             current = info.copy()
-            info.update(live=False, enabled=False, source="", root="", observed=None, paths=[current["root"]],
+            info.update(live=False, verified=False, enabled=False, source="", observed=None,
+                        otherGame="D:/Steam/steamapps/common/X4 Foundations/X4.exe",
+                        headline="Запущена другая копия X4",
+                        hint="Закройте игру и запустите X4.exe из папки мода. Ярлык Steam может открывать другую копию.")
+            evaluate("mainLoader.item.refresh()")
+            frame("other-game",window)
+            assert not center.property("installed") and center.property("bound")
+            info.update(root="", otherGame="", paths=[current["root"]],
                         headline="Требуется установка", hint="Закройте игру перед установкой. Используйте копию сохранения.")
             evaluate("mainLoader.item.refresh()")
             frame("install",window)

@@ -158,7 +158,7 @@ class Manager:
                     self.status = "Несовместимая или неизвестная сборка Steam. Доступны сохранения."
                     return
                 self.root = root
-                current_pid = self.match(root)
+                current_pid, _ = self.match(root)
                 if self.pid != current_pid and self.child:
                     self.close()
                     self.retry = 0
@@ -199,17 +199,49 @@ class Manager:
     @staticmethod
     def match(root):
         found = []
+        other = ""
         for proc in psutil.process_iter(["name"]):
             if (proc.info["name"] or "").casefold() == "x4.exe":
                 try:
-                    if (root/"X4.exe").samefile(proc.exe()):
+                    path = Path(proc.exe())
+                    if path.parent.samefile(root) and (root/"X4.exe").samefile(path):
                         found.append(proc.pid)
-                except (psutil.Error, OSError):
+                    else:
+                        other = str(path)
+                except psutil.NoSuchProcess:
                     continue
-        return found[0] if len(found) == 1 else None
+                except (psutil.Error, OSError):
+                    other = "?"
+        if len(found) == 1:
+            return found[0], ""
+        return None, "?" if found else other
 
     def panel(self, cmd=None):
         state = self.deploy.read()
+        # The panel is also used with collection disabled. A saved path is a
+        # binding, not evidence that the game still sees a working installation.
+        problem = other = ""
+        missing = False
+        repair = self.deploy.tx.exists()
+        if repair:
+            problem = "Замена прервана. Закройте X4 и восстановите комплект."
+        elif state:
+            try:
+                self.deploy.check(state)
+                _, other = self.match(Path(state["root"]))
+                if other == "?":
+                    problem = "Не удалось однозначно определить запущенную X4. Закройте игру и запустите выбранную копию."
+                elif other:
+                    problem = "Закройте игру и запустите X4.exe из папки мода. Ярлык Steam может открывать другую копию."
+            except FileNotFoundError:
+                problem = "Не найден файл игры, мода или DLL. Проверьте папку и восстановите недостающие файлы."
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                missing = str(exc) == "x4_missing"
+                problem = ("Мод и DLL отсутствуют. Закройте X4 и установите мод заново." if missing else
+                           "Не удалось проверить папку, версию или контрольные суммы. Проверьте доступ и файлы мода.")
+        if problem and self.child:
+            self.close()
+        verified = bool(state and not problem)
         status = self.status
         if not state:
             status = "Расширение не установлено"
@@ -237,13 +269,16 @@ class Manager:
                                     elif not point.complete:
                                         status += " · неполные данные, приказы закрыты"
                                 break
-        if self.deploy.tx.exists():
-            status = "Замена прервана. Закройте X4 и восстановите комплект."
         from .overview import overview
         info = overview(self, state, cmd) if cmd else {}
+        if problem:
+            status = "Запущена другая копия X4" if other and other != "?" else "Установка не подтверждена"
+            info.update(live=False, headline=status, hint=problem, observed=None)
         return dict(**info, status=status, testing=self.testing, paths=self.paths, root=state.get("root", ""),
-                    version=state.get("version", ""), enabled=bool(state.get("enabled") and self.bindings()),
-                    rollback=bool(state.get("previous")), repair=self.deploy.tx.exists(),
+                    verified=verified, missing=missing, otherGame=other if other != "?" else "",
+                    version=state.get("version", "") if verified else "",
+                    enabled=bool(state.get("enabled") and self.bindings()),
+                    rollback=bool(state.get("previous")), repair=repair,
                     focus=state.get("focus", {}), supported=self.allowed())
 
     def command(self, cmd):

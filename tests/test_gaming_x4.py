@@ -319,6 +319,70 @@ class DeploymentCases(unittest.TestCase):
     def change(self, verb="install"):
         self.deployment.change(str(self.game), verb, lambda: None)
 
+    def manager(self):
+        from unittest.mock import Mock
+        from marvin.gaming.x4_live.runtime import Manager
+        host = Mock()
+        host.repo.directory = self.deployment.profile
+        host.connections.items = {}
+        return Manager(host)
+
+    def test_badge_checks_disk_even_without_collection(self):
+        from marvin.gaming.x4_live.install import write_json
+        self.change()
+        manager = self.manager()
+        state = self.deployment.read()
+        self.assertTrue(manager.panel()["verified"])
+        for path in (self.game/"MarvinX4.dll", self.mod/"MarvinX4.dll", self.mod/"content.xml",
+                     self.mod/"ui/game.lua", self.mod/"ui/pair.lua"):
+            data = path.read_bytes()
+            path.unlink()
+            self.assertFalse(manager.panel()["verified"])
+            path.write_bytes(data+b" ")
+            self.assertFalse(manager.panel()["verified"])
+            path.write_bytes(data)
+        write_json(self.deployment.path, dict(state, version="1.1.2"))
+        self.assertFalse(manager.panel()["verified"])
+        write_json(self.deployment.path, state)
+        self.assertTrue(manager.panel()["verified"])
+        self.assertEqual(self.deployment.read(), state)
+
+    def test_other_executable_is_not_waiting_for_start(self):
+        from unittest.mock import Mock, patch
+        self.change()
+        manager = self.manager()
+        other = self.game.parent/"Other X4"/"X4.exe"
+        other.parent.mkdir()
+        other.touch()
+        process = Mock(info={"name":"X4.exe"}, pid=42)
+        process.exe.return_value = str(other)
+        with patch("marvin.gaming.x4_live.runtime.psutil.process_iter", return_value=[process]):
+            info = manager.panel()
+            self.assertEqual(info["otherGame"], str(other))
+            self.assertFalse(info["live"])
+            self.assertFalse(info["verified"])
+            self.assertEqual(info["root"], str(self.game))
+            process.exe.return_value = str(self.game/"X4.exe")
+            self.assertTrue(manager.panel()["verified"])
+            self.assertEqual(manager.panel()["otherGame"], "")
+
+    def test_missing_kit_requires_explicit_install_and_preserves_profile(self):
+        import shutil
+        self.change()
+        manager = self.manager()
+        shutil.rmtree(self.mod)
+        self.assertFalse(manager.panel()["missing"])
+        with self.assertRaises((ValueError, FileNotFoundError)):
+            self.change()
+        (self.game/"MarvinX4.dll").unlink()
+        self.assertTrue(manager.panel()["missing"])
+        self.assertFalse(manager.panel()["verified"])
+        (self.deployment.profile/".pr-testing").touch()
+        with self.assertRaisesRegex(ValueError, "x4_conflict"):
+            self.manager().deploy.change(self.game, "install", lambda: None)
+        self.change()
+        self.assertTrue(manager.panel()["verified"])
+
     def test_cloned_profile_cannot_change_stable_install(self):
         from unittest.mock import Mock, patch
         from marvin.core.ipc import GamingRequest
