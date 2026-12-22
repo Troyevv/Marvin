@@ -56,9 +56,10 @@ def resume_tunnel(credentials):
         core.ctl("start", core.TUNNEL)
 
 
-def upgrade(record, info, *, staged=None):
+def upgrade(record, info, *, staged=None, progress=None):
     """Same schema and units only. Keep the profile, pairing and tunnel enablement."""
     import lifecycle
+    checkpoint = progress.step if progress else lambda stage: None
     if record["digest"] == info["digest"]:
         return record
     archive = Path(f"marvin-server-{info['revision']}.tar.gz")
@@ -79,16 +80,24 @@ def upgrade(record, info, *, staged=None):
         core.ctl("stop", core.TUNNEL)
     try:
         core.ctl("stop", core.SERVER)
+        checkpoint("backup")
         lifecycle.backup()
+        checkpoint("publish")
         core.publish(release, pending, False, units, units)
+        checkpoint("start_core")
         core.ctl("start", core.SERVER)
+        checkpoint("identity")
         require(identity() == before, "Изменились профиль или доступ")
+        checkpoint("start_tunnel")
         resume_tunnel(credentials)
         updated = dict(record, **info)
+        checkpoint("verify_install")
         lifecycle.verify_install(updated)
         save("installed", updated)
         return updated
-    except BaseException:
+    except BaseException as exc:
+        if progress:
+            progress.fail(exc)
         if os.readlink(core.CURRENT) == release.name:
             core.ctl("stop", core.SERVER)
             core.publish(previous, pending, False, units, units)

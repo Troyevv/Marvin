@@ -139,12 +139,23 @@ jobs:
           bash packaging/server/deploy/build.sh "$RUNNER_TEMP/bundle"
           bash packaging/server/deploy/verify.sh "$RUNNER_TEMP/bundle"
 
+      - name: Check out the installed QA 0.1.3 source for the in-place transition
+        if: hashFiles('packaging/server/deploy/qa_transition.py') != '' && !inputs.revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 6667c9c7f054d6b642d6dfac85fce6aaa408db20
+          path: .qa-previous
+          persist-credentials: false
       - name: Verify the same bundle on clean Debian 13 with systemd
         if: hashFiles('packaging/server/deploy/vm.sh') != '' && !inputs.revision
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils acl
           if test -c /dev/kvm; then sudo setfacl -m u:"$USER":rw /dev/kvm; fi
+          if test -d .qa-previous/.git; then
+            (cd .qa-previous && bash packaging/server/deploy/build.sh "$RUNNER_TEMP/previous")
+            QA_PREVIOUS="$RUNNER_TEMP/previous" bash packaging/server/deploy/vm.sh "$RUNNER_TEMP/bundle"
+          fi
           bash packaging/server/deploy/vm.sh "$RUNNER_TEMP/bundle"
 
       - name: Keep the verified Server bundle for PR acceptance

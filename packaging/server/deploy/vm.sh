@@ -2,6 +2,7 @@
 # CI-only disposable Debian guest. Never expose a release key to guest code.
 set -euo pipefail
 bundle=$(realpath "$1")
+deploy=$(realpath "$(dirname "$0")")
 admin_test=$(realpath "$(dirname "$0")/check_admin.py")
 transition=$(realpath "$(dirname "$0")/qa-update.in")
 tmp=$(mktemp -d)
@@ -22,11 +23,16 @@ mkdir -m 700 previous oldkeys
 (
     cd previous
     export GNUPGHOME=$tmp/oldkeys
-    cp "$bundle"/{marvin,install.py,Marvin-Forms.cmd} .
-    archive=$(awk 'NR==2 {print $2}' "$bundle/SHA256SUMS")
-    gzip -dc "$bundle/$archive" | gzip -1n > "$archive"
-    jq '.version="0.0.1" | .history=[{"version":"0.0.1"}]' "$bundle/release.json" > release.json
-    sha256sum install.py "$archive" marvin release.json Marvin-Forms.cmd > SHA256SUMS
+    if [[ -n ${QA_PREVIOUS:-} ]]; then
+        cp "$QA_PREVIOUS"/* .
+        sha256sum --strict -c SHA256SUMS
+    else
+        cp "$bundle"/{marvin,install.py,Marvin-Forms.cmd} .
+        archive=$(awk 'NR==2 {print $2}' "$bundle/SHA256SUMS")
+        gzip -dc "$bundle/$archive" | gzip -1n > "$archive"
+        jq '.version="0.0.1" | .history=[{"version":"0.0.1"}]' "$bundle/release.json" > release.json
+        sha256sum install.py "$archive" marvin release.json Marvin-Forms.cmd > SHA256SUMS
+    fi
     gpg --batch --passphrase '' --quick-generate-key 'Previous QA' ed25519 sign 1d
     gpg --export > marvin.pgp
     gpg --batch --detach-sign SHA256SUMS
@@ -54,6 +60,19 @@ guest 'cloud-init status --wait' || { tail -50 console; exit 1; }
 tar -cf - previous | guest 'sudo tar -xf - -C /root'
 tar -cf - marvin.pgp SHA256SUMS.sig qa-update qa-update.sig -C "$bundle" . | guest 'sudo mkdir /root/kit && sudo tar -xf - -C /root/kit'
 guest 'sudo tee /root/check_admin.py >/dev/null' < "$admin_test"
+if [[ -n ${QA_PREVIOUS:-} ]]; then
+    python3 "$deploy/check_transition.py" "$QA_PREVIOUS" "$bundle"
+    tar -cf - transition | guest 'sudo tar -xf - -C /root'
+    guest 'sudo tee /root/check_previous.sh >/dev/null' < "$deploy/check_previous.sh"
+    guest sudo bash -se <<'QA'
+cd /root/previous
+umask 077
+printf '{"schema":1,"profile":"core","confirm":"%s"}' "$(awk 'NR==2 {print $1}' SHA256SUMS)" > /root/profile
+bash marvin install --profile /root/profile
+bash /root/check_previous.sh
+QA
+    exit 0
+fi
 guest sudo bash -se <<'GUEST'
 cd /root/kit
 test "$(cat /proc/1/comm)" = systemd
