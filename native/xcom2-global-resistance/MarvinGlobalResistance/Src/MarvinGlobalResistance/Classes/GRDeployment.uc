@@ -132,6 +132,7 @@ function Bind(XComGameState StartState)
     local XComGameState_Unit Unit;
     local StateObjectReference Ref;
     local int Count;
+    local GRLanding Layout;
     local bool bValid;
     local XComGameState_BattleData Battle;
 
@@ -154,6 +155,10 @@ function Bind(XComGameState StartState)
     bBound = bValid && Count == Slots.Length && Count > 0;
     if (bBound)
     {
+        // PostAliensSpawned is still building the start state. No load or
+        // begin-play callback is allowed to reposition either formation.
+        Layout=new class'GRLanding';
+        Layout.Arrange(StartState,self,Battle);
         bNativeContact = true;
         foreach StartState.IterateByClassType(class'XComGameState_AIGroup', Group)
         {
@@ -223,7 +228,64 @@ function bool LegacyTurretOnly()
     return true;
 }
 
-function bool Collect(out GRWarState.GRRegion Front, GRWarState War, out int Hurt, out int Earned)
+// Highlander #221 records victim references even for non-soldier killers.
+// Credit only a unique killer from the original squad or the bound militia.
+// Never infer kills from changes to the strength of the opposing formation.
+function AttributeLoss(int Victim, XComGameState_HeadquartersXCom HQ, out GRWarState.GRDebriefData Report)
+{
+    local XComGameState_Unit Killer;
+    local array<StateObjectReference> Victims;
+    local GRSlot Slot;
+    local int SourceId;
+    foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_Unit',Killer)
+    {
+        Victims=Killer.GetKills();
+        if(Victims.Find('ObjectID',Victim)==INDEX_NONE) continue;
+        if(SourceId!=0) return;
+        SourceId=Killer.ObjectID;
+    }
+    if(SourceId<=0) return;
+    foreach Slots(Slot)
+    {
+        if(Slot.UnitRef.ObjectID!=SourceId) continue;
+        if(Slot.bAlly) ++Report.ByMilitia;
+        return;
+    }
+    if(HQ!=none && HQ.Squad.Find('ObjectID',SourceId)!=INDEX_NONE) ++Report.BySquad;
+}
+
+function Capture(GRWarState War,GRWarState.GRRegion Front,XComGameState_BattleData Battle)
+{
+    local GRWarState.GRDebriefData Report;
+    local XComGameState_HeadquartersXCom HQ;
+    local XComGameState_Unit Unit;
+    local GRSlot Slot;
+    local int I;
+    Report.Battle=ConflictId;
+    Report.SiteId=SiteId;
+    Report.BeforeR=Front.Resistance.Strength;
+    Report.BeforeA=Front.Advent.Strength;
+    Report.ReadyR=War.Ready(Front.Resistance.Id);
+    Report.ReadyA=War.Ready(Front.Advent.Id);
+    Report.InitialEdge=Front.Advantage;
+    HQ=XComGameState_HeadquartersXCom(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersXCom',true));
+    foreach Slots(Slot)
+    {
+        if(Slot.bAlly) continue;
+        Unit=XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(Slot.UnitRef.ObjectID));
+        if(Unit.IsDead()) AttributeLoss(Unit.ObjectID,HQ,Report);
+    }
+    for(I=0;I<Battle.MapData.ActiveMission.MissionObjectives.Length;++I)
+    {
+        if(!Battle.MapData.ActiveMission.MissionObjectives[I].bIsStrategyObjective &&
+            !Battle.MapData.ActiveMission.MissionObjectives[I].bIsTacticalObjective) continue;
+        ++Report.Tasks;
+        if(Battle.MapData.ActiveMission.MissionObjectives[I].bCompleted) ++Report.Completed;
+    }
+    War.Debrief=Report;
+}
+
+function bool Collect(XComGameState_BattleData Battle,out GRWarState.GRRegion Front, GRWarState War, out int Hurt, out int Earned)
 {
     local GRSlot Slot;
     local XComGameState_Unit Unit;
@@ -245,6 +307,7 @@ function bool Collect(out GRWarState.GRRegion Front, GRWarState War, out int Hur
         Seen.AddItem(Slot.UnitRef.ObjectID);
     }
 
+    if(War.SchemaVersion==2) Capture(War,Front,Battle);
     foreach Slots(Slot)
     {
         Unit = XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(Slot.UnitRef.ObjectID));
@@ -333,7 +396,10 @@ static function Settle(XComGameState Pending)
         CHReleaseLog("MARVIN_GR_REJECTED missing strategy", 'MarvinGlobalResistance');
         return;
     }
-    War = GRWarState(Pending.ModifyStateObject(class'GRWarState', War.ObjectID));
+    if (Pending.GetGameStateForObjectID(War.ObjectID)!=none)
+        War=GRWarState(Pending.GetGameStateForObjectID(War.ObjectID));
+    else
+        War=GRWarState(Pending.ModifyStateObject(class'GRWarState', War.ObjectID));
     if (War == none)
     {
         CHReleaseLog("MARVIN_GR_REJECTED missing mutable war", 'MarvinGlobalResistance');
@@ -343,7 +409,7 @@ static function Settle(XComGameState Pending)
     if (i == INDEX_NONE || War.Regions[i].LastIntervention == Deployment.ConflictId)
         return;
     Front = War.Regions[i];
-    if (!Deployment.Collect(Front, War, Hurt, Earned))
+    if (!Deployment.Collect(Battle,Front, War, Hurt, Earned))
     {
         CHReleaseLog("MARVIN_GR_REJECTED " $ Deployment.ConflictId @ Front.Site.ObjectID @ Front.Resistance.Strength @ Front.Advent.Strength, 'MarvinGlobalResistance');
         return;

@@ -102,6 +102,18 @@ struct GREntry
     var int Saved;
 };
 
+// Single committed intervention snapshot. Zero Battle means pre-A6 or absent.
+// Historical rows and the save version are unchanged.
+struct GRDebriefData
+{
+    var int Battle, SiteId;
+    var int BeforeR, BeforeA, ReadyR, ReadyA, FitR, FitA;
+    var int BySquad, ByMilitia, Tasks, Completed;
+    var int InitialEdge, FinalEdge, SupportFrom, SupportTo;
+    var bool bContinues;
+    var int Victor;
+};
+
 struct GRMemorial
 {
     var int Formation;
@@ -150,6 +162,7 @@ var int DayLossR, DayLossA, DayWins, DayDefeats;
 var int LastOperationBattle, LastOperationSite, LastOperationSeed;
 var int LastResultId;
 var GREntry LastResult;
+var GRDebriefData Debrief;
 var int MigrationStep;
 
 // Opt in at native campaign creation only. Absent (false) in pre-A5 saves.

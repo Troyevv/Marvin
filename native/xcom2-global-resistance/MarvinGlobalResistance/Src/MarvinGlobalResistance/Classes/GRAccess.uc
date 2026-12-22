@@ -62,6 +62,7 @@ function Refresh()
         W=class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
     }
     if(!Present(Screen,B,W)) return;
+    if(class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.PresentReport(W)) return;
     if(Screen.IsA('UIStrategyMap')) class'GRMapBadge'.static.SyncMap(UIStrategyMap(Screen),W);
     if(Screen.IsA('UIStrategyMap') && class'X2DownloadableContentInfo_MarvinGlobalResistance'.default.bOpenOnMap &&
         !class'X2DownloadableContentInfo_MarvinGlobalResistance'.default.Opened && class'CHHelpers'.static.GeoscapeReadyForUpdate())

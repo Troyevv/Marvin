@@ -790,6 +790,11 @@ simulated function ShowRecord(GRWarState.GREntry E)
     PairGR(416,Fighting @ E.Battle,W.Regions[E.RegionIndex].ConflictId==E.Battle ? Follow : Finished);
     if(E.Kind==1)
     {
+        if(E.Battle>0 && W.Debrief.Battle==E.Battle && E.Battle==W.LastResultId)
+        {
+            Go.SetText(class'GRDebrief'.default.Review);
+            Go.Show();
+        }
         PairGR(462,ResultName(E.Outcome,true),Score @ SignGR(3*E.Outcome),Hex);
         PairGR(510,Survived,string(E.Saved),Forest);
         PairGR(558,Wounds @ E.Wounded,"+" $ E.Earned @ "XP");
@@ -918,6 +923,11 @@ simulated function ClickGR(UIButton B)
     }
     if(B==Go)
     {
+        if(View==3 || View==4)
+        {
+            class'GRDebrief'.static.Display(W);
+            return;
+        }
         if(View==2)
         {
             FallenView=!FallenView;

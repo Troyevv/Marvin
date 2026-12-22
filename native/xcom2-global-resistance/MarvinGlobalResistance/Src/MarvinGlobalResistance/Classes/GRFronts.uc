@@ -457,8 +457,19 @@ static function Intervention(GRWarState W,int I,out GRWarState.GRRegion R,int Ou
     RecordLoss(W,S,E.LostR,E.LostA);
     R.LastIntervention=R.ConflictId;
     R.Advantage+=3*Outcome;
+    // Use the existing local recovery modifier for one day. A longer
+    // settlement defence bonus is never shortened or added a second time.
+    W.Debrief.SupportFrom=Max(0,S.SupportedUntil-W.Step);
+    if(Outcome>0 && E.Saved>0 && (W.Debrief.BySquad>0 || W.Debrief.Completed>0))
+        S.SupportedUntil=Max(S.SupportedUntil,W.Step+4);
+    W.Debrief.SupportTo=Max(0,S.SupportedUntil-W.Step);
+    W.Debrief.FitR=W.Ready(R.Resistance.Id);
+    W.Debrief.FitA=W.Ready(R.Advent.Id);
     E.Control=R.Control;
     Resolve(W,I,R,S);
+    W.Debrief.bContinues=(R.ConflictId==E.Battle);
+    W.Debrief.FinalEdge=R.Advantage;
+    if(!W.Debrief.bContinues) W.Debrief.Victor=R.LastWinner;
     E.Change=R.Control-E.Control;
     E.Control=R.Control;
     W.Sectors[I]=S;

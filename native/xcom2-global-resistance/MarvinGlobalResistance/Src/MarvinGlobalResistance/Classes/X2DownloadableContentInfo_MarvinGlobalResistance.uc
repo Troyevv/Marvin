@@ -16,6 +16,9 @@ var config bool bTraceAcceptance;
 var private config string ExportSession;
 // Transient test request, cleared on every load. Never written to the ini.
 var private config int TestPauseConflict;
+// UI request only. Never persisted, never an authority for settlement.
+var config int ReportSite;
+var config bool ReportReady;
 
 // The stock militia is flagged as civilian. Generic ADVENT scoring excludes
 // civilian targets. Only the intervention roster uses these combatants.
@@ -56,6 +59,8 @@ static event InstallNewCampaign(XComGameState StartState)
         CHReleaseLog("MARVIN_GR_NEW " $ War.ObjectID @ War.Sectors.Length @ War.Roster.Length, 'MarvinGlobalResistance');
     else
         CHReleaseLog("MARVIN_GR_NEW deferred " $ War.ObjectID, 'MarvinGlobalResistance');
+    default.ReportSite=0;
+    default.ReportReady=false;
     default.MigrationFailed=false;
     default.Opened=false;
     default.TestPauseConflict = 0;
@@ -168,6 +173,8 @@ static event UpdateDLC()
 
 static event OnLoadedSavedGameToStrategy()
 {
+    default.ReportSite=0;
+    default.ReportReady=false;
     default.MigrationFailed=false;
     default.Opened=false;
     default.TestPauseConflict = 0;
@@ -181,6 +188,8 @@ static event OnLoadedSavedGameToTactical()
     local XComGameState_BattleData Battle;
 
     // A tactical rewind can return to strategy without a strategy load callback.
+    default.ReportSite=0;
+    default.ReportReady=false;
     default.MigrationFailed=false;
     default.Opened=false;
     default.TestPauseConflict = 0;
@@ -284,7 +293,14 @@ static event ModifyStrategyStartState(XComGameState StartState)
 
 static event OnPostMission()
 {
-    class'GRTrip'.static.Apply(FindWar());
+    local GRWarState War;
+    War=FindWar();
+    default.ReportReady=false;
+    default.ReportSite=0;
+    if(War!=none && War.Debrief.Battle>0 && War.Debrief.Battle==War.LastResultId &&
+        `XCOMHQ!=none && War.Debrief.SiteId==`XCOMHQ.MissionRef.ObjectID)
+        default.ReportSite=War.Debrief.SiteId;
+    class'GRTrip'.static.Apply(War);
     // A transfer can change the roster at the same six-hour step. As on
     // save load, publish the restored strategy baseline in a fresh session.
     default.MigrationFailed=false;
@@ -292,4 +308,18 @@ static event OnPostMission()
     default.TestPauseConflict = 0;
     default.ExportSession = "";
     Publish();
+}
+
+static event OnExitPostMissionSequence()
+{
+    default.ReportReady=default.ReportSite>0;
+}
+
+static function bool PresentReport(GRWarState War)
+{
+    if(!default.ReportReady || War==none) return false;
+    default.ReportReady=false;
+    if(default.ReportSite!=War.Debrief.SiteId) return false;
+    default.ReportSite=0;
+    return class'GRDebrief'.static.Display(War);
 }

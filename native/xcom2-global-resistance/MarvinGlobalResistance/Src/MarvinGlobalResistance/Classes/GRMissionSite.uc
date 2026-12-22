@@ -121,7 +121,7 @@ function bool CacheSelectedMissionData(int ForceLevel, int AlertLevel)
         // Keep the three lanes and the stock spawn search. Bring the attacker
         // towards the defender's line, without moving the XCOM insertion.
         if (bAlly == MilitiaAttacks)
-            Entry.EncounterSpawnInfo.EncounterZoneOffsetAlongLOP += bAlly ? -3.0 : 3.0;
+            Entry.EncounterSpawnInfo.EncounterZoneOffsetAlongLOP += bAlly ? -1.0 : 1.0;
         Entry.EncounterSpawnInfo.MaxGroupSize = Count;
         Entry.EncounterSpawnInfo.SelectedCharacterTemplateNames.Length = Count;
         for (j = 0; j < Count; ++j)
