@@ -1,5 +1,9 @@
 # Global Resistance · Stage 2 для War of the Chosen
 
+**Разработка приостановлена на A7.** [Запуск, контрольные суммы и откат на A6](A7.md) · [Границы приёмки, задачи S1–S9 и Air War](ROADMAP.md) · [PR #326](https://github.com/Troyevv/Marvin/pull/326).
+
+Владелец подтвердил штатные миссии и автономную войну A5.3, высадку и расстановку A6. Сводка последствий и стратегические эффекты A7 ещё не прошли полную игровую приёмку. Air War существует только в плане.
+
 Исходники A7 для сборки в изолированном профиле. Нужны WotC и совместимый Community Highlander. На проверочном стенде установлены X2WOTCCommunityHighlander 1.32.1 и DLC2CommunityHighlander. Мод не требует запущенного Marvin или подключения к сети.
 
 ### A7 · Влияние на кампанию
@@ -80,9 +84,11 @@ $apps = 'D:\steam\steamapps'
     -Work 'D:\GR-Build-01'
 ```
 
-Сценарий копирует SDK и его Manifest в отдельный каталог. Он накладывает исходники Highlander на копию SrcOrig в Development\Src, переводит рабочие копии исходников в CRLF и выполняет два вызова make. Сверить base.log и mod.log, наличие пакета в Script, manifest .XComMod и восемь конфигураций, файлы локализации INT и RUS в UTF-16LE. Выходные файлы — MarvinGlobalResistance.zip и TestProfile\XComGame\Mods\MarvinGlobalResistance. В TestProfile сценарий помещает только мод. Саму игру скрипт не копирует и не запускает. Отдельные сборки могут иметь разные хеши.
+Сценарий копирует SDK и его Manifest в отдельный каталог. Он накладывает исходники Highlander на копию SrcOrig в Development\Src, переводит рабочие копии исходников в CRLF и выполняет два вызова make. Сверить base.log и mod.log, наличие пакета в Script, manifest .XComMod и полный набор файлов Config из текущего исходного пакета, файлы локализации INT и RUS в UTF-16LE. Выходные файлы — MarvinGlobalResistance.zip и TestProfile\XComGame\Mods\MarvinGlobalResistance. В TestProfile сценарий помещает только мод. Саму игру скрипт не копирует и не запускает. Отдельные сборки могут иметь разные хеши.
 
 ## Установка на тестовом стенде
+
+> Далее приведён исторический протокол лаборатории Stage 1. Для запуска текущей версии используйте [инструкцию A7](A7.md). Диагностические команды, фикстуры и настройка Marvin для игры не нужны.
 
 1. В отдельную копию WotC перенести Binaries, Engine, XComGame со штатными DLC и Version.txt без пользовательских Mods, Logs и SaveData. Не использовать ссылки на каталоги основного профиля. При изолированном копировании WotC сверить LoadMapMovies с содержимым XComGame/Movies. Отсутствующие ролики скопировать из локального XComGame/Movies базовой игры без замены существующих файлов. Не включать игровые ресурсы в архив мода. Распаковать ZIP в XComGame\Mods этой копии. В соседние каталоги положить Highlander и подходящий пакет для DLC_2. В Config\DefaultModOptions.ini и уже созданном Config\XComModOptions.ini под XComGame тестовой копии при закрытой игре оставить секцию `[Engine.XComModOptions]` и по одной строке `ActiveMods=` без плюса с именами X2WOTCCommunityHighlander, DLC2CommunityHighlander (если применим) и MarvinGlobalResistance. Сохранить служебный блок IniVersion, если он присутствует. Список модов AML рабочего профиля не менять.
 2. В установленном тестовом моде включить `bExportToGameLog=true` в Config\XComMarvinGlobalResistance.ini. Для повторного прогона #307 дополнительно включить `bTraceAcceptance=true` в той же секции. Оба параметра в ZIP выключены. Проверку главного меню вести отдельно от кампании. Параметры тестового ярлыка — `-nohomedir -review -allowConsole -noStartUpMovies -windowed -ResX=1600 -ResY=900`. Наличие параметра само по себе изоляцию не подтверждает. Проверить путь процесса, создание собственного журнала и конфигурации, три ожидаемых пакета и отсутствие изменений рабочего профиля. Если игра использует Documents основного профиля, завершить проверку до начала кампании. Для дальнейших испытаний выбрать изолированное окружение с отдельными Documents и контролем Steam Cloud.
