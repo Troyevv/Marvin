@@ -122,5 +122,10 @@ def register_live(gateway, service):
                         description=description + HELP)(handler)
 
     from marvin.gaming.protocol.actions import ACTIONS
-    for name, spec in (SPECS | ACTIONS).items():
-        install(name, *spec)
+    local_help = {
+        "list_sources": " For Stellaris use game_id=stellaris, kind=stellaris_live. If stale use gaming_list_games and saved views.",
+        "query_state": " Stellaris: stellaris.clock.v1, stellaris.balance.v1 (monthly flows), or stellaris={method:catalog} for on-demand reads/actions. detail.parts are JSON pointer maps.",
+        "prepare_action": " For Stellaris use effect=stellaris_command, subject=action name, arguments={params:{...}} per query_state describe.",
+    }
+    for name, (model, output, description) in (SPECS | ACTIONS).items():
+        install(name, model, output, description + local_help.get(name, ""))

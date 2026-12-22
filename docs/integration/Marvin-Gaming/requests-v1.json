@@ -692,48 +692,6 @@
         ],
         "title": "TransferArgs",
         "type": "object"
-      },
-      "Command": {
-        "additionalProperties": false,
-        "properties": {
-          "arguments": {
-            "$ref": "#/$defs/Parameters"
-          },
-          "effect": {
-            "const": "stellaris_command",
-            "title": "Effect",
-            "type": "string"
-          },
-          "subject": {
-            "description": "Action name from query_state stellaris.method=catalog.",
-            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-            "title": "Subject",
-            "type": "string"
-          }
-        },
-        "required": [
-          "effect",
-          "subject",
-          "arguments"
-        ],
-        "title": "Command",
-        "type": "object"
-      },
-      "Parameters": {
-        "additionalProperties": false,
-        "properties": {
-          "params": {
-            "additionalProperties": true,
-            "description": "Use query_state stellaris={method:describe,params:{name:subject}} for the exact argument schema.",
-            "title": "Params",
-            "type": "object"
-          }
-        },
-        "required": [
-          "params"
-        ],
-        "title": "Parameters",
-        "type": "object"
       }
     },
     "additionalProperties": false,
@@ -819,8 +777,7 @@
             "x4_queue_trade": "#/$defs/Trade",
             "x4_queue_transfer": "#/$defs/Transfer",
             "x4_set_production_paused": "#/$defs/SetPause",
-            "x4_set_trade_rule": "#/$defs/SetRule",
-            "stellaris_command": "#/$defs/Command"
+            "x4_set_trade_rule": "#/$defs/SetRule"
           },
           "propertyName": "effect"
         },
@@ -833,9 +790,6 @@
           },
           {
             "$ref": "#/$defs/Dispatch"
-          },
-          {
-            "$ref": "#/$defs/Command"
           },
           {
             "$ref": "#/$defs/Move"

@@ -27,7 +27,7 @@ from .connections import endpoint
 from . import xcom2
 from .models import Id, Key
 from .stream import Batch, Position, current, ingest
-from .domain import Effect, Fact
+from .domain import RemoteEffect, Fact
 
 LIMIT = 256 * 1024
 
@@ -221,7 +221,7 @@ class ActionRequest(ReceiptRequest):
     session: Key
     revision: Position
     expires: Position
-    effect: Effect
+    effect: RemoteEffect
 
 
 REQUESTS = {"hello": Request, "snapshot": SnapshotRequest, "changes": ChangesRequest,

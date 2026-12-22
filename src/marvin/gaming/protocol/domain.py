@@ -6,7 +6,7 @@ from pydantic import Field, TypeAdapter
 
 from marvin.core.config import Model
 from .models import Key, Number, Position
-from .adapters import ENTITIES, EVENTS, EFFECTS
+from .adapters import ADAPTERS, ENTITIES, EVENTS, EFFECTS
 
 
 class Entry(Model, frozen=True):
@@ -43,9 +43,16 @@ def summary(record):
 
 
 # Discovery, typed input and validation derive from the same trusted declarations.
-Effect = Annotated[Union[tuple(model for model, _, _ in EFFECTS.values())], Field(discriminator="effect")]
-Arguments = Union[tuple(model.model_fields["arguments"].annotation for model, _, _ in EFFECTS.values()
-                        if "arguments" in model.model_fields)]
+def command_types(effects):
+    models = tuple(model for model, _, _ in effects.values())
+    arguments = tuple(m.model_fields["arguments"].annotation for m in models if "arguments" in m.model_fields)
+    return Annotated[Union[models], Field(discriminator="effect")], Union[arguments]
+
+
+Effect, Arguments = command_types(EFFECTS)
+RemoteEffect, RemoteArguments = command_types({name: spec for adapter in ADAPTERS.values()
+                                               if adapter.transport == "private"
+                                               for name, spec in adapter.commands.items()})
 EFFECT = TypeAdapter(Effect)
 
 

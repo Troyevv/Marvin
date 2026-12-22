@@ -70,7 +70,7 @@ ACTIONS = {
     "list_actions": (Discover, Offer, "Discover permitted actions for this world. Empty if unavailable."),
     "prepare_action": (Prepare, Status, "Prepare one effect for local owner approval. Requires operations and "
         "the named action permit. Use the current view_revision and the arguments_schema from list_actions. "
-        "For Stellaris use effect=stellaris_command, subject=action name, arguments={params:{...}} per query_state describe. Same key and intent returns the original plan. TTL 300 seconds. "
+        "Same key and intent returns the original plan. TTL 300 seconds. "
         "Conflict on key reuse, stale_target after world change. No approval or effect here."),
     "get_action": (Lookup, Status, "Read scoped operation, expiry in Unix seconds and authoritative receipt "
         "when available. accepted is not applied. For needs_review only look up the receipt, never retry the effect."),
