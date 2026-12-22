@@ -3,6 +3,7 @@
 import os
 import base64
 import threading
+import time
 import subprocess
 import sys
 import tempfile
@@ -23,10 +24,247 @@ from control_center_capture import close_panel, loaded_page
 
 
 class MediaUI(unittest.TestCase):
+    def test_wave_seek_and_system_volume(self):
+        if __name__ != "__main__":
+            subprocess.run([sys.executable, __file__, "MediaUI.test_wave_seek_and_system_volume"],
+                           check=True, env=dict(os.environ,QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software"))
+            return
+        import ctypes as c
+        from marvin.ui.volume import EndpointCallback, VolumeNotification, OutputMonitor
+        from control_center_capture import visual_item
+
+        app = QApplication.instance() or QApplication([])
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        request = self.enterContext(patch.object(RuntimePanel,"request"))
+        self.enterContext(patch.object(OutputMonitor,"enable"))
+        panel = RuntimePanel(Mock(),LocalAccess(),profile,Mock(),Mock(),"a"*64)
+        self.addCleanup(close_panel, panel)
+        panel.timer.stop()
+        panel.preference("animations", True)
+        panel.preference("mediaMotion", True)
+        panel.preference("mediaSeconds", 0)
+        host = panel.media
+        w = panel.window
+        w.setProperty("firstExposure", False)
+        w.setProperty("booting", False)
+        w.showNormal()
+        w.resize(1268, 924)
+        self.assertTrue(QTest.qWaitForWindowExposed(w))
+
+        def update(playing=False, title="Low Tide", position=37000, **kw):
+            host.accept(dict(source="player", title=title, token=title, artist="Artist", playing=playing,
+                             status="PLAYING" if playing else "PAUSED", revision=host.revision+1,
+                             stamp=round(time.time()*1000), position=position, duration=100000,
+                             caps=["play","pause","seek"], cover="demo", volume=46, muted=False) | kw)
+
+        update()
+        w.go("media","",0)
+        loaded_page(w, "MediaPage.qml", "mediaPage")
+        for window in (w, host.player):
+            if window is host.player:
+                w.hide()
+                host.show(True,False)
+                self.assertTrue(QTest.qWaitForWindowExposed(window))
+            QTest.qWait(450)
+            wave = visual_item(window,"mediaWave")
+            seek = visual_item(window,"mediaSeek")
+            clock = visual_item(window,"mediaClock")
+            self.assertEqual(clock.property("text"),"0:37")
+            self.assertEqual(visual_item(window,"mediaDuration").property("text"),"1:40")
+            self.assertAlmostEqual(wave.property("progress"),.37)
+            def point(fraction):
+                return seek.mapToScene(QPointF(seek.width()*fraction,seek.height()/2)).toPoint()
+            request.reset_mock()
+            QTest.mousePress(window,Qt.LeftButton,Qt.NoModifier,point(.2))
+            QTest.mouseMove(window,point(.74),20)
+            QTest.qWait(50)
+            self.assertTrue(seek.property("dragging"))
+            self.assertAlmostEqual(wave.property("progress"),.74,delta=.01)
+            self.assertIn(clock.property("text"),("1:13","1:14"))
+            QTest.mouseRelease(window,Qt.LeftButton,Qt.NoModifier,point(.74))
+            calls = [c.args[1] for c in request.call_args_list if c.args and c.args[0]=="media" and c.args[1]["action"]=="seek"]
+            self.assertEqual(len(calls),1)
+            self.assertAlmostEqual(calls[0]["value"],74,delta=1)
+            update(position=74000)
+            self.assertFalse(seek.property("preview"))
+            QTest.keyClick(window,Qt.Key_Right)
+            self.assertAlmostEqual(seek.property("shown"),.765,delta=.005)
+            update(position=76500)
+            QTest.mousePress(window,Qt.LeftButton,Qt.NoModifier,point(.6))
+            update(True,"Second",0)
+            request.reset_mock()
+            QTest.mouseRelease(window,Qt.LeftButton,Qt.NoModifier,point(.9))
+            self.assertFalse(any(c.args and c.args[0]=="media" and c.args[1]["action"]=="seek"
+                                 for c in request.call_args_list))
+            update(False,"Second",12000)
+            QTest.qWait(550)
+            surface = visual_item(window,"mediaSurface")
+            self.assertFalse(surface.property("moving"))
+            update(True,"Second",12000)
+            self.assertAlmostEqual(wave.property("progress"),.12,delta=.01)
+            if not host.reduced:
+                self.assertIsNotNone(surface.property("wake"))
+            update(False, caps=[])
+            self.assertTrue(seek.property("reason"))
+            update(position=None)
+            self.assertFalse(seek.isVisible())
+            self.assertEqual(clock.property("text"),"—")
+            update()
+            # Drive the actual volume control in both interactive surfaces.
+            volume = visual_item(window, "mediaVolume")
+            point = volume.mapToScene(QPointF(volume.width()*.8,volume.height()/2)).toPoint()
+            request.reset_mock()
+            QTest.mouseClick(window,Qt.LeftButton,Qt.NoModifier,point)
+            replies = [c.args for c in request.call_args_list if c.args and c.args[0]=="media"
+                       and c.args[1]["action"]=="volume"]
+            self.assertEqual(len(replies),1)
+            self.assertFalse(host.osd.isVisible())
+            replies[0][2]({"volume":73,"muted":False})
+            self.assertTrue(host.osd.isVisible())
+            self.assertEqual(host.osd.property("level"),73)
+            self.assertFalse(host.osd.property("system"))
+            host.osd.hide()
+        host.restore()
+        osd = host.osd
+        self.assertTrue(osd.flags() & Qt.WindowDoesNotAcceptFocus)
+        self.assertTrue(osd.flags() & Qt.WindowTransparentForInput)
+        frames, shows = [], []
+        osd.frameSwapped.connect(lambda:frames.append(1))
+        osd.visibleChanged.connect(lambda *_:shows.append(osd.isVisible()))
+        token = host.output.stop = threading.Event()
+        callback = EndpointCallback(lambda level, mute: host.output.received.emit(token,level,mute,False))
+        def external(value, mute=False):
+            data = VolumeNotification(level=value,muted=mute)
+            self.assertEqual(callback.methods[3](callback.pointer,c.pointer(data)),0)
+        external(.32)
+        self.assertFalse(osd.isVisible())
+        self.assertEqual(shows,[])
+        host.send("volume",{"value":83})
+        pending = request.call_args.args[2]
+        host.send("mute",{"value":1})
+        request.call_args.args[2]({"volume":74,"muted":True})
+        self.assertTrue(QTest.qWaitForWindowExposed(osd))
+        self.assertEqual(visual_item(osd,"volumeContext").property("text"),"Медиа · Без звука")
+        pending({"volume":83,"muted":False})
+        self.assertEqual(osd.property("level"),74)
+        self.assertTrue(osd.property("muted"))
+        external(.33)
+        self.assertFalse(osd.isVisible())  # yield to the native Windows indicator
+        for bad in ({"error":"stale"},{"volume":None},{"volume":55},{"volume":101,"muted":False}):
+            host.send("volume_up",{})
+            request.call_args.args[2](bad)
+            self.assertFalse(osd.isVisible())
+        host.send("volume_up",{})
+        pending=request.call_args.args[2]
+        update(title="Different")
+        pending({"volume":94,"muted":True})
+        self.assertFalse(osd.isVisible())
+        panel.preference("mediaSystemVolumeOSD",True)
+        shows.clear()
+        external(.35)
+        self.assertFalse(osd.isVisible())  # unclaimed hardware input belongs to Windows
+
+        def level(value, mute=False):
+            host.output.confirmed.emit(round(value*100),mute)
+        level(.36)
+        self.assertTrue(QTest.qWaitForWindowExposed(osd))
+        self.assertTrue(osd.property("system"))
+        self.assertEqual(visual_item(osd,"volumeContext").property("text"),"Система")
+        QTest.qWait(350)
+        face = visual_item(osd,"volumeFace")
+        self.assertIsNotNone(face)
+        self.assertEqual(osd.property("level"),36)
+        area=panel.work_rect(osd.screen())
+        self.assertAlmostEqual(osd.geometry().center().x(),area.center().x(),delta=1)
+        self.assertTrue(area.contains(osd.geometry()))
+        host.send("volume_down",{})
+        request.call_args.args[2]({"volume":36,"muted":False})
+        self.assertFalse(osd.property("system"))
+        self.assertIs(visual_item(osd,"volumeFace"),face)
+        self.assertEqual(visual_item(osd,"volumeContext").property("text"),"Медиа")
+        level(.52)
+        self.assertTrue(osd.property("system"))
+        level(.45)
+        level(.45,True)
+        self.assertEqual(visual_item(osd,"volumeContext").property("text"),"Система · Без звука")
+        self.assertTrue(osd.property("muted"))
+        self.assertEqual(osd.property("level"),45)
+        self.assertEqual(osd.property("exposure"),1)
+        QTest.qWait(1250)
+        level(.45,True)  # duplicates must not extend the deadline
+        self.assertIs(visual_item(osd,"volumeFace"),face)
+        self.assertEqual(shows,[True])
+        QTest.qWait(650)
+        self.assertFalse(osd.isVisible())
+        self.assertIsNone(osd.findChild(QObject,"volumeFace"))
+        count = len(frames)
+        QTest.qWait(300)
+        self.assertEqual(count,len(frames))
+        level(.45)
+        self.assertTrue(osd.isVisible())
+        panel.preference("mediaSystemVolumeOSD",False)
+        self.assertFalse(osd.isVisible())
+        level(.92)
+        self.assertFalse(osd.isVisible())
+        panel.preference("mediaSystemVolumeOSD",True)
+        host.output.stop = None
+        external(.12)  # stale endpoint callback
+        host.output.received.emit(token,.12,False,True)
+        self.assertFalse(osd.isVisible())
+
+    def test_external_track_event_order(self):
+        from marvin.ui.media import TrackChange
+
+        # A Windows player can update its timeline before MediaProperties,
+        # or vice versa. A new media title need not advance the timeline stamp.
+        def sample(title, position, duration=210000, stamp=1000, **extra):
+            return dict(title=title, artist="Band", duration=duration, position=position,
+                        stamp=stamp, playing=True) | extra
+
+        end = sample("A",209700)
+        reset = sample("A",0,230000,1300)
+        new = sample("B",0,230000,1300)
+        for observations in (
+            [end, reset, new],
+            [end, sample("B",209700), new],
+            [end, new],
+            [end, sample("A",0), sample("B",0)],
+            [end, sample("A",0,230000,1300),sample("A",320,230000,1620),sample("B",320,230000,1620)],
+            [end, sample("B",45000,220000,1400)],  # switched remotely partway through
+        ):
+            detector = TrackChange()
+            events = [detector.observe(s,i*240,True) for i,s in enumerate(observations)]
+            self.assertEqual(events,[False]*(len(events)-1)+[True])
+            final = observations[-1]
+            for i, patch_data in enumerate(({}, {"cover":"late"}, {"volume":22}, {"token":"device"},
+                                            {"album":"remaster"}, {"artist":"Band (edited)"})):
+                self.assertFalse(detector.observe(final | patch_data,2000+i*70,True))
+
+        detector = TrackChange()
+        self.assertFalse(detector.observe(end,0,True))
+        self.assertFalse(detector.observe(reset,10,True))  # seek only
+        self.assertFalse(detector.observe(new,5000,True))  # stale boundary
+        self.assertFalse(detector.observe(new | {"title":"Correction"},5010,True))
+        self.assertFalse(detector.observe(new | {"duration":220000},5011,False))
+
+        detector = TrackChange()
+        detector.observe(end,0,True)
+        self.assertTrue(detector.observe(end | {"title":"B"},10,True,1))
+        self.assertFalse(detector.observe(new,20,True))
+        self.assertFalse(detector.observe(new | {"artist":"Updated"},30,True))
+
     def test_settings_upgrade(self):
         prefs = Preferences.model_validate({"version":1,"assistant":"covas","screen":"Second"})
         from marvin.ui.flight_hotkey import parse_hotkey
         self.assertEqual(prefs.mediaHotkey, "Ctrl+Alt+P")
+        self.assertTrue(prefs.mediaPlayerVolumeOSD)
+        self.assertFalse(prefs.mediaSystemVolumeOSD)
+        for old in (True,False):
+            upgraded = Preferences.model_validate({"version":1,"mediaVolumeOSD":old,"assistant":"covas","screen":"Second"})
+            self.assertEqual(upgraded,prefs)
+            upgraded.mediaSystemVolumeOSD = True
+            upgraded.mediaPlayerVolumeOSD = False
+            self.assertEqual(Preferences.model_validate_json(upgraded.model_dump_json()),upgraded)
         self.assertEqual(parse_hotkey(prefs.mediaHotkey)[:2], (3,ord("P")))
         self.assertNotIn(prefs.mediaHotkey, (prefs.gameplayHotkey,prefs.hotkey,"Ctrl+Alt+F12"))
         for chord in ("Ctrl+Alt+M","Alt+Shift+M"):
@@ -46,56 +284,134 @@ class MediaUI(unittest.TestCase):
         self.addCleanup(close_panel, panel)
         panel.timer.stop()
         host = panel.media
-        shown = []
-        present = host.show
+        panel.preference("animations", True)
+        panel.preference("mediaMotion", True)
+        panel.preference("mediaSeconds", 10)
+        panel.window.hide()
+        toast = host.toast
+        events, visibility, frames = [], [], []
+        toast.visibleChanged.connect(lambda *_: visibility.append(toast.isVisible()))
+        toast.frameSwapped.connect(lambda: frames.append(time.monotonic()))
+        self.enterContext(patch.object(host, "show", wraps=host.show))
 
-        def record(expanded, demo):
-            present(expanded, demo)
-            if not expanded and not demo:
-                shown.append(host.data["title"])
+        def update(playing, title="A", position=37000, **kw):
+            host.accept(dict(source="player", title=title, token=title, artist="Artist", playing=playing,
+                             status="PLAYING" if playing else "PAUSED", revision=host.revision+1,
+                             stamp=round(time.time()*1000), position=position, duration=100000) | kw)
+            if host.show.call_count > len(events):
+                events.append(host.card["reason"])
 
-        self.enterContext(patch.object(host,"show",side_effect=record))
-
-        def update(title, playing):
-            host.accept(dict(source="player", title=title, artist="Artist", playing=playing,
-                             status="PLAYING" if playing else "PAUSED", revision=host.revision+1))
-
-        def expect(title, sequence):
-            update(title, True)
-            update(title, True)
-            QTest.qWait(140)
-            self.assertEqual(shown, sequence)
-            self.assertTrue(host.toast.isVisible())
-            host.toast.hide()
-            for _ in range(3):
-                update(title, False)
-                update(title, True)
-            QTest.qWait(100)
-            self.assertEqual(shown, sequence)
-            self.assertFalse(host.toast.isVisible())
-
-        expect("A", ["A"])
-        expect("B", ["A","B"])
-        for title, sequence in (("C","ABC"), ("D","ABCD")):
-            # External playback status can change within the toast delay.
-            update(title, True)
-            update(title, False)
-            QTest.qWait(110)
-            self.assertFalse(host.toast.isVisible())
-            expect(title, list(sequence))
-        update("E", False)
-        QTest.qWait(100)
-        self.assertFalse(host.toast.isVisible())
-        expect("E", list("ABCDE"))
+        update(True)  # attaching to an existing session
+        self.assertFalse(toast.isVisible())
+        # Automatic Spotify transition, with two separate notifications.
+        # The second packet retains the timestamp of the position reset.
+        stamp = round(time.time()*1000)
+        update(True,position=0,duration=110000,stamp=stamp)
+        self.assertFalse(toast.isVisible())
+        update(True,"B",0,duration=110000,stamp=stamp)
+        self.assertTrue(QTest.qWaitForWindowExposed(toast))
+        self.assertEqual(events,["track"])
+        update(True,"B",20,duration=110000,stamp=stamp,cover="demo")
+        self.assertEqual(events,["track"])
+        update(True,"A",37000,duration=100000,stamp=stamp)
+        self.assertEqual(events,["track","track"])
+        self.assertEqual(visibility,[True])
+        host.show.reset_mock()
+        events.clear()
+        update(False)
+        self.assertTrue(QTest.qWaitForWindowExposed(toast))
+        card = toast.findChild(QObject, "mediaSurface")
+        self.assertEqual(card.property("fraction"), .37)
+        QTest.qWait(550)
+        before = len(frames)
+        self.assertFalse(card.property("moving"))
+        QTest.qWait(2050)
+        self.assertEqual(len(frames), before)
+        for pos in (0, 1000, 37000, 98000, 100000):
+            update(False, position=pos)
+            self.assertEqual(card.property("fraction"), pos/100000)
+        for fields in (dict(stamp=1), dict(duration=None), dict(position=None)):
+            update(False, **fields)
+            self.assertEqual(card.property("fraction"), -1)
+        update(False)
+        update(True)
+        QTest.qWait(150)
+        if not host.reduced:
+            self.assertGreater(card.property("flare").toVariant()["strength"], .7)
+        update(False)
+        self.assertEqual(card.property("fraction"), .37)
+        QTest.qWait(45)
+        update(True)
+        for _ in range(3):
+            host.accept(host.data)
+            update(True, token="device", volume=32)
+        update(False, status="CHANGING")
+        host.accept(dict(error="transient", revision=host.revision+1))
+        update(True, "A edited", cover="demo")
+        self.assertEqual(events, ["pause", "resume", "pause", "resume"])
+        toast.dismiss()
+        QTest.qWait(80)
+        if not host.reduced:
+            self.assertTrue(0 < toast.property("exposure") < 1)
+        host.send("next", {})
+        update(True, "B", 0)
+        self.assertEqual(host.card["direction"], 1)
+        self.assertFalse(toast.property("closing"))
+        QTest.qWait(60)
+        host.send("previous", {})
+        update(True, "A edited", 0)
+        self.assertEqual(host.card["direction"], -1)
+        QTest.qWait(20)
+        host.send("next", {})
+        update(True, "C", 0)
+        QTest.qWait(450)
+        self.assertEqual(visibility, [True])
+        self.assertEqual(card.property("current").property("content")["title"], "C")
+        self.assertEqual(events[-3:], ["track"]*3)
+        for rate in (.5, 1, 1.5):
+            update(True, "C", 87000, rate=rate)
+            at = host.card["at"]
+            self.assertAlmostEqual(card.positionAt(at+1000), host.card["point"]+1000*rate, delta=.01)
+            # Real desktop Spotify publishes playing samples about 4.5 s apart.
+            self.assertAlmostEqual(card.positionAt(at+4550),host.card["point"]+4550*rate,delta=.01)
+            self.assertEqual(card.positionAt(at+6100), -1)
+        ignored = host.revision-1
+        update(False, revision=ignored)
+        self.assertTrue(host.data["playing"])
+        update(True, "C", 87000)
+        update(True, "D", 120)
+        self.assertEqual(host.card["direction"], 0)
+        self.assertEqual(events[-1], "track")
+        update(False, "D", 120)
+        self.assertEqual(card.property("fraction"), .0012)
+        panel.preference("mediaMotion", False)
+        update(True, "D", 120)
+        self.assertEqual(card.property("blend"), 1)
+        self.assertIsNone(card.property("wake"))
         panel.preference("dnd", True)
-        update("F", True)
-        QTest.qWait(110)
-        panel.preference("dnd", False)
-        update("F", False)
-        update("F", True)
+        self.assertFalse(toast.isVisible())
+        panel.preference("mediaMotion", True)
         QTest.qWait(100)
-        self.assertEqual(shown, list("ABCDE"))
-        expect("G", list("ABCDEG"))
+        self.assertIsNone(toast.findChild(QObject, "mediaSurface"))
+        before = len(frames)
+        with patch.object(host, "prepareCover", wraps=host.prepareCover) as covers:
+            for i in range(12):
+                update(bool(i%2), cover=str(i%10)*64)
+            host.coverReady.emit("a"*64)
+            QTest.qWait(750)
+            covers.assert_not_called()
+        self.assertEqual(len(frames), before)
+        panel.preference("dnd", False)
+        panel.preference("mediaSeconds", 0)
+        update(False)
+        self.assertFalse(toast.isVisible())
+        panel.preference("mediaSeconds", 3)
+        host.accept(dict(sources=[], revision=host.revision+1))
+        update(True)
+        self.assertEqual(events[-1], "start")
+        host.accept(dict(sources=[], revision=host.revision+1))
+        QTest.qWait(400)
+        self.assertFalse(toast.isVisible())
 
     def test_shortcuts_hidden(self):
         if __name__ != "__main__":
@@ -161,6 +477,76 @@ class MediaUI(unittest.TestCase):
         for field, action in (("mediaNext", "next"), ("mediaPrevious", "previous"), ("mediaToggle", "toggle"),
                               ("mediaLouder", "volume_up"), ("mediaQuieter", "volume_down"), ("mediaMute", "toggle_mute")):
             self.assertEqual(press(field), [dict(target, action=action)])
+            if field in ("mediaLouder","mediaQuieter","mediaMute"):
+                level = 54 if field == "mediaLouder" else 48
+                muted = field == "mediaMute"
+                request.call_args.args[2]({"volume":level,"muted":muted})
+                self.assertTrue(QTest.qWaitForWindowExposed(host.osd))
+                self.assertFalse(host.osd.property("system"))
+                self.assertEqual(host.osd.property("level"),level)
+                self.assertEqual(host.osd.property("muted"),muted)
+                if native:
+                    self.assertEqual(keys.api.GetForegroundWindow(), int(fixture.winId()))
+        panel.preference("mediaPlayerVolumeOSD",False)
+        self.assertFalse(host.osd.isVisible())
+        press("mediaLouder")
+        panel.preference("mediaPlayerVolumeOSD",True)
+        request.call_args.args[2]({"volume":70,"muted":False})
+        self.assertFalse(host.osd.isVisible())
+        if native:
+            # Exercise the actual user32 registrations and WM_HOTKEY path.
+            # Only the output device is simulated on the hosted Windows desktop.
+            from PySide6.QtCore import QEventLoop, QTimer
+            from marvin.ui.volume import UP, DOWN, MUTE
+            observed = []
+            def endpoint(stop, publish, ready, commands):
+                ready()
+                while not stop.is_set():
+                    key = commands.get()
+                    if stop.is_set():
+                        return
+                    observed.append(key)
+                    publish(.59 if key == UP else .55, key == MUTE, True)
+
+            output = host.output
+            with patch("marvin.ui.volume.listen",side_effect=endpoint):
+                panel.preference("mediaSystemVolumeOSD",True)
+                for _ in range(100):
+                    if output.registered or host.output_status:
+                        break
+                    QTest.qWait(20)
+                self.assertEqual(set(output.registered.values()),{UP, DOWN, MUTE},host.output_status)
+                # Wait for the worker -> Qt readback, not merely for the
+                # native message to enter the worker queue.
+                loop = QEventLoop()
+                deadline = QTimer()
+                deadline.setSingleShot(True)
+                deadline.timeout.connect(loop.quit)
+                confirmations = []
+                def confirmed(level, muted):
+                    confirmations.append((level, muted))
+                    loop.quit()
+                output.confirmed.connect(confirmed)
+                for index,key in enumerate((UP, DOWN, MUTE),1):
+                    keys.chord(key)
+                    if len(confirmations) < index:
+                        deadline.start(200)
+                        loop.exec()
+                        deadline.stop()
+                    self.assertEqual(confirmations,[(59,False),(55,False),(55,True)][:index])
+                    self.assertEqual(observed,[UP, DOWN, MUTE][:index])
+                    self.assertTrue(host.osd.isVisible())
+                    self.assertTrue(host.osd.property("system"))
+                    self.assertEqual(host.osd.property("level"),59 if key == UP else 55)
+                    self.assertEqual(host.osd.property("muted"),key == MUTE)
+                    self.assertEqual(keys.api.GetForegroundWindow(),int(fixture.winId()))
+                panel.preference("mediaSystemVolumeOSD",False)
+                self.assertFalse(output.registered)
+                self.assertFalse(host.osd.isVisible())
+                for key in (UP, DOWN, MUTE):
+                    self.assertTrue(keys.api.RegisterHotKey(None,0x3900,0,key))
+                    self.assertTrue(keys.api.UnregisterHotKey(None,0x3900))
+                print("Volume keys: native WM_HOTKEY, focus and release OK",flush=True)
         host.assign("mediaNext", "Ctrl+Alt+Z")
         self.assertEqual(press("mediaNext"), [dict(target, action="next")])
         host.assign("mediaPrevious", "")
@@ -210,7 +596,6 @@ class MediaUI(unittest.TestCase):
         def track(title, cover):
             host.accept(dict(source="Spotify", title=title, artist="Test", playing=True,
                              status="PLAYING", revision=host.revision+1, cover=cover, tones=tones))
-            host.alert.stop()
 
         def frame(expected):
             art = visual_item(w, "mediaArtwork")
@@ -479,9 +864,12 @@ class MediaUI(unittest.TestCase):
                     self.assertEqual(art.property("current"),new)
                 panel.media.restore()
                 panel.media.accept(dict(panel.media.data,playing=True))
-                self.assertTrue(panel.media.alert.isActive())
+                self.assertTrue(panel.media.toast.isVisible())
                 panel.media.accept(dict(panel.media.data,source=sources[0]["id"],playing=False))
-                self.assertFalse(panel.media.alert.isActive())
+                self.assertEqual(panel.media.card["source"],sources[0]["id"])
+                self.assertFalse(panel.media.toast.property("closing"))
+                panel.media.accept(dict(sources=[],revision=panel.media.revision+1))
+                QTest.qWait(350)
                 self.assertFalse(panel.media.toast.isVisible())
                 self.assertFalse(any(c.args and c.args[0]=="media" and c.args[1]["action"] in
                                      {"collect","play","volume","delete"} for c in request.call_args_list))

@@ -85,6 +85,31 @@ Item {
         }
         RowTitle { glyph:"timer";label:"Время показа";Select { field:"mediaSeconds";values:[0,3,5,8,10];labels:values.map(v=>v?v+" с":"Выкл.") } }
         RowTitle { height:38;glyph:"pulse";label:"Анимации";Toggle { hint:parent.label;checkedState:s.prefs.mediaMotion;onClicked:panel.preference("mediaMotion",!checkedState) } }
+        component VolumeOption:Item {
+            required property string label
+            required property string field
+            width:s.listWidth;height:Math.max(38,caption.implicitHeight+10)
+            Glyph { y:8;width:21;height:21;symbol:"media-volume";color:Theme.text }
+            MediaText {
+                id:caption;x:32;width:parent.width-90;anchors.verticalCenter:parent.verticalCenter
+                text:parent.label;px:15;wrapMode:Text.WordWrap
+            }
+            Toggle {
+                objectName:parent.field+"Toggle";anchors.verticalCenter:parent.verticalCenter
+                hint:parent.field==="mediaSystemVolumeOSD" ? "Marvin управляет клавишами громкости и отключения звука. Выключите, чтобы вернуть их Windows." : parent.label
+                checkedState:s.prefs[parent.field]
+                onClicked:panel.preference(parent.field,!checkedState)
+            }
+        }
+        VolumeOption { field:"mediaPlayerVolumeOSD";label:"Показывать индикатор громкости плеера" }
+        VolumeOption { field:"mediaSystemVolumeOSD";label:"Показывать индикатор системной громкости Marvin" }
+        MediaText {
+            objectName:"volumeKeyStatus";x:32;width:s.listWidth-32;px:13
+            color:Theme.warm?"#ffce98":"#a8defa"
+            wrapMode:Text.WordWrap
+            text:s.prefs.mediaSystemVolumeOSD && panel.media.outputStatus ? panel.media.outputStatus
+                 : "При включении Marvin обрабатывает клавиши громкости и отключения звука."
+        }
         RowTitle { height:38;glyph:"media-games";label:"Показывать в играх";Toggle { hint:parent.label;checkedState:s.prefs.mediaGames;onClicked:panel.preference("mediaGames",!checkedState) } }
         Rectangle { width:s.listWidth;height:1;color:"#507997af" }
         MediaText { height:52;px:24;strong:true;text:"История" }
@@ -112,10 +137,12 @@ Item {
             width:(s.expanded?820:368)*ratio;height:(s.expanded?346:90)*ratio
             x:14+Math.max(0,parent.width-width-28)*(s.prefs[s.anchorKey]%3)/2
             y:14+Math.max(0,parent.height-height-28)*Math.floor(s.prefs[s.anchorKey]/3)/2
-            MediaPlayer {
+            Loader {
                 width:s.expanded?820:368;height:s.expanded?346:90;transformOrigin:Item.TopLeft;scale:parent.ratio
-                session:s.demo;demo:true;expanded:s.expanded;compact:!s.expanded
+                sourceComponent:s.expanded ? playerPreview : toastPreview
             }
+            Component { id:playerPreview; MediaPlayer { session:s.demo;demo:true;expanded:true } }
+            Component { id:toastPreview; MediaToast { session:s.demo } }
         }
     }
     MediaText {

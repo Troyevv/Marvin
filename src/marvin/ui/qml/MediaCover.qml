@@ -7,13 +7,14 @@ Item {
     property string cover:""
     property real curve:width*.09
     property bool motion:panel.preferences.mediaMotion && panel.preferences.animations
+    property int duration:320
     property string current:""
     property string previous:""
     height:width
     onMotionChanged:if(!motion && dissolve.running) {dissolve.stop();front.opacity=1;previous=""}
     function swap(){
         dissolve.stop()
-        previous=current
+        previous=motion && visible && cover ? current : ""
         current=cover
         front.opacity=1
         if(motion && visible && previous && current) dissolve.restart()
@@ -64,5 +65,5 @@ Item {
     Picture { key:art.previous }
     Picture { id:front;key:art.current }
     Rectangle { anchors.fill:parent;radius:art.curve;color:"transparent";border.color:"#30ffffff" }
-    NumberAnimation { id:dissolve;target:front;property:"opacity";from:0;to:1;duration:320;easing.type:Easing.InOutSine;onFinished:art.previous="" }
+    NumberAnimation { id:dissolve;target:front;property:"opacity";from:0;to:1;duration:art.duration;easing.type:Easing.InOutSine;onFinished:art.previous="" }
 }

@@ -867,6 +867,7 @@ ApplicationWindow {
         }
     }
     NoticeWindow {}
+    MediaVolume {}
     MediaWindow { objectName:"mediaToast" }
     MediaWindow { objectName:"mediaPlayer"; expanded:true }
     FlightHud {}

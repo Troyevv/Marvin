@@ -10,6 +10,7 @@ Ptr = c.c_void_p
 UInt = c.c_uint32
 Float = c.c_float
 AUDCLNT_S_NO_SINGLE_PROCESS = 0x0889000D
+MIXER_ACTIONS = frozenset({"volume", "mute", "volume_up", "volume_down", "toggle_mute"})
 
 
 def guid(value):
