@@ -112,3 +112,27 @@ class AdministrationTests(unittest.TestCase):
             self.assertIn("192.168.1.123:18446:192.168.1.123", curl.call_args.args)
             admin.tls.check("admin.marvin.localhost", 18445, "/v1/owner/shell", {200})
             self.assertIn("admin.marvin.localhost:18445:127.0.0.1", curl.call_args.args)
+
+    def test_managed_readiness_binds_real_project_member_and_loopback(self):
+        import json
+        from marvin.server import managed
+        from marvin.server.maintenance import Service
+        from marvin.server.n8n import runtime
+        from types import SimpleNamespace
+        plan = {"started": True, "identity": "owner"}
+        project = SimpleNamespace(COMPOSE=["docker", "compose"], PROJECT="marvin-p2d", volume=lambda _: None)
+        cid = "a" * 64
+        def probe(ip, image):
+            bindings = {"5678/tcp": [{"HostIp": ip, "HostPort": "5678"}]}
+            data = f"{image} owner marvin-p2d n8n running healthy " + json.dumps(bindings)
+            with (patch.dict(sys.modules, {"workflows": project}), patch.object(common, "read", return_value=plan),
+                  patch.object(common, "run", side_effect=[cid, data]) as run,
+                  patch.object(runtime, "readiness_problem", return_value=None)):
+                result = managed.n8n(Service(action="status", name="n8n"))
+                self.assertEqual(run.call_args.args[-1], cid)
+                return result
+        self.assertEqual(probe("127.0.0.1", managed.protected.IMAGE)["health"], "ready")
+        with self.assertRaisesRegex(ValueError, "wrong_binding"):
+            probe("0.0.0.0", managed.protected.IMAGE)
+        with self.assertRaisesRegex(ValueError, "wrong_image"):
+            probe("127.0.0.1", "other")

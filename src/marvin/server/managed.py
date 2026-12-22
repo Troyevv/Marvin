@@ -3,6 +3,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import stat
@@ -121,7 +122,6 @@ def archive(paths):
 def n8n(step):
     import workflows as w
     from common import administration, read, require, run, save
-    from install import CONFIG
     from marvin.server.n8n.runtime import readiness_problem
 
     if isinstance(step, Ensure):
@@ -155,12 +155,24 @@ def n8n(step):
             return dict(name="n8n", snapshot=Path(data["folder"]).name, sha256=data["archive"])
         if step.action in ("start", "restart"):
             run(*w.COMPOSE, step.action, timeout=120)
+    # Resolve the current Compose member, not the name convention of a
+    # particular Compose build. A readiness probe does not authorize publishing.
+    plan = read("compose")
+    w.volume(plan)
+    container = run(*w.COMPOSE, "ps", "-q", "n8n")
+    require(bool(re.fullmatch("[0-9a-f]{12,64}", container)), "container_missing")
+    template = ('{{.Image}} {{index .Config.Labels "marvin.owner"}} '
+                '{{index .Config.Labels "com.docker.compose.project"}} '
+                '{{index .Config.Labels "com.docker.compose.service"}} '
+                '{{.State.Status}} {{.State.Health.Status}} {{json .NetworkSettings.Ports}}')
     for _ in range(60 if step.action != "status" else 1):
-        try:
-            if readiness_problem(5678) is None and protected.inspect_container(publication=True):
-                return dict(name="n8n", health="ready", port=5678, publication="loopback")
-        except (ValueError, OSError):
-            pass
+        info = run("docker", "container", "inspect", "--format", template, container).split(maxsplit=6)
+        require(len(info) == 7 and info[1:4] == [plan["identity"], w.PROJECT, "n8n"], "wrong_container")
+        require(info[0] == protected.IMAGE, "wrong_image")
+        bindings = {k: v for k, v in json.loads(info[6]).items() if v}
+        require(bindings == {"5678/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5678"}]}, "wrong_binding")
+        if info[4:6] == ["running", "healthy"] and readiness_problem(5678) is None:
+            return dict(name="n8n", health="ready", port=5678, publication="loopback")
         time.sleep(1)
     raise ValueError("not_ready")
 
@@ -226,7 +238,8 @@ def main():
         reason = "check_failed"
         if isinstance(exc, subprocess.CalledProcessError):
             reason = "dependency_or_service_failed"
-        elif type(exc) is ValueError and str(exc) in {"conflict", "not_ready", "space", "not_managed", "unmanaged_volume"}:
+        elif type(exc) is ValueError and str(exc) in {"conflict", "not_ready", "space", "not_managed", "unmanaged_volume",
+                                                     "container_missing", "wrong_container", "wrong_image", "wrong_binding"}:
             reason = str(exc)
         print(json.dumps(dict(step=step_number, error=reason, inspect_before_retry=True)), flush=True)
         return 1
