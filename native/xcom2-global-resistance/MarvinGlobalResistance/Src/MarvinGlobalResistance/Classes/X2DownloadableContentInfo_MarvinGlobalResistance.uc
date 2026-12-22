@@ -164,7 +164,10 @@ static event UpdateDLC()
 
     // Never generate expired mission sites while catching up an older save.
     if (!IsDue(War.NextStepTime, Now))
+    {
+        class'GRInfluence'.static.Deliver(Pending,War);
         class'GRMissionSite'.static.SyncSites(Pending, War);
+    }
     if (Steps>1 || War.Step==1)
         CHReleaseLog("MARVIN_GR_ADVANCE " $ War.ObjectID @ War.Step @ Steps @ War.NextConflictId, 'MarvinGlobalResistance');
     `GAMERULES.SubmitGameState(Pending);

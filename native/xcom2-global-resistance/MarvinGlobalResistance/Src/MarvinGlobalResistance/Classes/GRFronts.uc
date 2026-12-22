@@ -292,9 +292,9 @@ static function Rotate(GRWarState W,out GRWarState.GRFormation F,out GRWarState.
 {
     local GRWarState.GRFormation Temp;
     local int N;
-    Recover(W,Wing.Reserve,Ally,Wing.ReserveCredit,Wing.ReplaceReserve,(W.bOccupiedStart && Ally) ? Clamp(100+Modifier,85,145) : 100,Limit);
+    Recover(W,Wing.Reserve,Ally,Wing.ReserveCredit,Wing.ReplaceReserve,Clamp(100+Modifier,70,150),Limit);
     if(!Free) return;
-    Recover(W,F,Ally,Wing.LineCredit,Wing.ReplaceLine,Clamp(100+Modifier,70,145),Limit);
+    Recover(W,F,Ally,Wing.LineCredit,Wing.ReplaceLine,Clamp(100+Modifier,70,150),Limit);
     N=W.Ready(Wing.Reserve.Id);
     if(N<W.Rules.Minimum || (N<=W.Ready(F.Id) && W.Step-Wing.LastRotation<16)) return;
     Temp=F;
@@ -420,6 +420,7 @@ static function Resolve(GRWarState W,int I,out GRWarState.GRRegion R,out GRWarSt
     E.Control=Clamp(R.Control+E.Outcome*Delta,-100,100);
     E.Change=E.Control-R.Control;
     R.Control=E.Control;
+    class'GRInfluence'.static.Decision(W,I,E);
     R.LastWinner=E.Outcome;
     R.LastConflictId=R.ConflictId;
     R.ConflictId=0;
@@ -461,7 +462,11 @@ static function Intervention(GRWarState W,int I,out GRWarState.GRRegion R,int Ou
     // settlement defence bonus is never shortened or added a second time.
     W.Debrief.SupportFrom=Max(0,S.SupportedUntil-W.Step);
     if(Outcome>0 && E.Saved>0 && (W.Debrief.BySquad>0 || W.Debrief.Completed>0))
+    {
+        W.EnsureDistricts();
+        if(S.SupportedUntil<W.Step+4) W.Districts[I].SupportKind=1;
         S.SupportedUntil=Max(S.SupportedUntil,W.Step+4);
+    }
     W.Debrief.SupportTo=Max(0,S.SupportedUntil-W.Step);
     W.Debrief.FitR=W.Ready(R.Resistance.Id);
     W.Debrief.FitA=W.Ready(R.Advent.Id);
@@ -533,7 +538,7 @@ static function Day(GRWarState W)
         if(!W.Contact(I)) continue;
         World=XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(W.Regions[I].WorldRegion.ObjectID));
         Weight=Clamp(World.GetSupplyDropReward(),0,30000);
-        Sum+=Weight*Signal(W.Regions[I].Control);
+        Sum+=Weight*class'GRInfluence'.static.SupplySignal(W,I);
         Total+=Weight;
     }
     D.Observed=Total>0;
@@ -558,6 +563,7 @@ static function Advance(GRWarState W)
     local bool Free;
     ++W.Step;
     ++W.Revision;
+    W.EnsureDistricts();
     Weapon=WeaponTier(W.NextStepTime);
     Armor=ArmorTier(W.NextStepTime);
     Enemy=EnemyTier();
@@ -575,11 +581,14 @@ static function Advance(GRWarState W)
         R=W.Regions[I];
         S=W.Sectors[I];
         Free=R.ConflictId==0;
-        D=Signal(R.Control)/40;
+        D=class'GRInfluence'.static.ControlRate(R.Control);
         Limit=Muster(W,R,S,Weapon+Armor,Liberated);
-        Rotate(W,R.Resistance,S.Militia,true,Free,D+(S.SupportedUntil>W.Step ? 30 : 0),Limit);
-        Rotate(W,R.Advent,S.Garrison,false,Free,-D,W.Rules.Capacity);
+        Rotate(W,R.Resistance,S.Militia,true,Free,D+class'GRInfluence'.static.LocalRate(W,I),Limit);
+        Rotate(W,R.Advent,S.Garrison,false,Free,class'GRInfluence'.static.ControlRate(-R.Control),W.Rules.Capacity);
         if(!Free) Fight(W,I,R,S,Weapon,Armor,Enemy);
+        if(R.Control>=25 && (R.ConflictId==0 || R.bResistanceInitiated))
+            W.Districts[I].HeldSteps=Min(4,W.Districts[I].HeldSteps+1);
+        else W.Districts[I].HeldSteps=0;
         if(R.ConflictId>0) ++Busy;
         if(R.Control>=25) ++A;
         if(R.Control<=-25) ++B;

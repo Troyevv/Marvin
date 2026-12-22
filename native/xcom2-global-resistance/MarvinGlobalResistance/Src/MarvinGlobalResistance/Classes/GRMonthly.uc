@@ -7,6 +7,8 @@ static function array<X2DataTemplate> CreateTemplates()
     local CHEventListenerTemplate L;
     `CREATE_X2TEMPLATE(class'CHEventListenerTemplate',L,'MarvinGlobalResistanceMonthly');
     L.RegisterInStrategy = true;
+    L.AddCHEvent('ScanStarted',class'GRInfluence'.static.ContactScan,ELD_Immediate);
+    L.AddCHEvent('MissionExpired',class'GRInfluence'.static.Expired,ELD_Immediate);
     L.AddCHEvent('PreEndOfMonth',BeginMonth,ELD_Immediate);
     L.AddCHEvent('OverrideSupplyDrop',Contribute,ELD_Immediate,20);
     T.AddItem(L);

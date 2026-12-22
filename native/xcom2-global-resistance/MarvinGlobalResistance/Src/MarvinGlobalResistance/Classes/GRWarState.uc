@@ -150,6 +150,19 @@ struct GRProfile
     var int ReformSteps;
 };
 
+// Additive A7 data, keyed by the stable sector index. Never resize or
+// reconstruct the saved region, roster, day or journal records.
+struct GRDistrict
+{
+    var int PressureUntil, PressureKind, PressurePct;
+    var int LastExpired, NextIntel, HeldSteps;
+    var int ContactSaved;
+    var int HoldKind, SupportKind;
+};
+var array<GRDistrict> Districts;
+var int IntelReady, ReportRegion, ReportBattle, ReportUntil;
+var int FailedRate, EvacuatedRate;
+
 var GRProfile Rules;
 var array<GRSector> Sectors;
 var array<GREntry> Journal;
@@ -168,6 +181,18 @@ var int MigrationStep;
 // Opt in at native campaign creation only. Absent (false) in pre-A5 saves.
 var bool bOccupiedStart;
 var int CellSize, CellReserve, OpeningControl;
+
+function GRDistrict District(int I)
+{
+    local GRDistrict Empty;
+    if(I<0 || I>=Districts.Length) return Empty;
+    return Districts[I];
+}
+
+function EnsureDistricts()
+{
+    if(Districts.Length<Sectors.Length) Districts.Length=Sectors.Length;
+}
 
 function LogEntry(GREntry Entry)
 {
@@ -218,16 +243,23 @@ function bool Contact(int Index)
     return Region!=none && Region.HaveMadeContact();
 }
 
-function int Rate()
+function int SampleDays(out int Sum)
 {
-    local int I, N, Sum;
+    local int I,N;
+    Sum=0;
     for(I=Max(0,Days.Length-7); I<Days.Length; ++I)
     {
         if(!Days[I].Observed) continue;
         ++N;
         Sum+=Days[I].Signal;
     }
-    if(N<5) return 0;
+    return N;
+}
+
+function int Rate()
+{
+    local int Sum;
+    if(SampleDays(Sum)<5) return 0;
     return (Sum * (Sum>=0 ? Rules.Bonus : Rules.Penalty)) / 7000;
 }
 

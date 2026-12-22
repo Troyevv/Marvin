@@ -226,6 +226,33 @@ class ResistancePackage(unittest.TestCase):
         self.assertIn(("GRCommand", "MusterLimitGR"), keys("rus"))
         self.assertEqual(keys("int"), keys("rus"))
 
+    def test_campaign_rules_and_native_labels(self):
+        import configparser
+        import re
+
+        config = configparser.ConfigParser()
+        config.read(self.root / "Config/XComMarvinGlobalResistance.ini", encoding="utf-8")
+        options = config["MarvinGlobalResistance.GRInfluence"]
+        for key, low, high in (("ContactPct", 20, 35), ("IntelSharePct", 30, 60),
+                               ("FacilityHoldPct", 25, 30), ("SabotageHoldPct", 15, 25),
+                               ("SignalReliefPct", 0, 50), ("FailureSteps", 16, 28)):
+            self.assertIn(options.getint(key), range(low, high + 1))
+        self.assertGreaterEqual(options.getint("IntelLocalSteps"), 14 * 4)
+        self.assertGreaterEqual(options.getint("IntelGlobalSteps"), 7 * 4)
+        self.assertLessEqual(options.getint("EvacPct"), options.getint("FailurePct"))
+        self.assertLessEqual(options.getint("EvacSteps"), options.getint("FailureSteps"))
+        self.assertTrue(options.getboolean("bLocalChannels"))
+
+        script = self.root / "Src/MarvinGlobalResistance/Classes/GRCommand.uc"
+        fields = {key.strip() for declaration in re.findall(
+            r"var localized string ([^;]+);", script.read_text(encoding="utf-8")
+        ) for key in declaration.split(",")}
+        for lang in ("rus", "int"):
+            strings = configparser.ConfigParser(interpolation=None)
+            strings.optionxform = str
+            strings.read(self.root / f"Localization/MarvinGlobalResistance.{lang}", encoding="utf-8")
+            self.assertFalse(fields - set(strings["GRCommand"]))
+
     def test_start_profile_fits_full_world_and_fog_of_war(self):
         import configparser
         from marvin.gaming.protocol import xcom2

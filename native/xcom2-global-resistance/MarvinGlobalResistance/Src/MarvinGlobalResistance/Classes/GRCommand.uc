@@ -140,6 +140,13 @@ var localized string SinceGR;
 var localized string FrontGR;
 var localized string NextGR;
 var localized string DeltaGR;
+var localized string CampaignGR, PacketGR, ChannelGR, LiaisonGR, PenaltyGR, UnansweredGR;
+var localized string HackGR, RecoveryGR, BlockGR, SampleGR, SourceGR, WindowGR;
+var localized string TurnGR, ForecastGR, GrantGR, OneShotGR, TimeSavedGR;
+var localized string InfluenceHint, MissionHint, SignalGR, NetworkGR, NetHintGR;
+var localized string CoolGR, UnreadyGR, SituationGR, ContactHintGR;
+var localized string StandingGR, PointGR, DeadlineGR, ReturnGR, DropRuleGR;
+var UIButton CampaignLink;
 
 const Forest="6CE698";
 const AlienRed="FF746B";
@@ -235,6 +242,7 @@ simulated function InitScreen(XComPlayerController InitController,UIMovie InitMo
     Prev=MakeButton(PrevTab,-760,318);
     More=MakeButton(NextTab,-350,318);
     Go=MakeButton(DetailsTab,488,410);
+    CampaignLink=MakeButton(CampaignGR,-748,142);
     Leave=MakeButton(CloseTab,538,-435);
     ReturnBtn=MakeButton(BackTab,-769,410);
     SelectedGR=-1;
@@ -351,6 +359,12 @@ simulated function GRMissionSite CurrentSite()
 
 simulated function string Reason(GRWarState.GREntry E)
 {
+    if(E.Kind==10) return ChannelGR;
+    if(E.Kind==9) return LiaisonGR;
+    if(E.Kind==8) return PacketGR;
+    if(E.Kind==7) return UnansweredGR;
+    if(E.Kind==6) return RecoveryGR;
+    if(E.Kind==5) return HackGR;
     if(E.Kind==4) return Haven;
     if(E.Kind==3) return Relay;
     if(E.Kind==2) return Facility;
@@ -453,6 +467,8 @@ simulated function Overview()
     if(Spread>0)
         PairGR(596,TotalWorld,"~"$(NR+LowR)$"-"$(NR+LowR+Spread)$"  /  "$(NA+LowA)$"-"$(NA+LowA+Spread),AmberGR);
     else PairGR(596,Held,W.Dominant==0 ? StalledGR : (W.Dominant>0 ? Friend : Opposition),Tone(W.Dominant));
+    Go.SetText(CampaignGR);
+    Go.Show();
     HintGR=Active==0 ? Peace : LocalHint;
 }
 
@@ -532,10 +548,12 @@ simulated function RegionPage()
         HintGR=StrengthHint;
     }
     PairGR(512,Income,string(Reg.GetSupplyDropReward()));
-    P=class'GRFronts'.static.Signal(R.Control)/40;
-    PairGR(550,FieldHint,SignGR(P+(S.SupportedUntil>W.Step ? 30 : 0)) $ "%  /  " $ SignGR(-P) $ "%");
+    P=class'GRInfluence'.static.ControlRate(R.Control);
+    PairGR(550,FieldHint,SignGR(Clamp(P+class'GRInfluence'.static.LocalRate(W,I),-30,50)) $ "%  /  " $ SignGR(class'GRInfluence'.static.ControlRate(-R.Control)) $ "%");
     if(S.DisruptedUntil>W.Step) PageGR.PrintGR(0,597,428,Opposition @ Inactive @ (S.DisruptedUntil-W.Step)*6 @ Hours,22,AlienRed);
     if(S.SupportedUntil>W.Step) PageGR.PrintGR(425,597,444,Boost @ (S.SupportedUntil-W.Step)*6 @ Hours,22,Forest,"right");
+    else if(class'GRInfluence'.static.LocalRate(W,I)<0)
+        PageGR.PrintGR(425,597,444,PenaltyGR @ SignGR(class'GRInfluence'.static.LocalRate(W,I)) $ "%",22,AlienRed,"right");
 }
 simulated function ArmyPage()
 {
@@ -761,20 +779,161 @@ simulated function MemorialGR()
     PageGR.PrintGR(0,429,868,CallGR(K.Formation,Allied!=0) @ "  /  " @ LocationGR(J),26,Team(Allied!=0),"center");
     PageGR.PrintGR(0,492,868,Fighting @ K.Battle @ "   /   " @ (W.Step-K.AtStep)*6 @ HourAgo,23,GrayGR,"center");
 }
+simulated function string OriginGR(int K)
+{
+    local GRWarState.GREntry Cause;
+    if(K==0) return Unknown;
+    Cause.Kind=K;
+    return Reason(Cause);
+}
+
+simulated function string ClockGR(int Steps)
+{
+    if(Steps<=0) return "0" @ Hours;
+    return string((Steps-1)*6+class'GRFronts'.static.HoursLeft(W)) @ Hours;
+}
+
+simulated function OperationGR(GRWarState.GREntry E)
+{
+    local string Hue,Value;
+    local int N,LeftGR;
+    Hue=Tone(E.Outcome);
+    PageGR.Badge(0,137,71,class'UIUtilities_Image'.const.EventQueue_Council,Hue);
+    if(E.Kind>=8)
+    {
+        if(E.Kind==8) Value=GrantGR @ SignGR(E.Earned);
+        if(E.Kind==9) Value=TimeSavedGR @ E.Earned @ Hours;
+        if(E.Kind==10) Value=SignGR(E.Earned) @ TurnGR;
+        PageGR.PrintGR(99,151,748,Value,31,Forest);
+        BandGR(247,E.Kind==10 ? MissionHint : OneShotGR);
+        if(E.Kind==8)
+        {
+            PairGR(317,Fighting,string(E.Battle));
+            PairGR(381,Shift,SignGR(E.Control),Tone(E.Control,25));
+            PageGR.Territory(0,446,864,E.Control);
+        }
+        else PairGR(319,SourceGR,E.Kind==9 ? LiaisonGR : NetworkGR);
+        return;
+    }
+    PageGR.PrintGR(99,151,755,E.Kind==7 ? UnansweredGR : ResultName(E.Outcome,true),31,Hue);
+    if(E.Earned<=0) { BandGR(247,NoStack,GrayGR); return; }
+    if(E.Outcome<=0)
+    {
+        N=E.Outcome<0 ? W.FailedRate : W.EvacuatedRate;
+        Value=PenaltyGR @ SignGR(-N) @ PointGR;
+    }
+    else if(E.Kind==4 || E.Kind==6) Value=Boost @ "+30" @ PointGR;
+    else Value=Opposition @ Inactive @ E.Wounded;
+    BandGR(247,Value,Hue);
+    PairGR(311,WindowGR,string(E.Earned*6) @ Hours);
+    LeftGR=Max(0,E.AtStep+E.Earned-W.Step);
+    PairGR(371,DeadlineGR,ClockGR(LeftGR),LeftGR>0 ? Hue : GrayGR);
+    PageGR.Meter(0,427,864,LeftGR,E.Earned,Hue,14);
+    if(W.Contact(E.RegionIndex))
+    {
+        PairGR(486,Shift,SignGR(E.Control),Tone(E.Control,25));
+        PageGR.Territory(0,545,864,E.Control);
+    }
+}
+
+// One panel per region, reusing the existing HQ rail and pooled primitives.
+simulated function CampaignPage()
+{
+    local int I,J,N,P,Bonus,WaitSteps,Sum,SponsorID,Base,NetGR;
+    local GRWarState.GRRegion R;
+    local GRWarState.GRSector S;
+    local GRWarState.GRDistrict D;
+    local XComGameState_WorldRegion Reg;
+    local string Hue,Note,Cause;
+    local bool Connected,ReadyGR;
+    I=RegionIndex;
+    SelectedGR=I;
+    HeadingGR=CampaignGR;
+    Go.SetText(ReturnGR);
+    Go.Show();
+    for(J=0;J<W.Regions.Length;++J)
+    {
+        Connected=W.Contact(J);
+        P=Connected ? W.Regions[J].Control : W.Sectors[J].ReportControl*25;
+        Hue=Tone(P,25);
+        Note=Connected ? Holder(P) @ SignGR(P) : "~" @ Holder(P);
+        if(Connected && class'GRInfluence'.static.Offensive(W,J)) Note=BlockGR;
+        else if(Connected && class'GRInfluence'.static.Network(W,J)) Note=NetworkGR;
+        AddRow(LocationGR(J),J,Note,class'UIUtilities_Image'.const.EventQueue_Council,Hue);
+    }
+    TitleLine(LocationGR(I));
+    R=W.Regions[I];
+    S=W.Sectors[I];
+    D=W.District(I);
+    Reg=XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(R.WorldRegion.ObjectID));
+    HintGR=InfluenceHint;
+    if(!W.Contact(I))
+    {
+        BandGR(70,Intell,AmberGR);
+        PairGR(139,Shift,Holder(S.ReportControl*25),Tone(S.ReportControl));
+        PairGR(197,FightTab,S.ReportBattle ? Fighting : Peace);
+        BandGR(270,LiaisonGR);
+        SponsorID=class'GRInfluence'.static.Sponsor(W,Reg);
+        if(D.ContactSaved>0) PairGR(337,TimeSavedGR,D.ContactSaved @ Hours,Forest);
+        else if(SponsorID>=0 && Reg!=none)
+        {
+            Base=Reg.GetNumScanHoursRemaining();
+            PairGR(337,SourceGR,LocationGR(SponsorID),Forest);
+            if(Base>=4 && Base==Reg.TotalScanHours)
+                PairGR(402,ForecastGR,Base @ ">" @ class'GRInfluence'.static.ContactHours(Base) @ Hours,AquaGR);
+            else PairGR(402,ForecastGR,Unknown);
+        }
+        else PairGR(337,SourceGR,UnreadyGR,GrayGR);
+        HintGR=ContactHintGR;
+        return;
+    }
+    P=class'GRInfluence'.static.ControlRate(R.Control);
+    Bonus=class'GRInfluence'.static.LocalRate(W,I);
+    ReadyGR=class'GRInfluence'.static.Network(W,I);
+    Hue=ReadyGR ? Forest : AmberGR;
+    Cause=ReadyGR ? NetworkGR : UnreadyGR;
+    if(class'GRInfluence'.static.Offensive(W,I)) { Cause=BlockGR; Hue=AlienRed; }
+    else if(Bonus<0) { Cause=PenaltyGR; Hue=AlienRed; }
+    else if(!ReadyGR && R.Control>=25 && D.HeldSteps<4) Cause=StandingGR @ ClockGR(4-D.HeldSteps);
+    BandGR(60,SituationGR @ "/" @ Cause,Hue);
+    PairGR(109,ChannelGR,ReadyGR && class'GRInfluence'.default.bLocalChannels ? "+2" @ TurnGR : UnreadyGR,Hue);
+    PageGR.PrintGR(0,148,867,MissionHint,20,GrayGR);
+    PairGR(186,FieldHint,SignGR(Clamp(P+Bonus,-30,50)) $ "%  /  " $ SignGR(class'GRInfluence'.static.ControlRate(-R.Control)) $ "%");
+    PageGR.Meter(0,226,425,Clamp(100+P+Bonus,70,150),150,Forest,9);
+    PageGR.Meter(443,226,425,100+class'GRInfluence'.static.ControlRate(-R.Control),150,AlienRed,9);
+    if(Bonus!=0)
+        PairGR(243,OriginGR(Bonus>0 ? D.SupportKind : D.PressureKind),SignGR(Bonus) @ PointGR @ "/" @ ClockGR((Bonus>0 ? S.SupportedUntil : D.PressureUntil)-W.Step),Tone(Bonus));
+    else PairGR(243,Shift,SignGR(R.Control) @ "/" @ SignGR(P) @ PointGR,Tone(P));
+    if(S.DisruptedUntil>W.Step)
+        PairGR(282,OriginGR(D.HoldKind),Inactive @ ClockGR(S.DisruptedUntil-W.Step),Forest);
+    else PairGR(282,Opposition @ "/" @ Live,string(W.Ready(R.Advent.Id)) @ "/" @ R.Advent.Strength);
+    BandGR(334,PacketGR @ "/" @ Win);
+    WaitSteps=Max(W.IntelReady,D.NextIntel)-W.Step;
+    P=class'GRInfluence'.static.Share(W,I);
+    PairGR(377,ForecastGR,SignGR(class'GRInfluence'.static.IntelValue(P)) @ GrantGR @ "/" @ P $ "%",AquaGR);
+    if(W.ReportBattle>0) PairGR(415,WindowGR @ LocationGR(W.ReportRegion),ClockGR(W.ReportUntil-W.Step),AmberGR);
+    else PairGR(415,CoolGR,ClockGR(WaitSteps),WaitSteps>0 ? AmberGR : Forest);
+    N=W.SampleDays(Sum);
+    P=class'GRFronts'.static.Signal(R.Control);
+    Cause=SampleGR @ N $ "/7";
+    if(P!=class'GRInfluence'.static.SupplySignal(W,I)) Cause=P>0 ? BlockGR : OriginGR(D.HoldKind);
+    BandGR(462,Supply @ "/" @ Cause);
+    NetGR=Reg==none ? 0 : Reg.GetSupplyDropReward();
+    PairGR(507,Income @ "/" @ SignalGR,string(NetGR) @ "/" @ SignGR(P) @ ">" @ SignGR(class'GRInfluence'.static.SupplySignal(W,I)),Tone(P));
+    PairGR(545,SupplyHint,SignGR(W.Rate()) $ "%",Tone(W.Rate()));
+    PageGR.PrintGR(0,589,869,N<5 ? DropRuleGR : NetHintGR @ SignGR(Sum/7) @ "/ 1000",20,GrayGR);
+}
+
 simulated function ShowRecord(GRWarState.GREntry E)
 {
     local string Hex;
-    if(!W.Contact(E.RegionIndex)) return;
+    if(E.Kind<2 && !W.Contact(E.RegionIndex)) return;
     Hex=Tone(E.Outcome);
     TitleLine(LocationGR(E.RegionIndex));
     BandGR(72,Reason(E) @ "   /   " @ (W.Step-E.AtStep)*6 @ HourAgo,Hex);
     if(E.Kind>=2)
     {
-        PageGR.Badge(0,157,92,Emblem(E.Kind==4),Team(E.Kind==4));
-        PageGR.PrintGR(121,160,737,E.Earned>0 ? (E.Kind==4 ? Boost : (Opposition @ Inactive @ E.Wounded)) : NoStack,27);
-        if(E.Earned>0) PageGR.PrintGR(121,209,737,E.Earned*6 @ Hours,27,AmberGR);
-        PairGR(331,Shift,SignGR(E.Control),Tone(E.Control,25));
-        PageGR.Territory(0,389,865,E.Control);
+        OperationGR(E);
         return;
     }
     PageGR.Badge(0,141,63,Emblem(true),Forest);
@@ -810,7 +969,7 @@ simulated function HistoryPage()
     for(I=W.Journal.Length-1;I>=0;--I)
     {
         E=W.Journal[I];
-        if(!W.Contact(E.RegionIndex) || (View==4 && E.Kind==0)) continue;
+        if((E.Kind<2 && !W.Contact(E.RegionIndex)) || (View==4 && E.Kind==0)) continue;
         PathGR=E.Kind>0 ? class'UIUtilities_Image'.const.EventQueue_Council : (E.Outcome==0 ? class'UIUtilities_Image'.const.MissionIcon_GOPS : Emblem(E.Outcome>0));
         AddRow(LocationGR(E.RegionIndex),I,Reason(E) @ (W.Step-E.AtStep)*6 @ Hours,PathGR,Tone(E.Outcome));
     }
@@ -837,15 +996,19 @@ simulated function RenderGR()
     ItemsGR.Length=0;
     HintGR="";
     Go.Hide();
+    if(View==1) CampaignLink.Show();
+    else CampaignLink.Hide();
     PageGR.StartDraw();
     RailGR.StartDraw();
     TabGR=(View==0 || View==1) ? (OnlyBattles ? 1 : 0) : ((View==2 || View==6) ? 2 : View);
+    if(View==7) TabGR=0;
     for(I=0;I<6;++I) Tabs[I].SetSelected(I==TabGR);
     if(View==0) Overview();
     else if(View==1) RegionPage();
     else if(View==2) PersonPage();
     else if(View==5) MemorialGR();
     else if(View==6) ArmyPage();
+    else if(View==7) CampaignPage();
     else HistoryPage();
     Headline.SetText(TitleGR,View==0 ? WarTab : ((View==1 || View==2) ? LocationGR(RegionIndex) : HeadingGR));
     OffsetGR=Clamp(OffsetGR,0,Max(0,ItemsGR.Length-1)/8*8);
@@ -904,6 +1067,7 @@ simulated function BackGR()
         RenderGR();
     }
     else if(View==2) NavigateGR(FromArmy ? 6 : 1);
+    else if(View==7) NavigateGR(1);
     else { if(View!=1) OnlyBattles=false; NavigateGR(0); }
 }
 
@@ -921,8 +1085,22 @@ simulated function ClickGR(UIButton B)
         RenderGR();
         return;
     }
+    if(B==CampaignLink || (B==Go && View==0))
+    {
+        if(View==0)
+        {
+            for(I=0;I<W.Regions.Length;++I)
+                if(W.Contact(I)) break;
+            RegionIndex=I<W.Regions.Length ? I : 0;
+        }
+        View=7;
+        OffsetGR=RegionIndex/8*8;
+        RenderGR();
+        return;
+    }
     if(B==Go)
     {
+        if(View==7) { NavigateGR(1); return; }
         if(View==3 || View==4)
         {
             class'GRDebrief'.static.Display(W);
@@ -962,6 +1140,7 @@ simulated function ClickGR(UIButton B)
             RegionIndex=Target;
             NavigateGR(1);
         }
+        else if(View==7) { RegionIndex=Target; RenderGR(); }
         else if(View==1 || View==6)
         {
             FromArmy=View==6;

@@ -98,9 +98,43 @@ static function bool CheckOpening()
     Valid = Valid && W.bOccupiedStart && Occupied == W.Regions.Length && Cells + Troops == W.Roster.Length &&
         class'GRFronts'.static.Muster(W,R,S,1,0) > Base && class'GRFronts'.static.Muster(W,R,S,0,1) > Base &&
         !class'GRFronts'.static.Bootstrap(W, W.NextStepTime);
+    if(Valid) Valid=CheckInfluence(W);
     CHReleaseLog("MARVIN_GR_OPENING " $ Occupied @ Cells @ Troops @ W.Roster.Length @ int(Valid), 'MarvinGlobalResistance');
     `XCOMHISTORY.CleanupPendingGameState(Scratch);
     return Valid;
+}
+
+// Mutates only the disposable opening test state. No campaign awards.
+static function bool CheckInfluence(GRWarState W)
+{
+    local GRWarState.GREntry Failure,Again;
+    local int UntilStep;
+    W.Step=10;
+    W.Regions[0].Control=-70;
+    W.Sectors[0].DisruptedUntil=11;
+    if(class'GRInfluence'.static.SupplySignal(W,0)!=-10*(100-Clamp(class'GRInfluence'.default.SignalReliefPct,0,50))) return false;
+    W.Step=11;
+    if(class'GRInfluence'.static.SupplySignal(W,0)!=-1000) return false;
+    W.Regions[0].Control=0;
+    W.Regions[0].ConflictId=8;
+    W.Regions[0].bResistanceInitiated=false;
+    if(class'GRInfluence'.static.SupplySignal(W,0)!=0) return false;
+    Failure.Kind=4;
+    Failure.Outcome=-1;
+    class'GRInfluence'.static.Pressure(W,0,Failure);
+    UntilStep=W.Districts[0].PressureUntil;
+    if(UntilStep!=W.Step+Failure.Earned || class'GRInfluence'.static.LocalRate(W,0)>=0) return false;
+    ++W.Step;
+    class'GRInfluence'.static.Pressure(W,0,Again);
+    if(Again.Earned!=0 || UntilStep!=W.Districts[0].PressureUntil) return false;
+    W.Step=UntilStep;
+    if(class'GRInfluence'.static.LocalRate(W,0)!=0) return false;
+    class'GRInfluence'.static.Pressure(W,0,Again);
+    if(Again.Earned!=0) return false;
+    W.Step+=8;
+    class'GRInfluence'.static.Pressure(W,0,Again);
+    return Again.Earned>0 && Again.Earned<=Failure.Earned &&
+        class'GRInfluence'.static.ContactHours(72)<72;
 }
 
 // Optional evidence for native acceptance only. Never change the game state,

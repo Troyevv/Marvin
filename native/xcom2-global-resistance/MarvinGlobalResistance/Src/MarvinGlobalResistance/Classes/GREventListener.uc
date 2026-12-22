@@ -116,7 +116,11 @@ static function EventListenerReturn BindDeployment(Object EventData, Object Even
 
     if (StartState == none) return ELR_NoInterrupt;
     foreach StartState.IterateByClassType(class'GRDeployment', Deployment)
+    {
         Deployment.Bind(StartState);
+        return ELR_NoInterrupt;
+    }
+    class'GRTrip'.static.StartChannels(StartState);
     return ELR_NoInterrupt;
 }
 
