@@ -77,10 +77,12 @@ def measure(tmp):
         if op == "panel_events":
             media.sync(state["revision"])
         if op == "media" and fields["action"] == "view":
-            callback(state)
+            callback(dict(state,revision=media.data.get("revision",0)+1))
     panel.request = request
-    media.accept(state)
-    media.alert.stop()
+    def publish(data):
+        media.accept(dict(data, revision=media.data.get("revision", 0)+1,
+                          stamp=round(time.time()*1000), duration=data["duration"]+data["revision"]))
+    publish(state)
 
     def sample(key, value):
         timings.setdefault(key, []).append(value)
@@ -109,8 +111,7 @@ def measure(tmp):
                 begin = len(frames)
                 state = states[(i+1)%4]
                 t = now()
-                media.accept(state)
-                media.alert.stop()
+                publish(state)
                 sample("track_call",now()-t)
                 wait(480)
                 sample("track_first_swap",frames[begin]-t)
@@ -127,8 +128,7 @@ def measure(tmp):
                 previous = window.grabWindow()
                 state = states[(i+1)%4]
                 t = now()
-                media.accept(state)
-                media.alert.stop()
+                publish(state)
                 for attempt in range(50):
                     wait(10)
                     image = window.grabWindow()
@@ -154,14 +154,13 @@ def measure(tmp):
                 assert len(accept)>before
                 sample("published_to_ui",accept[-1]-t)
             panel.timer.stop()
-            media.alert.stop()
             media.toggle()
             wait(400)
             for i in range(4):
                 state = states[(i+1)%4]
                 t = now()
-                media.accept(state)
                 shown = len(toast_frames)
+                publish(state)
                 for _ in range(90):
                     wait(10)
                     if len(toast_frames)>shown:
@@ -171,9 +170,9 @@ def measure(tmp):
                 media.toast.hide()
                 wait(60)
             initial = len(frames)+len(hidden_frames),len(hidden)
+            panel.preference("mediaSeconds",0)
             for i in range(12):
-                media.accept(states[i%4])
-                media.alert.stop()
+                publish(states[i%4])
                 wait(60)
             idle = [len(frames)+len(hidden_frames)-initial[0],len(hidden)-initial[1]]
             assert idle == [0,0],idle

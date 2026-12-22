@@ -174,7 +174,7 @@ class Session:
         source = self.source
         info = source.get_playback_info()
         action = cmd.action
-        if action in ("volume", "mute", "volume_up", "volume_down", "toggle_mute"):
+        if action in audio.MIXER_ACTIONS:
             self.checked = 0
             if (not self.device or sum(s.source_app_user_model_id.casefold() == self.app.casefold()
                                        for s in self.service.manager.get_sessions()) != 1):
@@ -466,5 +466,10 @@ class Media:
                         and not session.dirty):
                     async with asyncio.timeout(3):
                         if await session.control(cmd):
+                            if cmd.action in audio.MIXER_ACTIONS:
+                                # mixer() read back both fields from this exact
+                                # application session after the write, under lock.
+                                _, level, muted = session.sound
+                                return {"volume": level, "muted": muted}
                             return {}
             return {"error": "Источник изменился или отклонил действие."}

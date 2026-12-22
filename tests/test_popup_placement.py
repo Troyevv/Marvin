@@ -11,12 +11,18 @@ import unittest
 
 class PopupPlacementTests(unittest.TestCase):
     def test_anchors_resize_notifications_and_restart(self):
+        self.run_stages("pick", "restart", "missing")
+
+    def test_volume_follows_foreground_independently_of_player(self):
+        self.run_stages("volume")
+
+    def run_stages(self, *stages):
         screens = [
             dict(name="Display-A", x=0, y=0, width=1440, height=960, logicalDpi=96, logicalBaseDpi=96, dpr=1),
             dict(name="Display-B", x=-1680, y=-180, width=1680, height=1050, logicalDpi=96, logicalBaseDpi=96, dpr=1),
         ]
         with tempfile.TemporaryDirectory() as tmp:
-            for stage in ("pick", "restart", "missing"):
+            for stage in stages:
                 data = screens[:1] if stage == "missing" else screens
                 config = Path(tmp) / "screens.json"
                 config.write_text(json.dumps({"screens": data}))
@@ -75,6 +81,29 @@ def exercise(stage, directory):
 
     try:
         screen = app.screens()[-1]
+        if stage == "volume":
+            # Marvin and the pinned media player are on B. The game is on A.
+            primary = app.primaryScreen()
+            panel.window.setScreen(screen)
+            panel.window.setGeometry(screen.availableGeometry().adjusted(20, 20, -20, -20))
+            panel.window.showNormal()
+            panel.preference("mediaScreen", "Display-B")
+            panel.preference("mediaSystemVolumeOSD", True)
+            media = panel.media
+            with patch("marvin.ui.media.foreground_screen") as active:
+                for level, foreground in enumerate((primary, screen, None), 40):
+                    active.return_value = foreground
+                    media.output.confirmed.emit(level, False)
+                    QTest.qWait(40)
+                    expected = foreground or primary
+                    area = panel.work_rect(expected)
+                    box = media.osd.geometry()
+                    assert media.osd.isVisible() and media.osd.screen() == expected, (box, expected)
+                    assert area.contains(box) and abs(box.center().x() - area.center().x()) <= 1
+                    assert abs(area.bottom() - box.bottom() - 32) <= 1
+                    assert media.osd.devicePixelRatio() == expected.devicePixelRatio()
+                    assert panel.window.screen() == media.media_screen() == screen
+            return
         if stage != "pick":
             assert panel.prefs.anchor == 8 and panel.prefs.screen == "Display-B"
             panel.previewAnswer()

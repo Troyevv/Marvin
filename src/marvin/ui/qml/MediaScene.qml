@@ -9,6 +9,7 @@ Item {
     property bool story:false
     property bool quiet:false
     property bool motion: panel.preferences.animations && panel.preferences.mediaMotion
+    property int duration:320
     property int mode:panel.preferences.mediaPalette
     readonly property bool warm:Theme.warm
     readonly property bool adaptive:mode !== 1 && !!tones?.base
@@ -18,7 +19,7 @@ Item {
     readonly property color light:adaptive ? tones.light : warm ? "#ffc679" : "#89e8ff"
     readonly property string signature:[base,glow,light,warm,story,compact,player].join("/")
     property bool ready:false
-    Behavior on accent { ColorAnimation { duration:scene.motion?320:0 } }
+    Behavior on accent { ColorAnimation { duration:scene.motion?scene.duration:0;easing.type:scene.compact?Easing.BezierSpline:Easing.Linear;easing.bezierCurve:[1/3,0,2/3,1,1,1] } }
     onMotionChanged: if(ready && !motion && fade.running) {
         fade.stop();upper.opacity=0;lower.colors=colors()
     }
@@ -41,7 +42,8 @@ Item {
         }
     }
     NumberAnimation {
-        id:fade; target:upper;property:"opacity";from:0;to:1;duration:320;easing.type:Easing.InOutSine
+        id:fade; target:upper;property:"opacity";from:0;to:1;duration:scene.duration;easing.type:scene.compact?Easing.BezierSpline:Easing.InOutSine
+        easing.bezierCurve:[1/3,0,2/3,1,1,1]
         onFinished:{lower.colors=upper.colors;upper.opacity=0}
     }
     function contour(c,w,h,overlay){
