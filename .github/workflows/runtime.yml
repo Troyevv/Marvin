@@ -107,7 +107,7 @@ jobs:
     needs: scope
     if: fromJSON(needs.scope.outputs.plan).server
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -138,6 +138,14 @@ jobs:
         run: |
           bash packaging/server/deploy/build.sh "$RUNNER_TEMP/bundle"
           bash packaging/server/deploy/verify.sh "$RUNNER_TEMP/bundle"
+
+      - name: Verify the same bundle on clean Debian 13 with systemd
+        if: hashFiles('packaging/server/deploy/vm.sh') != '' && !inputs.revision
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils acl
+          if test -c /dev/kvm; then sudo setfacl -m u:"$USER":rw /dev/kvm; fi
+          bash packaging/server/deploy/vm.sh "$RUNNER_TEMP/bundle"
 
       - name: Keep the verified Server bundle for PR acceptance
         if: needs.scope.outputs.server_bundle == 'true'

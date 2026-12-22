@@ -84,7 +84,7 @@ def tools(core):
              'Newest first, last 24 h, e.g. {"source":"marvin_server","limit":5}. Only known events survive '
              "redaction. Repeat source with cursor. n8n requires the journald Docker driver."),
         tool("network_summary", "server_network_read", network,
-             "Pass {} for local links by name, IP addresses and default route presence by IP family."),
+             "Pass {} for local links by name, IP addresses and default route presence by IP family. vpn_egress names the last managed IPv4 path, blocked or null. It does not prove delivery."),
         tool("list_ports", "server_network_read", ports,
              "Listening TCP and unconnected UDP sockets by protocol, local address, port and PID if visible."),
         tool("list_containers", "server_container_read", containers,

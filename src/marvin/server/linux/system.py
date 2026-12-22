@@ -6,6 +6,7 @@ from math import isfinite
 import os
 from pathlib import Path
 import socket
+import stat
 import time
 from typing import Annotated, Literal
 
@@ -176,6 +177,25 @@ class Network(Observed):
     interfaces: list[Interface] | None = Field(max_length=100)
     default_ipv4: bool | None
     default_ipv6: bool | None
+    vpn_egress: Literal["amnezia", "adguard", "blocked"] | None = Field(
+        default=None, description="Last managed IPv4 exit observed within 90 seconds, null if absent or stale.")
+
+
+def vpn_egress(missing):
+    try:
+        fd = os.open("/run/marvin-vpn-state", os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if (info.st_uid or info.st_mode != stat.S_IFREG | 0o644 or info.st_nlink != 1
+                    or not 0 <= time.time() - info.st_mtime < 90):
+                raise ValueError()
+            return {b"mv-awg\n": "amnezia", b"mv-reserve\n": "adguard",
+                    b"blocked\n": "blocked"}[stream.read(32)]
+    except FileNotFoundError:
+        return None
+    except (OSError, KeyError, ValueError):
+        missing.append("vpn_state_unavailable")
+        return None
 
 
 def default_route(version):
@@ -230,7 +250,8 @@ def network():
             missing.append(f"ipv{version}_routes_unavailable")
     if rows is None and all(value is None for value in routes.values()):
         raise ValueError("source_unavailable")
-    return Network(source="psutil+procfs/net", observed_at=now(), limitations=sorted(set(missing)),
+    egress = vpn_egress(missing)
+    return Network(source="psutil+procfs/net" + ("+marvin-watch" if egress else ""), vpn_egress=egress, observed_at=now(), limitations=sorted(set(missing)),
                    interfaces=rows, default_ipv4=routes[4], default_ipv6=routes[6])
 
 

@@ -133,6 +133,11 @@ class RoutingTests(unittest.TestCase):
                      "src/marvin/mcp/gateway.py", "ci/suite.py", "uv.lock", "packaging/windows-package.ps1"):
             self.assertTrue(plan([path])["full"])
 
+    def test_linux_installer(self):
+        for name in ("packaging/server/deploy/kit/wizard.py", "packaging/server/n8n/compose.yaml",
+                     ".github/workflows/server-release.yml"):
+            self.assertTrue(plan([name])["server"])
+
     def test_server_wheel_routes_and_gate(self):
         for path in ("src/marvin/server/runtime.py", "tests/server/test_headless.py"):
             route = plan([path])
