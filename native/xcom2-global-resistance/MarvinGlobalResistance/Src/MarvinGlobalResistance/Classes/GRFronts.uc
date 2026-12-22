@@ -274,7 +274,7 @@ static function Rotate(GRWarState W,out GRWarState.GRFormation F,out GRWarState.
 {
     local GRWarState.GRFormation Temp;
     local int N;
-    Recover(W,Wing.Reserve,Ally,Wing.ReserveCredit,Wing.ReplaceReserve,W.bOccupiedStart && Ally ? Clamp(100+Modifier,85,145) : 100,Limit);
+    Recover(W,Wing.Reserve,Ally,Wing.ReserveCredit,Wing.ReplaceReserve,(W.bOccupiedStart && Ally) ? Clamp(100+Modifier,85,145) : 100,Limit);
     if(!Free) return;
     Recover(W,F,Ally,Wing.LineCredit,Wing.ReplaceLine,Clamp(100+Modifier,70,145),Limit);
     N=W.Ready(Wing.Reserve.Id);
