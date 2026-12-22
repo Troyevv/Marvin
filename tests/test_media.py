@@ -475,6 +475,90 @@ class Library(unittest.TestCase):
         self.enterContext(patch("marvin.media.service.artwork",side_effect=artwork))
         return service, live, sample, send, apps, levels
 
+    def test_latest_track_survives_late_metadata_and_cover(self):
+        from types import SimpleNamespace
+        service, live, sample, *_ = self.three_players()
+        service.collecting = False
+        del live[1:]
+        source = live[0]
+        source.try_get_media_properties_async.return_value.title = "A"
+        sample(0)
+        session = service.sessions[0]
+
+        async def exercise():
+            started = {key: asyncio.Event() for key in ("B","C","D")}
+            release = asyncio.Event()
+            late = []
+            async def hold(key):
+                late.append(asyncio.current_task())
+                started[key].set()
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    # Model a provider completing despite cancellation.
+                    await release.wait()
+
+            async def properties():
+                title = current
+                if title == "C":
+                    await hold(title)
+                return SimpleNamespace(title=title, artist="Band", album_title="", thumbnail=title)
+
+            async def cover(title):
+                if title == "B":
+                    await hold(title)
+                else:
+                    started[title].set()
+                return title.lower()*64, title.encode(), {"accent":title}
+
+            source.try_get_media_properties_async.side_effect = properties
+            with patch("marvin.media.service.artwork",new=cover):
+                try:
+                    current = "B"
+                    session.change("media_properties")
+                    first = asyncio.create_task(service.sample())
+                    await started["B"].wait()
+                    self.assertEqual(service.view["title"],"B")
+                    self.assertFalse(service.view["cover"])
+                    await first
+                    current = "C"
+                    session.change("media_properties")
+                    obsolete = asyncio.create_task(service.sample())
+                    await started["C"].wait()
+                    current = "D"
+                    session.change("media_properties")
+                    await obsolete
+                    self.assertTrue(service.wake.is_set())
+                    service.wake.clear()
+                    await service.sample()
+                    self.assertEqual(service.view["title"],"D")
+                    await started["D"].wait()
+                    self.assertTrue(service.wake.is_set())
+                    service.wake.clear()
+                    await service.sample()
+                    latest = await service.handle(SimpleNamespace(action="view"))
+                    self.assertEqual((latest["title"],latest["cover"],latest["tones"]),
+                                     ("D","d"*64,{"accent":"D"}))
+                finally:
+                    release.set()
+                    await asyncio.gather(*late)
+                self.assertFalse(service.wake.is_set())
+                await service.sample()
+                self.assertEqual(await service.handle(SimpleNamespace(action="view")),latest)
+                self.assertEqual(session.track["jpeg"],b"D")
+                self.assertFalse(session.dirty)
+
+        asyncio.run(asyncio.wait_for(exercise(),3))
+
+    def test_cover_timeout_keeps_current_transport(self):
+        service, live, sample, *_ = self.three_players()
+        del live[1:]
+        with patch("marvin.media.service.artwork",side_effect=TimeoutError):
+            sample(0)
+        self.assertEqual(service.view["title"],"Track 0")
+        self.assertFalse(service.view["cover"])
+        self.assertIn("next",service.view["caps"])
+
     def test_mixer_confirmation_is_from_post_write_readback(self):
         media, live, sample, send, apps, levels = self.three_players()
         sample(0)
@@ -575,8 +659,12 @@ class Library(unittest.TestCase):
         for src in live[1:]:
             src.get_playback_info.return_value.playback_status.name = "PLAYING"
         service.manager.get_current_session.return_value = live[2]
+        service.wake.clear()
         sample(1)
         self.assertEqual(service.view["source"],service.sessions[2].id)
+        self.assertTrue(service.wake.is_set())  # thumbnail completion wakes monitor()
+        service.wake.clear()
+        sample(1)
         self.assertEqual(service.view["cover"],"3"*64)
         service.manager.get_current_session.return_value = live[1]
         sample(2)

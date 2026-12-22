@@ -574,6 +574,8 @@ class RuntimePanel(QObject):
             self.steam_host.primary_pool.start(lambda: self.run_ipc(key, fn, token))
         else:
             lane = operation if ipc.read_only(operation, action) else None
+            if lane == "media" and action == "cover":
+                lane = "media-cover"
             self.queue.append((key, fn, lane, priority, token))
             self.dispatch_queue()
 
@@ -588,6 +590,9 @@ class RuntimePanel(QObject):
                     if self.running:
                         return
                     break
+                # Leave room for the latest track even with several queued covers.
+                if op == "media-cover" and op in self.running.values():
+                    continue
                 if op == "status" or sum(x != "status" for x in self.running.values()) < 2:
                     break
             else:

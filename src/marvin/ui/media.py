@@ -143,8 +143,11 @@ class TrackChange:
         title = data.get('title')
         identity = (title, data.get('artist')) if title else None
         changed = bool(identity and self.identity and identity != self.identity)
+        new_title = changed and title != self.identity[0]
         if identity:
             self.identity = identity
+        if now > self.until:
+            self.pending = ''
         boundary = False
         if valid:
             stamp, duration, position = data['stamp'], data['duration'], data['position']
@@ -152,24 +155,32 @@ class TrackChange:
                 last, length, point = self.timeline
                 boundary = stamp >= last and (duration != length or
                                               (position <= 3000 and point > position + 750))
+                # During a burst Windows may reuse the same near-zero timeline
+                # for several different titles. Only a confirmed start can
+                # carry that evidence forward, never an arbitrary title edit.
+                if new_title and data.get('playing') and position <= 3000 and point <= 3000:
+                    boundary |= (stamp > last and position <= point or
+                                 stamp >= last and self.pending in ('start', 'consumed'))
                 # An unrelated seek invalidates evidence from an earlier reset.
                 advance = (stamp - last) * (data.get('rate') or 1) if data.get('playing') else 0
                 if stamp >= last and not boundary and abs(position - point - advance) > 1500:
                     self.pending = ''
             if not self.timeline or stamp >= self.timeline[0]:
                 self.timeline = stamp, duration, position
-        if now > self.until:
-            self.pending = ''
         # A local skip may already have consumed the new title. Discard its
         # trailing timeline so a later metadata correction cannot reuse it.
         if self.pending == 'consumed' and boundary and not changed:
-            self.pending = ''
+            self.pending = 'start'
             return False
         if (changed and (direction or boundary or self.pending == 'timeline')
                 or boundary and self.pending == 'title'):
-            self.pending = 'consumed' if direction and not boundary and self.pending != 'timeline' else ''
+            self.pending = 'consumed' if direction and not boundary and self.pending != 'timeline' else 'start'
             self.until = now + 4000
             return True
+        # A late artist credit must not consume a confirmed start or prime
+        # a second notification for the trailing timeline of the same skip.
+        if changed and not new_title and self.pending in ('start', 'consumed'):
+            return False
         if changed or boundary:
             self.pending = 'title' if changed else 'timeline'
             self.until = now + 4000
@@ -190,7 +201,7 @@ class MediaHost(QObject):
     profiles = Signal("QVariantMap")
     feedback = Signal(str)
     state = Property("QVariantMap", lambda s: s.data | s.transition, notify=changed)
-    revision = -2
+    revision = -1
     compactChanged = Signal()
     compact = Property("QVariantMap", lambda s: s.card, notify=compactChanged)
     motionChanged = Signal()
@@ -208,6 +219,7 @@ class MediaHost(QObject):
         self.card = {}
         self.transition = {}
         self.confirmed = None
+        self.refresh_view = True
         self.track_change = TrackChange()
         self.skip = None
         self.volume_request = 0
@@ -339,11 +351,12 @@ class MediaHost(QObject):
                 self.coverReady.emit(digest)
 
         # The panel coalesces equal keys. Transport commands outrank artwork.
-        self.panel.schedule("media-cover-"+digest, decode, ready, priority=-1)
+        self.panel.schedule("media-cover-"+digest, decode, ready, priority=-1,
+                            operation="media", action="cover")
         return False
 
     def sync(self, revision):
-        if revision != self.revision:
+        if self.refresh_view or revision != self.revision:
             self.panel.request("media", {"action":"view"}, self.accept, key="media-view", trusted=True)
 
     def allowed(self):
@@ -357,9 +370,13 @@ class MediaHost(QObject):
 
     def accept(self, data):
         revision = data.get("revision", -1)
-        if self.panel.closed or (revision >= 0 and revision < self.data.get("revision", -1)):
+        if self.panel.closed or (revision >= 0 and revision < self.revision):
             return
-        self.revision = revision
+        # A command or IPC error requests a refresh without losing the
+        # revision of the last accepted snapshot.
+        self.refresh_view = revision < 0
+        if not self.refresh_view:
+            self.revision = revision
         if self.data == data and self.confirmed is not None:
             return
         if (data.get("error") or data.get("volume") is None
@@ -483,7 +500,7 @@ class MediaHost(QObject):
                     self.covers.images = OrderedDict()
                     self.results.emit({})
                     self.feedback.emit("История удалена")
-                self.revision = -2
+                self.refresh_view = True
                 self.panel.last_events = 0
 
         self.panel.request("media", dict(fields, action=action), done, key="media-"+ticket, trusted=True)
