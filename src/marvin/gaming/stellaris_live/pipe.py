@@ -17,6 +17,8 @@ BUILD = 0x6B12A621  # sdk signature, Corona Borealis 4.6.2 Windows x64
 
 def check_build(path):
     with open(path, "rb") as file:
+        if file.read(2) != b"MZ":
+            raise ValueError("unsupported_version")
         file.seek(60)
         offset = file.read(4)
         if len(offset) == 4:

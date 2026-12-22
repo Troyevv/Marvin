@@ -22,24 +22,24 @@ URL = "http://127.0.0.1:48766"
 TOOLS = ["marvin_gaming_query_state", "marvin_gaming_query_history"]
 
 
-def choices(manual):
+def choices(manual, key="x4", app_id="392160", binary="X4.exe"):
     result = []
-    if "x4" in manual:
-        result.append(str(manual["x4"]))
+    if key in manual:
+        result.append(str(manual[key]))
     from .install import regular
     for library in discovery.libraries():
         try:
-            # One malformed unrelated Steam manifest must not hide X4.
+            # One malformed unrelated Steam manifest must not hide this game.
             root = Path(library).resolve(strict=True)
             apps = (root / "steamapps").resolve(strict=True)
-            manifest = apps / "appmanifest_392160.acf"
+            manifest = apps / f"appmanifest_{app_id}.acf"
             regular(manifest)
             if apps.parent != root or manifest.stat().st_size > 1024**2:
                 continue
             fields = dict(re.findall(r'"(appid|installdir|StateFlags)"\s+"([^"]+)"',
                                      manifest.read_text("utf-8-sig")))
             folder = fields["installdir"]
-            if (fields["appid"] == "392160" and int(fields["StateFlags"]) & 4
+            if (fields["appid"] == app_id and int(fields["StateFlags"]) & 4
                     and Path(folder).name == folder and folder not in (".", "..")):
                 base = apps / "common"
                 game = (base / folder).resolve(strict=True)
@@ -47,7 +47,7 @@ def choices(manual):
                     result.append(str(game))
         except (OSError, ValueError, KeyError):
             continue
-    return list(dict.fromkeys(v for v in result if (Path(v)/"X4.exe").is_file()))
+    return list(dict.fromkeys(v for v in result if (Path(v)/binary).is_file()))
 
 
 def focus(fields):

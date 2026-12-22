@@ -269,6 +269,14 @@ class Bridge:
                     campaign=point.campaign, branch=point.branch, session=point.session, freshness="live",
                     completeness="partial", views=["state.v1", "history.v1", "stellaris.method=catalog"],
                     tools=["marvin_gaming_query_state", "marvin_gaming_query_history"])
+        if item.permit.allows("stellaris_command") and self.reg.actions:
+            try:
+                self.reg.access.require(self.reg.actions.operation_grant)
+            except ValueError:
+                pass  # The live data remains available without Operations.
+            else:
+                info["tools"] += ["marvin_gaming_list_actions", "marvin_gaming_prepare_action",
+                                  "marvin_gaming_get_action"]
         if save:
             info["save"] = save[1]
             info["tools"] += save[1]["tools"]

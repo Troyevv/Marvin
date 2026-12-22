@@ -6293,6 +6293,19 @@
           ],
           "default": null,
           "title": "Stream"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
         }
       },
       "required": [
@@ -7007,6 +7020,19 @@
           "pattern": "^[a-zA-Z0-9_-]{1,64}$",
           "title": "Idempotency Key",
           "type": "string"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
         }
       },
       "required": [
@@ -7893,6 +7919,19 @@
           "pattern": "^[0-9a-f]{32}$",
           "title": "Operation Id",
           "type": "string"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
         }
       },
       "required": [

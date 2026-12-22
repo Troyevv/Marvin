@@ -69,6 +69,13 @@ async def serve_gaming(profile, access, pipe):
     def roots(profile):
         return folders.copy() if profile.game_id == "eu4" else []
 
+    # Exercise the local installer on a disposable directory and PE header only.
+    from marvin.gaming.stellaris_live.install import Deployment, BUILD
+    game = profile/"Stellaris"
+    game.mkdir()
+    (game/"launcher-settings.json").write_text("{}")
+    (game/"stellaris.exe").write_bytes(b"MZ" + bytes(58) + (64).to_bytes(4,"little") +
+                                      b"PE\0\0\x64\x86\x01\0" + BUILD.to_bytes(4,"little"))
     await jobs.start()
     server = ipc.Server(profile, handle)
     server.start()
@@ -76,6 +83,8 @@ async def serve_gaming(profile, access, pipe):
         with (
             patch("marvin.gaming.discovery.discover", discovery),
             patch("marvin.gaming.discovery.roots", roots),
+            patch.object(Deployment, "game", return_value=game),
+            patch.object(Deployment, "location", return_value=profile/"TestKit"),
         ):
             pipe.send(module_rows([m.health() for m in registry.modules.values()]))
             while (step := await asyncio.to_thread(pipe.recv)) is not None:
@@ -258,6 +267,13 @@ class GamingUI(unittest.TestCase):
         click("gamingPermit-local")
         wait(lambda: query("mainLoader.item.dataSet.connections?.[0]?.facts.length===0"), "local withdrawal")
         self.assertEqual(query("mainLoader.item.dataSet.folder"), str(suggestion))
+        query("mainLoader.item.selectGame('stellaris','')")
+        wait(lambda: visual("stellarInstall") and visual("stellarInstall").isEnabled(), "compatible build")
+        click("stellarInstall")
+        wait(lambda: visual("stellarLaunch") and visual("stellarRemove"), "managed kit installed")
+        self.assertIn("проверены", visual("stellarVersion").property("text"))
+        click("stellarRemove")
+        wait(lambda: visual("stellarInstall"), "kit removed")
         access.set_grant("gaming_read", False)
         panel.sync_grants(blocking=True)
         wait(lambda: query("!mainLoader.item.connected && !mainLoader.item.catalog.length"), "revocation")

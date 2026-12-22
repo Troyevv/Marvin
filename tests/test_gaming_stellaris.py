@@ -66,6 +66,98 @@ class Game:
         return {"success":True}
 
 
+class Install(Profile):
+    def setUp(self):
+        super().setUp()
+        from marvin.gaming.stellaris_live import install
+        self.registry.stellaris = Bridge(self.registry)
+        self.deploy = install.Deployment()
+        self.game = self.root/"Игра 4.6.2"
+        self.game.mkdir()
+        self.exe = self.game/"stellaris.exe"
+        self.exe.write_bytes(b"MZ" + bytes(58) + (64).to_bytes(4,"little") + b"PE\0\0\x64\x86\x01\0" +
+                             install.BUILD.to_bytes(4,"little"))
+        (self.game/"launcher-settings.json").write_text('{"exePath":"./stellaris.exe"}')
+        self.enterContext(patch.object(install.discovery, "known_folder", side_effect=lambda name: self.root/name))
+        self.enterContext(patch.object(install.discovery, "libraries", return_value=[]))
+        self.running = self.enterContext(patch.object(install.psutil, "process_iter", return_value=[]))
+        self.host = SimpleNamespace(manual={"stellaris":self.game}, connections=self.registry,
+                                    authorize=Mock(return_value=4), stellaris=self.deploy)
+        self.kit = self.deploy.location()/"kit"
+
+    def change(self, verb):
+        from marvin.gaming.panel import command as panel_command
+        return panel_command(self.host, command("stellaris_"+verb, game_id="stellaris", folder=str(self.game)))
+
+    def test_owner_lifecycle(self):
+        self.assertTrue(self.deploy.panel(self.host)["ready"])
+        sid = self.change("install")["source_id"]
+        self.assertEqual(self.change("install")["source_id"], sid)
+        self.assertTrue(self.deploy.panel(self.host)["installed"])
+        self.assertFalse(self.registry.items[sid].permit.external)
+        self.assertFalse(self.registry.items[sid].permit.effects)
+        self.assertFalse(list(self.kit.rglob("*.js")))
+        docs = self.root/"Documents"/"Paradox Interactive"/"Stellaris"
+        docs.mkdir(parents=True)
+        load = docs/"dlc_load.json"
+        original = b'{"enabled_mods":["mod/b.mod","mod/a.mod"],"disabled_dlcs":["dlc/x"]}'
+        load.write_bytes(original)
+        with patch("marvin.gaming.stellaris_live.install.subprocess.Popen") as launch:
+            self.assertEqual(self.change("launch")["source_id"], sid)
+            launch.assert_called_once()
+            args = launch.call_args
+            self.assertEqual(args.args[0], [str(self.kit/"stl.exe"), "--game", str(self.game), "launch", "--no-notice"])
+            env = args.kwargs["env"]
+            self.assertEqual(env["STL_PLUGINS_DIR"], str(self.kit/"plugins"))
+            settings = self.deploy.location()/"state"/"stellaris-launcher"/"playsets.json"
+            play = json.loads(settings.read_text())["playsets"][0]
+            self.assertEqual(play["plugins"], [dict(id="stellaris-mcp", enabled=True)])
+            self.assertEqual([m["id"] for m in play["mods"]], ["mod/b.mod", "mod/a.mod"])
+            self.assertNotIn("disabled_dlcs", play)
+            launch.return_value.poll.return_value = None
+            self.assertIn("error", self.change("remove"))
+            launch.return_value.poll.return_value = launch.return_value.returncode = 0
+        self.exe.write_bytes(b"new build")
+        self.assertFalse(self.deploy.panel(self.host)["ready"])
+        self.assertIn("error", self.change("launch"))
+        (self.kit/"personal.txt").write_text("private")
+        self.assertEqual(self.change("remove"), {})
+        self.assertFalse(self.kit.exists())
+        self.assertEqual(len(list(self.deploy.location().rglob("personal.txt"))), 1)
+        self.assertFalse(list(self.deploy.location().rglob("*.dll")))
+        self.assertFalse(list(self.deploy.location().rglob("*.exe")))
+        self.assertIn(sid, self.registry.items)
+        self.assertEqual(load.read_bytes(), original)
+
+    def test_conflicts_and_closed_game(self):
+        self.running.return_value = [SimpleNamespace(info=dict(name="Stellaris.exe"))]
+        self.assertIn("error", self.change("install"))
+        self.assertFalse(self.kit.exists())
+        self.running.return_value = []
+        self.change("install")
+        dll = self.kit/"plugins"/"stellaris-mcp"/"stellaris_bridge.dll"
+        dll.write_bytes(b"foreign")
+        for verb in ("launch", "install", "remove"):
+            self.assertIn("error", self.change(verb))
+        self.assertEqual(dll.read_bytes(), b"foreign")
+
+    @unittest.skipUnless(os.name == "nt", "Windows CLI")
+    def test_bundled_cli_version(self):
+        import subprocess
+        self.change("install")
+        result = subprocess.run([self.kit/"stl.exe", "--version"], check=True, stdout=subprocess.PIPE,
+                                cwd=self.kit, timeout=10)
+        self.assertIn(b"0.1.17", result.stdout)
+        # Ask stl itself to validate the real package. Never start the game on CI.
+        (self.game/"launcher-settings.json").write_text(json.dumps({"gameDataPath":str(self.root/"Data")}))
+        with patch("marvin.gaming.stellaris_live.install.subprocess.Popen") as launch:
+            self.assertIn("source_id", self.change("launch"))
+            args = launch.call_args
+        check = subprocess.run([*args.args[0], "--dry-run"], cwd=self.kit, env=args.kwargs["env"],
+                               check=True, stdout=subprocess.PIPE, timeout=15)
+        self.assertIn(b"would load stellaris-mcp", check.stdout)
+
+
 class Transport(unittest.TestCase):
     def test_fragmented_utf8_and_bad_correlation(self):
         pipe = Pipe()
@@ -333,6 +425,89 @@ def designs(name):
 
 class StellarisWire(WireHarness):
     runtime_jobs = True
+
+    async def asyncSetUp(self):
+        import test_probe
+        create = test_probe.create_server
+
+        def capture(*args, **kwargs):
+            self.gateway = create(*args, **kwargs)
+            return self.gateway
+
+        with patch.object(test_probe, "create_server", capture):
+            await super().asyncSetUp()
+
+    async def test_sol_and_dot_scoped_proposals(self):
+        from marvin.desktop.assistant import Turn
+
+        await self.registry.change("gaming", True)
+        self.addAsyncCleanup(self.registry.change, "gaming", False)
+        self.access.configure({"gaming_read", "operations", "jobs"})
+        registry = self.registry.modules["gaming"].connections
+        game = Game()
+        registry.stellaris.connect = lambda: game
+        sid = registry.configure(command("connect", adapter="stellaris_live"))["source_id"]
+        owner = SimpleNamespace(modules=self.registry.modules, gateway=self.gateway, desktop=Mock())
+        bound = SimpleNamespace(source_id="a"*32, window=SimpleNamespace(process="stellaris.exe", pid=55))
+
+        async def turn_for(route):
+            cmd = SimpleNamespace(route=route, generation="b"*32, panel_token="c"*64, question="Pause")
+            turn = Turn(owner, cmd, bound, 1, None)
+            turn.require_available = Mock()  # No desktop, account or external Dot receiver here.
+            turn.game_id, turn.source, turn.tools = await asyncio.to_thread(turn.read_source)
+            turn.sent = True
+            return turn
+
+        async def permit(right):
+            registry.configure(command("permit", source_id=sid, right=right, enabled=True))
+            async with asyncio.timeout(8):
+                while registry.health.get(sid) != "ready":
+                    await asyncio.sleep(.05)
+
+        await permit("external")
+        prepare = "marvin_gaming_prepare_action"
+        self.assertNotIn(prepare, (await turn_for("codex")).tools)
+        await permit("stellaris_command")
+        async with self.connect() as peer:
+            for route in ("codex","dot"):
+                turn = await turn_for(route)
+                self.assertIn(prepare, turn.tools)
+                self.assertNotIn("marvin_gaming_request_refresh", turn.tools)
+                scope = turn.source[1]["scope"]
+
+                async def call(name, **args):
+                    tool = "marvin_gaming_" + name
+                    if route == "codex":
+                        return json.loads(await turn.query(tool, args))["data"]
+                    result = await peer.call_tool(tool, dict(source_id=sid, stream="main", scope=scope, **args))
+                    self.assertFalse(result.isError, result.content)
+                    return result.structuredContent["data"]
+
+                catalog = await call("query_state", stellaris={"method":"catalog"})
+                self.assertIn("build_ship", str(catalog["detail"]))
+                listed = await call("list_actions")
+                proposal = await call("prepare_action", effect="stellaris_command", subject="set_paused",
+                    idempotency_key=route, view_revision=listed["origin"]["view_revision"],
+                    arguments=dict(params=dict(paused=True)))
+                self.assertEqual(proposal["state"], "awaiting_approval")
+                self.assertEqual(game.orders, [] if route=="codex" else [("set_paused", {"paused":True})])
+                oid = proposal["operation_id"]
+                self.ops.decide(oid, proposal["digest"], True)
+                self.jobs.wake.set()
+                async with asyncio.timeout(8):
+                    while self.ops.get(oid).state in ("approved", "running"):
+                        await asyncio.sleep(.05)
+                self.assertEqual((await call("get_action", operation_id=oid))["receipt"]["status"], "applied")
+                registry.stellaris.scopes.pop(scope)
+                stale = await peer.call_tool("marvin_gaming_list_actions", dict(source_id=sid, stream="main", scope=scope))
+                self.assertTrue(stale.isError)
+                if route == "codex":
+                    async with asyncio.timeout(8):
+                        while registry.stellaris.point.view_revision == listed["origin"]["view_revision"]:
+                            await asyncio.sleep(.05)
+        self.assertEqual(len(game.orders), 2)
+        self.access.set_grant("operations", False)
+        self.assertNotIn(prepare, (await turn_for("codex")).tools)
 
     async def test_mcp_operations(self):
         await self.registry.change("gaming", True)

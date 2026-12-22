@@ -17,7 +17,11 @@ from .domain import EFFECT, EFFECTS, Effect, Arguments, describe
 from .stream import Position, current
 
 
-class Discover(Select):
+class ActionSelect(Select):
+    scope: Key | None = Field(default=None, description="For a Stellaris game assistant turn use its active scope.")
+
+
+class Discover(ActionSelect):
     pass
 
 
@@ -34,7 +38,7 @@ class Offer(Model):
     expires_in_seconds: Literal[300] = 300
 
 
-class Prepare(Select):
+class Prepare(ActionSelect):
     effect: Key
     subject: Key
     value: Number | None = None
@@ -43,7 +47,7 @@ class Prepare(Select):
     idempotency_key: Key
 
 
-class Lookup(Select):
+class Lookup(ActionSelect):
     operation_id: Id
 
 
@@ -177,7 +181,7 @@ class Actions:
                     steps=(intent,), idempotency_key=query.idempotency_key)
 
             op = self.ops.prepare_provider("gaming_action", item.epoch + "." + query.idempotency_key,
-                                           query.model_dump(), build, epoch)
+                                           query.model_dump(exclude={"scope"}), build, epoch)
         else:
             op = self.ops.get(query.operation_id)
         if not isinstance(op.plan, GamingPlan) or self.inspect(op.plan) is not item:

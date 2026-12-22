@@ -179,6 +179,8 @@ def execute(registry, query, *, delivery=True):
             items = (item,) if item and item.permit.external else ()
     scoped = getattr(query, "scope", None)
     if scoped:
+        if not isinstance(query, Query) and (not items or items[0].adapter != "stellaris_live"):
+            raise ValueError("permission_denied")
         owner = "stellaris" if items and items[0].adapter == "stellaris_live" else "x4"
         scopes = getattr(getattr(registry, owner, None), "scopes", {})
         guard_scope = scopes.get(scoped)

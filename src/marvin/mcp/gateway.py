@@ -261,12 +261,13 @@ class Gateway(FastMCP):
         data = await binding.spec.handler(inputs)
         return binding.response(data, self.device_id)
 
-    def read_tool_spec(self, name, grant):
-        """One enabled read-only tool, using the same schema as tools/list."""
+    def assistant_tool_spec(self, name, grant, *, stellaris=False):
+        """Share reads and, for Stellaris only, the existing owner-approved plan proposal."""
         if self.grants.get(name) != grant:
             return None
         tool = self._tool_manager.get_tool(name)
-        if tool is None or not tool.annotations or not tool.annotations.readOnlyHint:
+        prepare = stellaris and grant == "gaming_read" and name == "marvin_gaming_prepare_action"
+        if tool is None or not tool.annotations or not (tool.annotations.readOnlyHint or prepare):
             return None
         from mcp.types import Tool
         schema = self.input_schema(Tool(name=name, inputSchema=tool.parameters))

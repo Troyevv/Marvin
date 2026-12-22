@@ -85,7 +85,9 @@ class Gaming(Module):
         self.x4 = self.connections.x4 = Manager(self)
         self.connections.x4_points = {}
         from .stellaris_live import Bridge
+        from .stellaris_live.install import Deployment
         self.connections.stellaris = Bridge(self.connections)
+        self.stellaris = Deployment()
         self.sources = self.repo.restore(self.profiles)
         self.games, self.live = {}, set()
         self.manual = {k: Path(v) for k, v in self.repo.execute("SELECT game,root FROM installations")}

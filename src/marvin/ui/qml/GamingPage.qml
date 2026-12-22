@@ -218,13 +218,16 @@ ColumnLayout {
             }
             if (page.action === "x4_install") page.tab = 2
             if (page.action === "x4_focus") page.pickKind = ""
-            if (page.action === "connect") {
+            if (["connect", "stellaris_install", "stellaris_launch"].includes(page.action)) {
                 page.addingStream = false
                 page.expandedStream = result.source_id
             }
             if (page.action === "disconnect") page.removingStream = page.expandedStream = ""
             page.warning = false
-            page.notice = ({x4_install:"Мод установлен. Запустите X4 и загрузите копию сохранения.", x4_rollback:"Предыдущий комплект восстановлен.",
+            page.notice = ({stellaris_install:"Yidhar установлен. Включите выдачу через MCP в настройках потока.",
+                stellaris_launch:"Запуск через Yidhar. Загрузите одиночную кампанию.",
+                stellaris_remove:"Компоненты Yidhar удалены. Поток, история и сохранения оставлены.",
+                x4_install:"Мод установлен. Запустите X4 и загрузите копию сохранения.", x4_rollback:"Предыдущий комплект восстановлен.",
                 x4_remove:"Мод удалён. Сохранения не изменены.", x4_focus:"Выбор обновлён. Ожидаем новый снимок.",connect:"Подключение добавлено.", disconnect:"Доступ отозван.", budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
                 revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:"Установка проверена."})[page.action]
                 || ({unchanged:"Изменений файлов нет", waiting_for_save:"Ожидание сохранения",
@@ -711,6 +714,48 @@ ColumnLayout {
             Layout.fillWidth: true; title:"Обнаружение игры"; titleSize: 14; descriptionSize: 12
             description: page.gameStatus(page.game)
             Action { visible: page.supported; text:"Указать папку игры"; onClicked: page.chooseFolder(true) }
+        }
+        ColumnLayout {
+            id: stellar
+            Layout.fillWidth: true
+            visible: page.gameId === "stellaris" && !!page.dataSet.stellaris
+            readonly property var kit: page.dataSet.stellaris || ({})
+            readonly property bool idle: !kit.busy && !page.game.running
+            Rule {}
+            Title { text: "Stellaris · Yidhar 0.8.3" }
+            Note {
+                objectName: "stellarVersion"
+                text: stellar.kit.error || (stellar.kit.busy ? "Лаунчер ожидает окно игры…" :
+                    stellar.kit.failed ? "Лаунчер завершился с ошибкой. Проверьте Steam и состояние потока." :
+                    stellar.kit.installed ? "Stellaris 4.6.2 · файлы моста и лаунчера проверены" :
+                    "Stellaris 4.6.2 · установите мост и лаунчер для получения данных из игры.")
+            }
+            Note { visible: !!stellar.kit.root; text: stellar.kit.root || ""; wrapMode: Text.WrapAnywhere }
+            Note { text: "Для одиночной игры. Запустите Steam, затем игру отсюда. Для команд включите Operations и планы в потоке Yidhar." }
+            RowLayout {
+                Layout.fillWidth: true
+                Action {
+                    objectName: "stellarInstall"
+                    visible: !stellar.kit.installed
+                    text: "Установить Yidhar"; selected: true
+                    enabled: stellar.idle && !!stellar.kit.ready
+                    onClicked: page.issue("stellaris_install", {folder:stellar.kit.root})
+                }
+                Action {
+                    objectName: "stellarLaunch"
+                    visible: !!stellar.kit.installed
+                    text: "Запустить игру"; selected: true
+                    enabled: stellar.idle && !!stellar.kit.ready
+                    onClicked: page.issue("stellaris_launch", {folder:stellar.kit.root})
+                }
+                Action {
+                    objectName: "stellarRemove"
+                    visible: !!stellar.kit.installed
+                    text: "Удалить Yidhar"; variant:"link"
+                    enabled: stellar.idle
+                    onClicked: page.issue("stellaris_remove")
+                }
+            }
         }
         Rule {}
         SettingRow {
