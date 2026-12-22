@@ -580,7 +580,8 @@ class MediaHost(QObject):
         return preferred or foreground_screen(panel.app) or panel.app.primaryScreen()
 
     def place_volume(self):
-        screen = self.media_screen()
+        # Resolve each event independently of the pinned player, even mid-burst.
+        screen = foreground_screen(self.panel.app) or self.panel.app.primaryScreen()
         if not screen:
             return
         area = self.panel.work_rect(screen)
