@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "core.server-linux",
+  "component": "core",
+  "category": "new",
+  "title": "Установка Marvin Server на Debian 13 amd64",
+  "detail": "Мастер проверяет подписанный комплект, показывает план и устанавливает зависимости Core. Проверка выпусков Linux выполняется отдельно от обновления.",
+  "flags": ["restart"],
+  "pr": 328
+}
