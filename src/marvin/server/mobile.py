@@ -70,7 +70,7 @@ class Mobile:
         token = secrets.token_urlsafe(32)
         if len(self.sessions) >= 8:
             self.sessions.pop(next(iter(self.sessions)))
-        self.sessions[token] = (now + LIFETIME, result.cookies[COOKIE], secrets.token_urlsafe(32))
+        self.sessions[token] = (time.monotonic() + LIFETIME, result.cookies[COOKIE], secrets.token_urlsafe(32))
         out = RedirectResponse(self.origin + path, 303, headers=HEADERS)
         out.set_cookie(TRUST, token, max_age=LIFETIME, secure=True, httponly=True, samesite="lax")
         return out

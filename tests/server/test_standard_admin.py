@@ -68,3 +68,38 @@ class StandardTests(RootFixture):
             await self.post(await self.review(op))
             await self.wait(op)
             self.assertEqual((await self.browser.get(ADMIN + "/" + op["operation_id"])).status_code, 403)
+
+    async def test_mobile_login_and_registration_require_local_ownership(self):
+        import hashlib
+        import os
+        import ssl
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        import httpx
+        from marvin.server.mobile import Mobile
+        from marvin.server.n8n.owner import COOKIE, derive
+
+        salt = os.urandom(16)
+        with patch.object(ssl, "create_default_context"):
+            app = Mobile("192.168.9.9/24", salt + derive("owner", salt), "ca", self.folder)
+        local = httpx.ASGITransport(app=app, client=("192.168.9.50", 50001))
+        remote = httpx.ASGITransport(app=app, client=("192.168.10.50", 50001))
+        async with httpx.AsyncClient(base_url=app.origin, transport=remote) as client:
+            self.assertEqual((await client.get(ADMIN)).status_code, 403)
+        with patch.object(app, "backend") as login:
+            login.return_value.cookies = {COOKIE: "owner-session"}
+            async with httpx.AsyncClient(base_url=app.origin, transport=local, headers={"Origin": app.origin}) as client:
+                self.assertEqual((await client.post(ADMIN, data={"secret": "wrong"})).status_code, 403)
+                self.assertEqual((await client.post(ADMIN, data={"secret": "owner"})).status_code, 303)
+                response = await client.get(ADMIN)
+                nonce = response.text.split('name="csrf" value="')[1].split('"')[0]
+                public = ec.generate_private_key(ec.SECP256R1()).public_key()
+                point = public.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint).hex()
+                payload = dict(point=point, csrf=nonce, password="owner")
+                wrong = await client.post(ADMIN, data=payload, headers={"Origin": "https://other.invalid"})
+                self.assertEqual(wrong.status_code, 403)
+                self.assertEqual((await client.post(ADMIN, data=payload)).status_code, 200)
+                identity = hashlib.sha256(point.encode()).hexdigest()
+                self.assertEqual((self.folder / identity).read_text(), point)
+                self.assertEqual((await client.post(ADMIN, data=dict(csrf=nonce, remove=identity))).status_code, 303)
+                self.assertFalse((self.folder / identity).exists())
