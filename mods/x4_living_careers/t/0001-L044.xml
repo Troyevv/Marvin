@@ -201,5 +201,8 @@
     <t id="238">Craft %s · hits %s</t>
     <t id="239">New posts and issues are suspended until review. Complete two assignments and serve one verified hour.</t>
     <t id="240">Clears automatically</t>
+    <t id="241">Ferry fighter here</t>
+    <t id="242">Requires an empty fighter with a pilot, a viable route and an employer station out of combat. Wait for arrival.</t>
+    <t id="243">Base unreachable. Looking for a suitable employer wharf.</t>
   </page>
 </language>

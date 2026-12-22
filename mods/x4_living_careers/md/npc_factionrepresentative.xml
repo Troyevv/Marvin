@@ -36,7 +36,14 @@
     <do_elseif value="event.param == 'cLivingCareers_Terms'">
       <add_player_choice section="cLivingCareers_Terms" text="{1950311,87}" tooltip="{1950311,81}" selectable="false"/>
       <add_player_choice section="cLivingCareers_Terms" text="{1950311,88}" tooltip="{1950311,89}" selectable="false"/>
-      <add_player_choice_sub section="cLivingCareers_Join" text="{1950311,90}" tooltip="{1950311,89}" choiceparam="[$LCSerial,'request']" selectable="player.container.isclass.station and player.container.trueowner == $Faction and (not $LCFile or not $LCFile.$Sanction? or $LCFile.$Sanction lt 2 or $LCFile.$BarredUntil?)"/>
+      <set_value name="$LCStart" exact="if $LCFile and $LCFile.$NextIssue? then $LCFile.$NextIssue else 0s"/>
+      <do_if value="$LCFile and $LCFile.$LastDelivery?">
+        <set_value name="$LCStart" exact="[$LCStart,$LCFile.$LastDelivery + 120min].max"/>
+      </do_if>
+      <set_value name="$LCSuspended" exact="$LCFile and $LCFile.$Sanction? and $LCFile.$Sanction ge 2 and not $LCFile.$BarredUntil?"/>
+      <add_player_choice_sub section="cLivingCareers_Join" text="{1950311,90}" choiceparam="[$LCSerial,'request']"
+        tooltip="if $LCSuspended then {1950311,239} else (if player.age lt $LCStart then {1950311,143}.[$LCStart.formatted.default] else {1950311,89})"
+        selectable="player.container.isclass.station and player.container.trueowner == $Faction and player.age ge $LCStart and not $LCSuspended"/>
       <add_player_choice_sub section="cLivingCareers_Join" text="{1950311,91}" tooltip="{1950311,92}" choiceparam="[$LCSerial,'personal']"/>
       <add_player_choice_sub section="cLivingCareers_Join" text="{1950311,168}" choiceparam="[$LCSerial,'reserve']"/>
       <add_player_choice_return text="{1002,20}" position="bottom_right"/>
@@ -217,8 +224,15 @@
       <do_if value="$LCAsset">
         <add_player_choice section="cLivingCareers_Ship" text="if $LCAsset.$State == 'delivery' and @$LCAsset.$Hull.sector then {1950311,173}.[$LCAsset.$Code,$LCAsset.$Hull.sector.knownname] else $LCAsset.$Status" tooltip="if $LCAsset.$State == 'delivery' then $LCAsset.$Status else {1950311,172}" selectable="false"/>
         <do_if value="$LCAsset.$State == 'ready' and not @$LCAsset.$Withdrawn">
-          <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,163}" tooltip="{1950311,172}"
-            selectable="@$LCAsset.$Hull.dock.container == player.container" choiceparam="[$LCSerial,'board',$LCAsset.$Number]"/>
+          <do_if value="@$LCAsset.$Hull.dock.container == player.container">
+            <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,163}" tooltip="{1950311,172}"
+              choiceparam="[$LCSerial,'board',$LCAsset.$Number]"/>
+          </do_if>
+          <do_else>
+            <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,241}" tooltip="{1950311,242}"
+              selectable="player.container.isclass.station and player.container.trueowner == $Faction and @$LCAsset.$Hull.dock.container.isclass.station"
+              choiceparam="[$LCSerial,'ferry',$LCAsset.$Number,@$LCAsset.$Hull.dock.container]"/>
+          </do_else>
           <add_player_choice_sub section="cLivingCareers_Action" text="{1950311,164}" tooltip="{1950311,159}"
             selectable="@$LCAsset.$Hull.hullpercentage lt 100" choiceparam="[$LCSerial,'repair',$LCAsset.$Number]"/>
         </do_if>

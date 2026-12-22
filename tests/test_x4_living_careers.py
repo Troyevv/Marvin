@@ -522,6 +522,60 @@ class LivingCareersTests(unittest.TestCase):
         self.assertIn("@Service.$ThreatenedConvoy == Service.$Revision",
                       ET.tostring(self.library("Conclude"), encoding="unicode"))
 
+    def test_wharf_outage_before_revocation_keeps_receipt_paths_live(self):
+        tick = self.library("HangarTick")
+        queued = tick.find("""do_elseif[@value="$L.$State == 'queued'"]""")
+        lost = next(n for n in queued.findall("do_elseif") if "not @$B.exists" in n.get("value"))
+        self.assertEqual([(n.tag, n.get("name")) for n in lost], [("set_value", "$L.$Status")])
+        older = next(n for n in tick if "$L.$Bill?" in n.get("value", ""))
+        self.assertIn("not $L.$Hull?", older.get("value"))
+        self.assertEqual(older.find("do_if").get("value"), "@$B.iscancelled")
+        verified = older.find("do_elseif")
+        for token in ("$B.object == $Y", "$Y.trueowner == $L.$Employer", "$B.faction == $L.$Employer",
+                      "$B.macro == $L.$Macro", "$B.price == 0Cr", "$B.transferredamount == 0Cr",
+                      "$B.isprocessing or $Y.builds.queued.indexof.{$B} gt 0"):
+            self.assertIn(token, verified.get("value"))
+        self.assertEqual(self.exact(verified, "$L.$State"), "'queued'")
+        self.assertIsNotNone(verified.find(".//run_actions[@ref='RetryWithdrawal']"))
+        self.assertIsNone(verified.find(".//run_actions[@ref='CloseAsset']"))
+        for cue, key in (("Completed", "event.param3"), ("Processing", "event.param3"), ("Withdrawn", "event.param")):
+            cond = self.md.find(f".//cue[@name='{cue}']/conditions/check_value").get("value")
+            self.assertIn("$Lease.$State == 'review' and $Lease.$Bill? and not $Lease.$Hull?", cond)
+            self.assertIn(f"{key} != null and {key} == @$Lease.$Task", cond)
+
+    def test_rebase_preserves_receipt_and_requires_an_empty_verified_ship(self):
+        personnel = self.md.find(".//cue[@name='Personnel']/actions")
+        change = next(n for n in personnel.iter("do_elseif") if n.find("run_actions[@ref='Rebase']") is not None)
+        self.assertIn("@$Lease.$Hull.dock.container == event.param.{5}", change.get("value"))
+        guard = self.library("Rebase").find("do_if")
+        for term in ("$L.$Contract == Service.$Contract", "$L.$State == 'ready'", "not @$L.$Withdrawn",
+                     "$S.trueowner == $L.$Employer", "$S.idcode == $L.$Code", "$S.macro == $L.$Macro",
+                     "not @$S.job", "player.ship != $S", "not $S.people.count", "not $S.cargo.count",
+                     "not $S.allsubordinates.count", "$S.gatedistance.{$Base} ge 0", "$Base.trueowner == $L.$Employer",
+                     "$L.$Travel.object == $S", "$L.$Travel.id == 'DockAndWait'"):
+            self.assertIn(term, guard.get("value"))
+        self.assertIsNotNone(guard.find("run_actions[@ref='Homebound']"))
+        for name in ("Rebase", "LocateWharf", "Homebound", "ServiceHull"):
+            actions = self.library(name)
+            for verb in ("add_build_to_construct_ship", "teleport_player", "set_owner"):
+                self.assertIsNone(actions.find(".//" + verb))
+            for field in ("Yard", "Task", "Macro", "Hull", "Bill"):
+                self.assertIsNone(actions.find(f".//set_value[@name='$L.${field}']"))
+
+    def test_repair_and_return_can_find_a_surviving_employer_wharf(self):
+        depots = ET.tostring(self.library("LocateWharf"), encoding="unicode")
+        for term in ("$Site.trueowner == $L.$Employer", "$Site.isoperational", "$Site.canequipclass.{class.ship_s}",
+                     "$Site.lastattacktime", "$S.gatedistance.{$Site}", "$Distance ge 0"):
+            self.assertIn(term, depots)
+        self.assertEqual(self.exact(self.library("ServiceHull"), "$Y"), "@$L.$Depot")
+        home = self.library("Homebound")
+        self.assertEqual(self.exact(home, "$L.$DepotCheck"), "player.age + 2min")
+        self.assertIsNone(home.find(".//run_actions[@ref='CloseAsset']"))
+        returned = next(n for n in self.library("Ferry").iter("do_if")
+                        if n.find("run_actions[@ref='CloseAsset']") is not None)
+        self.assertIn("$Dock.trueowner == $L.$Employer", returned.get("value"))
+        self.assertIn("$Dock.isoperational", returned.get("value"))
+
     def test_research_probe_operates_only_on_a_new_hull(self):
         game = ET.parse(CAREERS / "LivingCareers.xml")
         probe = ET.parse(MODS / "x4_living_careers_probe" / "md" / "LivingCareersProbe.xml")
