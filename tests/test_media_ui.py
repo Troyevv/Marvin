@@ -496,6 +496,7 @@ class MediaUI(unittest.TestCase):
         if native:
             # Exercise the actual user32 registrations and WM_HOTKEY path.
             # Only the output device is simulated on the hosted Windows desktop.
+            from PySide6.QtCore import QEventLoop, QTimer
             from marvin.ui.volume import UP, DOWN, MUTE
             observed = []
             def endpoint(stop, publish, ready, commands):
@@ -515,9 +516,24 @@ class MediaUI(unittest.TestCase):
                         break
                     QTest.qWait(20)
                 self.assertEqual(set(output.registered.values()),{UP, DOWN, MUTE},host.output_status)
+                # Wait for the worker -> Qt readback, not merely for the
+                # native message to enter the worker queue.
+                loop = QEventLoop()
+                deadline = QTimer()
+                deadline.setSingleShot(True)
+                deadline.timeout.connect(loop.quit)
+                confirmations = []
+                def confirmed(level, muted):
+                    confirmations.append((level, muted))
+                    loop.quit()
+                output.confirmed.connect(confirmed)
                 for index,key in enumerate((UP, DOWN, MUTE),1):
                     keys.chord(key)
-                    QTest.qWait(200)
+                    if len(confirmations) < index:
+                        deadline.start(200)
+                        loop.exec()
+                        deadline.stop()
+                    self.assertEqual(confirmations,[(59,False),(55,False),(55,True)][:index])
                     self.assertEqual(observed,[UP, DOWN, MUTE][:index])
                     self.assertTrue(host.osd.isVisible())
                     self.assertTrue(host.osd.property("system"))
