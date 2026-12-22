@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Config\XComAI.ini"><SubType>Content</SubType></Content>
+    <Content Include="Config\XComContent.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComEditor.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComEncounters.ini"><SubType>Content</SubType></Content>
     <Content Include="Config\XComEngine.ini"><SubType>Content</SubType></Content>
