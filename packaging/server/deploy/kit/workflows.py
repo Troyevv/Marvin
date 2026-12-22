@@ -253,6 +253,8 @@ def provision():
     if read("provisioned"):
         return
     require(not read("provisioning"), "Проверьте историю P2 перед продолжением. Повторный provision закрыт.")
+    import administration as admin
+    resume_admin = admin.running_tunnel()
     save("provisioning", True)
     ctl("stop", SERVER)
     try:
@@ -269,6 +271,8 @@ with open_core(Path(sys.argv[1]), create=False) as core:
         save("provisioned", True)
     finally:
         ctl("start", SERVER)
+        if resume_admin:
+            admin.resume_tunnel()
 
 
 def approval():

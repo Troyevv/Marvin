@@ -249,8 +249,9 @@ def components(config, parts, interactive):
         result["admin"] = admin.report()
     if config.get("profile") == "beelink":
         state = result.get("admin", {})
-        result["ready"] &= state.get("polling") == "running" and state.get("root") == "enrolled"
-        if not state or state.get("polling") != "running" or state.get("root") != "enrolled":
+        if not (state.get("polling") == "running" and state.get("root") == "enrolled"
+                and state.get("https") == "running"):
+            result["ready"] = False
             result["admin_resume"] = "bash marvin admin"
     if not result["ready"]:
         result["resume"] = "bash marvin"
@@ -324,6 +325,7 @@ def apply(args, info, key):
             return dict(snapshot=lifecycle.remove(record, purge, keep_code=bool(read("vpn"))))
         if args.action == "backup":
             require(approved("Остановить службы для снимка?"), "Отмена")
+            resume_admin = admin.running_tunnel()
             resume = core.pause_tunnel()
             core.ctl("stop", core.SERVER)
             try:
@@ -335,6 +337,8 @@ def apply(args, info, key):
                 return dict(snapshot=snapshot)
             finally:
                 core.activate(resume)
+                if resume_admin:
+                    admin.resume_tunnel()
         snapshot = json.loads(secret(args.snapshot)) if args.snapshot else read("snapshot")
         require(snapshot and approved(f"Вернуть {snapshot}? Позднейшие записи будут потеряны."), "Отмена")
         if args.action == "emergency":

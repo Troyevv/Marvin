@@ -13,6 +13,7 @@ with patch.object(sys, "path", [str(DEPLOY), str(DEPLOY / "kit"), *sys.path]):
     import administration as admin
     import common
     import wizard
+    import network
 
 
 class AdministrationTests(unittest.TestCase):
@@ -54,3 +55,39 @@ class AdministrationTests(unittest.TestCase):
         key = ec.generate_private_key(ec.SECP256R1()).public_key()
         point = key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint).hex()
         self.assertEqual(len(admin.fingerprint(point)), 64)
+
+    def test_return_active_manual_tunnel_without_enabling_or_changing_access(self):
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            for name in ("units", "settings", "check_https", "managed", "verify_managed", "save", "administration"):
+                stack.enter_context(patch.object(admin, name))
+            for name in ("directory", "unit_paths"):
+                stack.enter_context(patch.object(admin.core, name))
+            stack.enter_context(patch.object(admin.tls, "certificates"))
+            stack.enter_context(patch.object(admin, "read", side_effect=lambda name, default=None: default))
+            stack.enter_context(patch.object(admin.core, "account")).return_value.pw_uid = 900
+            stack.enter_context(patch.object(admin.core, "query", return_value="active"))
+            credentials = stack.enter_context(patch.object(admin.core, "access_files", return_value={"route": "original"}))
+            stack.enter_context(patch.object(Path, "exists", return_value=True))
+            stack.enter_context(patch.object(Path, "is_file", return_value=True))
+            stack.enter_context(patch.object(Path, "read_text", return_value=""))
+            ctl = stack.enter_context(patch.object(admin.core, "ctl"))
+            admin.provision("owner-test-only")
+            self.assertEqual(credentials.call_count, 2)
+            self.assertEqual([c.args for c in ctl.call_args_list if admin.core.TUNNEL in c.args],
+                             [("stop", admin.core.TUNNEL), ("start", admin.core.TUNNEL)])
+
+    def test_clean_profile_offers_admin_before_network_and_does_not_depend_on_it(self):
+        sequence = []
+        state = dict(https="running", polling="running", root="enrolled")
+        with (patch.object(wizard, "read", return_value=None),
+              patch.object(wizard, "approved", return_value=True), patch.object(wizard, "dependencies"),
+              patch.object(wizard, "status", return_value="running"),
+              patch.object(admin, "setup", side_effect=lambda: sequence.append("admin") or state),
+              patch.object(network, "install", side_effect=lambda *a: sequence.append("vpn")),
+              patch.object(network, "report", side_effect=ValueError("pending"))):
+            result = wizard.components({"profile": "beelink"}, {"core", "amnezia", "tunnel"}, True)
+        self.assertEqual(sequence, ["admin", "vpn"])
+        self.assertEqual(result["admin"], state)
+        self.assertEqual(result["components"]["tunnel"], "limited")
+        self.assertFalse(result["ready"])

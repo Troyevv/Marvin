@@ -90,6 +90,21 @@ def stop(*, remove=False, purge=False):
                 run("userdel", name)
 
 
+def running_tunnel():
+    return (read("admin-local") and core.query("-p", "UnitFileState", TUNNEL) == "enabled"
+            and core.query("-p", "ActiveState", TUNNEL) == "active")
+
+
+def resume_tunnel():
+    # Only for a planned Core pause within the same release. A new owner
+    # session is still required. Never restore access after recovery/update.
+    for path in (ROUTE, CONFIG / "admin-control-plane", CONFIG / "admin-tunnel.env"):
+        verify_managed(path)
+    verify_managed(core.UNITS / TUNNEL, 0o644)
+    if core.query("-p", "UnitFileState", TUNNEL) == "enabled":
+        core.ctl("start", TUNNEL)
+
+
 def settings(password):
     if not ROUTE.exists():
         require(not read("admin-local"), "Утрачен ключ административного маршрута")
@@ -98,6 +113,8 @@ def settings(password):
     key = core.private(ROUTE)[0]
     require(re.fullmatch(b"[a-f0-9]{64}", key) and key != core.private(core.ROUTE)[0],
             "Проверьте разделение маршрутов")
+    if not read("admin-configured"):
+        require(not os.path.lexists(core.DATA / "admin"), "Обнаружена прежняя настройка Linux Shell")
     values = {"admin-route": key, "owner.crt": core.private(CONFIG / "admin.crt")[0],
               "owner.key": core.private(CONFIG / "admin.key")[0],
               "browser.json": json.dumps(dict(bind="127.0.0.1", origin=OWNER, review_origin=REVIEW)).encode()}
@@ -148,6 +165,8 @@ def provision(password):
         save("admin-accounts", users)
     units()
     tls.certificates(("admin", "review"), authority=CA, marker="admin-pki", title="Marvin local administration")
+    for filename in (CA, "admin.crt", "admin.key", "review.crt", "review.key"):
+        verify_managed(CONFIG / filename)
     managed(core.BASE / CA, (CONFIG / CA).read_text(), 0o644)
     managed(CONFIG / "review.json", json.dumps(dict(bind="127.0.0.1", origin=REVIEW, owner=OWNER)))
     core.directory(PINS, 0, 0o700, True)
@@ -256,7 +275,7 @@ def setup():
         require(len(password) >= 12 and password == getpass.getpass("Повторите секрет > "),
                 "Длина или повтор секрета неверны")
     provision(password)
-    print("Откройте SSH-проброс 18444 и 18445. Сверьте SHA-256 сертификата CA (DER)", read("admin-pki"))
+    print("В Windows откройте Marvin-Forms.cmd, выберите 1. SHA-256 сертификата CA (DER)", read("admin-pki"))
     print("Сертификат", core.BASE / CA, "Подпись", REVIEW, "Сессия", OWNER + "/v1/owner/shell")
     if not enrolled():
         point = input("Создайте ключ на странице подписи. Открытый ключ браузера или Enter для пропуска > ").strip()
@@ -267,4 +286,10 @@ def setup():
     if approved("Запустить выделенный туннель Linux Shell с автозапуском? Доступ только владельцу."):
         connect()
     print("Откройте сессию на 15 минут и обновите инструменты отдельного подключения ChatGPT.")
-    return report()
+    state = report()
+    if core.query("-p", "ActiveState", core.TUNNEL) == "active":
+        try:
+            state["ordinary_polling"] = connections.polling(connections.health())
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError):
+            state["ordinary_polling"] = "limited"
+    return state
