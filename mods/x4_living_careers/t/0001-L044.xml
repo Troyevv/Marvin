@@ -80,8 +80,8 @@
     <t id="111">Bonus up to %s</t>
     <t id="112">%s · %s XP · +%s</t>
     <t id="113">Succeed in two order families including a convoy arrival or patrol report.</t>
-    <t id="114">Complete escort or defence. Finish a duty with two roles via command radio or two personal fighters on defence and interception.</t>
-    <t id="115">Complete two squadron operations. In one, return the force, then have the same ship carry out a different role.</t>
+    <t id="114">Complete an escort or defence, then finish a two-role duty and confirm handback. Training with two personal S ships also qualifies.</t>
+    <t id="115">Complete two squadron operations. In one, change a ship's role by radio. Confirm handback after each duty.</t>
     <t id="116">Accept senior pilot post</t>
     <t id="117">Recon, interception, postings, heavy S and M are available. Return your current ship before upgrading. Hail the commander for a trial.</t>
     <t id="118">Personal ship cleared</t>
@@ -99,7 +99,7 @@
     <t id="130">Flight assembled. You command your personal flight until this assignment ends.</t>
     <t id="131">Flight mandate ended. Senior pilot duties resumed.</t>
     <t id="132">Flight completed its objective and regrouped in the next sector.</t>
-    <t id="133">Complete two wing operations. Release and reassign roles in one duty or regroup your personal wing across a gate.</t>
+    <t id="133">Complete two wing operations. In one switch the plan by radio or regroup your personal wing after a gate.</t>
     <t id="140">Employer forces destroyed the assigned target. Contribution confirmed.</t>
     <t id="141">Intercept attacker</t>
     <t id="142">Protect the unit. Intercept the marked attacker and sustain fire alongside your unit.</t>
@@ -205,13 +205,13 @@
     <t id="242">Requires an empty fighter with a pilot, a viable route and an employer station out of combat. Wait for arrival.</t>
     <t id="243">Base unreachable. Looking for a suitable employer wharf.</t>
     <t id="245">HQ cleared you for command up to %s. Hail the assigned commander to deploy.</t>
-    <t id="250">Waiting for a compatible design, yard and berth at base. You may withdraw the request.</t>
+    <t id="250">Waiting for a compatible production line and berth. You may withdraw the request.</t>
     <t id="251">Operations</t>
-    <t id="252">Hail your assigned commander within 40 km under manual control. After manoeuvre confirmation, release the unit and change the plan during the same duty.</t>
+    <t id="252">Hail the commander within 40 km under manual control. Wait for execution, then change plans by radio with the same force.</t>
     <t id="253">Leaders %s · groups %s</t>
     <t id="254">Groups executing orders</t>
     <t id="255">Awaiting manoeuvre</t>
-    <t id="256">Release force to replan</t>
+    <t id="256">Release force to faction</t>
     <t id="257">Returning force to faction command</t>
     <t id="258">%s · %s</t>
     <t id="259">HQ operation in progress. Authority ends with this target or phase. Release forces on withdrawal.</t>
@@ -237,7 +237,7 @@
     <t id="279">Deployment cancelled. Releasing forces.</t>
     <t id="280">Leaders assigned %s. Commander %s. Sector %s.</t>
     <t id="281">Acting post confirmed · %s. Groups under command · %s.</t>
-    <t id="282">Original orders confirmed for %s of %s. Other outcomes remain unconfirmed.</t>
+    <t id="282">Original orders and chain of command confirmed for %s of %s. Incomplete handback earns no command credit.</t>
     <t id="283">Trial passed. Groups available.</t>
     <t id="284">Force returned. Hail the commander and select a different plan.</t>
     <t id="285">Submit a strength report under Command with the representative.</t>
@@ -249,7 +249,7 @@
     <t id="291">Task force duty types %s</t>
     <t id="292">As commodore complete two kinds of duty. Change a ship's role in one and submit a strength report.</t>
     <t id="293">Formation %s · fleet %s</t>
-    <t id="294">Lead two formation operations. In one change a ship's role and confirm the return of the entire force.</t>
+    <t id="294">Lead a formation in two distinct HQ operations. Change roles in one. Confirm return of all ships.</t>
     <t id="295">Report returns · %s of %s</t>
     <t id="296">A missing confirmation does not prove destruction. No automatic penalty applies.</t>
     <t id="297">Cleared · %s</t>
@@ -258,7 +258,7 @@
     <t id="300">M · senior pilot</t>
     <t id="301">L · captain</t>
     <t id="302">XL · commodore</t>
-    <t id="303">Return your old ship. Accept a command post for L or XL. Requires a military design, matching yard and a suitable berth at base.</t>
+    <t id="303">Return the previous ship. Accept a command post for L or XL. If the base has no berth, collect the ship at a known yard.</t>
     <t id="304">HQ operation with a confirmed change of roles across three groups. Final award 1,500,000 Cr on success or 600,000 Cr for partial contribution.</t>
     <t id="305">Request HQ operation</t>
     <t id="306">HQ looks for a commander in a live invasion or defence phase. Your current duty remains assigned if none is available.</t>
@@ -274,5 +274,26 @@
     <t id="316">Concentrated strike</t>
     <t id="317">Keep group three on the line. Only group one attacks.</t>
     <t id="318">Commit groups one and three against the designated target. Group two remains on cover.</t>
+    <t id="320">Change plan with this force</t>
+    <t id="321">Groups finishing prior orders</t>
+    <t id="322">Only groups with a new task change orders. The deadline is unchanged. Check your log after the manoeuvre.</t>
+    <t id="323">This plan is already active</t>
+    <t id="324">No berth at base. Collect the ship at %s · %s. Hail the pilot from the station or board in person.</t>
+    <t id="325">Ship %s waiting for an empty hangar and ferry handback. Check cargo, crew and subordinates.</t>
+    <t id="326">Take control of service ship %s</t>
+    <t id="327">End the call and stay on the station. The pilot will undock and leave the seat.</t>
+    <t id="329">Groups ready %s of %s. Expires at %s game time.</t>
+    <t id="330">Hold the line · %s</t>
+    <t id="331">Hail the commander. Deploy cover and screen. Fly manually near the screen. After the first checkpoint swap roles and fly another 500 m.</t>
+    <t id="332">Line secured. Hail the commander, change plans with this force and fly another 500 m inside the screen.</t>
+    <t id="333">Rotation complete. Handing the position back to HQ.</t>
+    <t id="334">Screen leader %s. Follow it to the defence point and wait for cover.</t>
+    <t id="335">Manoeuvre pending. Check the leader and the order on the map.</t>
+    <t id="336">Leader executing the assigned role. All other leaders in this group must also be ready.</t>
+    <t id="337">Waiting for the temporary order to end. A critical manoeuvre cannot be interrupted.</t>
+    <t id="338">HQ is checking the original order and chain of command.</t>
+    <t id="339">Original order confirmed running.</t>
+    <t id="340">Duty complete. This HQ operation is already in your service record.</t>
+    <t id="341">Already credited. Request another HQ operation for a new command credit.</t>
   </page>
 </language>
