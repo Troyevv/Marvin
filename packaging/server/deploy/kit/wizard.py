@@ -21,6 +21,9 @@ from releases import latest, metadata, version
 
 PACKAGES = {"core": ["ca-certificates", "curl", "passwd", "util-linux", "diffutils", "iproute2"]}
 PACKAGES.update(amnezia=["nftables", "procps", "openssh-server"], adguard=["iptables"])
+PACKAGES.update(docker=["docker.io", "docker-compose"],
+                n8n=["apache2-bin", "openssl", "openssh-server", "nftables"],
+                desktop=["openssh-server"], tunnel=[])
 OPTIONS = set(PACKAGES) - {"core"}
 BEELINK = set(OPTIONS)
 
@@ -41,6 +44,8 @@ def profile(value):
     selected = {"core"} | (BEELINK if mode == "beelink" else set(parts))
     if "adguard" in selected:
         selected.add("amnezia")
+    if "n8n" in selected:
+        selected.add("docker")
     return selected
 
 
@@ -119,6 +124,28 @@ def status():
 
 def components(config, parts, interactive):
     result = {"core": status(), "components": {name: "skipped" for name in OPTIONS}}
+    import connections
+
+    def attempt(name, action):
+        try:
+            dependencies(PACKAGES[name])
+            result["components"].update(action())
+        except Exception as exc:
+            result["components"][name] = "limited"
+            result[name + "_reason"] = str(exc) if type(exc) is ValueError else type(exc).__name__
+
+    if "docker" in parts:
+        def docker():
+            run("systemctl", "enable", "--now", "docker.service")
+            run("docker", "compose", "version")
+            if "n8n" in parts:
+                dependencies(PACKAGES["n8n"])
+                image = next(row.split()[1] for row in (core.CURRENT / "n8n/compose.yaml").read_text().splitlines()
+                             if row.strip().startswith("image:"))
+                if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode:
+                    run("docker", "pull", image, timeout=1200)
+            return {"docker": "running"}
+        attempt("docker", docker)
     if "amnezia" in parts:
         import network
         try:
@@ -133,6 +160,24 @@ def components(config, parts, interactive):
             result["vpn_reason"] = str(exc) if type(exc) is ValueError else type(exc).__name__
             if "adguard" in parts:
                 result["components"]["adguard"] = "awaiting_owner"
+    if "desktop" in parts:
+        attempt("desktop", lambda: connections.desktop(interactive))
+    protected = ("amnezia" not in parts or
+                 (result["components"].get("kill_switch") == "running" and result["components"].get("active")))
+    if "n8n" in parts and protected and result["components"]["docker"] == "running":
+        def n8n():
+            import workflows
+            workflows.install(config, interactive)
+            require(json.loads(run("curl", "-fsS", "http://127.0.0.1:8766/readyz"))["n8n"] == "running",
+                    "Не подтверждена готовность провайдера n8n")
+            return {"n8n": "running", "https": "running"}
+        attempt("n8n", n8n)
+    if "tunnel" in parts and protected:
+        attempt("tunnel", lambda: connections.tunnel(config, interactive))
+    for component in parts - {"core"}:
+        if result["components"][component] == "skipped":
+            result["components"][component] = "limited"
+    result["core"] = status()
     result["ready"] = result["core"] == "running" and all(
         result["components"].get(name) == "running" for name in parts - {"core"})
     if "amnezia" in parts:
@@ -154,6 +199,18 @@ def apply(args, info, key):
         return dict(installed=record, available=info if args.offline else latest(key))
     if args.action == "status":
         result = dict(installed=record, core=status(), pending=pending)
+        if read("compose"):
+            result["n8n"] = json.loads(run("curl", "-fsS", "http://127.0.0.1:8766/readyz"))["n8n"]
+        if record and "tunnel" in record["components"]:
+            import connections
+            try:
+                result["polling"] = connections.polling(connections.health())
+                result["delivery"] = "running" if read("delivery") == connections.instance()["instance_id"] else "awaiting_owner"
+            except (KeyError, OSError, ValueError, subprocess.SubprocessError):
+                result["polling"] = "limited"
+        if record and "desktop" in record["components"]:
+            import connections
+            result["desktop_connected"] = connections.asyncio.run(connections.connected())
         if read("vpn"):
             import network
             result["vpn"] = network.report()
@@ -170,19 +227,33 @@ def apply(args, info, key):
                     require(approved("Отключить VPN и разрешить прямой выход в Интернет?"), "Отмена")
                     network.uninstall()
                 require(not keep or not purge, "Очистка данных требует отключения VPN")
+            if read("compose", {}).get("started"):
+                import workflows
+                workflows.remove(purge)
             return dict(snapshot=lifecycle.remove(record, purge, keep_code=bool(read("vpn"))))
         if args.action == "backup":
             require(approved("Остановить службы для снимка?"), "Отмена")
             resume = core.pause_tunnel()
             core.ctl("stop", core.SERVER)
             try:
-                return dict(snapshot=lifecycle.backup())
+                snapshot = lifecycle.backup()
+                if read("compose", {}).get("started"):
+                    import workflows
+                    snapshot["n8n"] = workflows.snapshot()
+                    save("snapshot", snapshot)
+                return dict(snapshot=snapshot)
             finally:
                 core.activate(resume)
         snapshot = json.loads(secret(args.snapshot)) if args.snapshot else read("snapshot")
         require(snapshot and approved(f"Вернуть {snapshot}? Позднейшие записи будут потеряны."), "Отмена")
         if args.action == "emergency":
             require(approved("Внешний ключ отозван? Закрыть права и заменить маршрутный ключ?"), "Отмена")
+        if snapshot.get("n8n"):
+            require(approved("Остановить n8n и вернуть проверенную копию тома? Новые исполнения будут потеряны."),
+                    "Отмена восстановления")
+            import workflows
+            core.ctl("disable", "--now", core.TUNNEL)
+            workflows.restore(snapshot["n8n"])
         return dict(report=lifecycle.recover("full" if args.action == "emergency" else "sqlite", snapshot))
 
     interactive = not args.profile
@@ -221,6 +292,9 @@ def apply(args, info, key):
         save("pending", info["digest"])
         dependencies(PACKAGES["core"])
         archive = Path(f"marvin-server-{info['revision']}.tar.gz")
+        if read("compose", {}).get("started") and args.action in ("update", "rollback"):
+            import workflows
+            workflows.snapshot()
         with tempfile.TemporaryDirectory(dir=core.BASE) as work:
             core.install(archive, info["digest"], Path(work), revision=info["revision"], interactive=interactive)
         selection = {k: v for k, v in config.items() if k in ("schema", "profile", "components")}

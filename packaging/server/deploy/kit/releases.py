@@ -20,7 +20,7 @@ def metadata(folder, key, *, complete=True):
     sums = folder / "SHA256SUMS"
     run("sqv", "--keyring", key, "--signature-file", folder / "SHA256SUMS.sig", sums)
     entries = sums.read_text().splitlines()
-    require(len(entries) == 4 and all(re.fullmatch(r"[a-f0-9]{64}  [a-z0-9.-]+", row)
+    require(len(entries) == 5 and all(re.fullmatch(r"[a-f0-9]{64}  [A-Za-z0-9.-]+", row)
                                       for row in entries), "Повреждён манифест")
     require(digest(folder / "release.json") == entries[3][:64], "Подмена метаданных")
     info = json.loads((folder / "release.json").read_bytes())
@@ -29,7 +29,7 @@ def metadata(folder, key, *, complete=True):
             and re.fullmatch("[a-f0-9]{40}", sha) and info["history"][0]["version"] == info["version"],
             "Неподходящий выпуск")
     version(info["version"])
-    names = ["install.py", f"marvin-server-{sha}.tar.gz", "marvin", "release.json"]
+    names = ["install.py", f"marvin-server-{sha}.tar.gz", "marvin", "release.json", "Marvin-Forms.cmd"]
     for row, name in zip(entries, names, strict=True):
         require(row[66:] == name and (not complete or digest(folder / name) == row[:64]),
                 "Файл не совпадает с манифестом")
