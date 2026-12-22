@@ -53,7 +53,7 @@ def configure_proxy():
     modules = ("mpm_event", "authz_core", "ssl", "headers", "proxy", "proxy_http", "rewrite")
     lines = [f"LoadModule {name}_module /usr/lib/apache2/modules/mod_{name}.so" for name in modules]
     config = CONFIG / "forms.conf"
-    managed(config, "\n".join(lines) + f"""
+    managed(config, "\n".join(lines) + rf"""
 ServerName {FORMS}
 Listen 127.0.0.1:19443
 DefaultRuntimeDir /run/marvin-forms

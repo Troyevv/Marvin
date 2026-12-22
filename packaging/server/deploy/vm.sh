@@ -67,4 +67,32 @@ for _ in range(2):
 assert "unrelated" in run("nft", "list", "tables")
 assert run("nft", "list", "table", "inet", "marvin_vpn").count("policy drop") == 2
 NETWORK
+cd /root/kit
+# Disposable owner. No production trust, approvals, credentials or external MCP.
+printf 'probe@example.invalid' > /root/email
+for label in form password owner; do
+    printf 'Aa2!%s' "$(cat /proc/sys/kernel/random/uuid)" > "/root/$label"
+done
+printf '{"schema":1,"profile":"custom","components":["n8n","desktop"],"files":{"email":"/root/email","password":"/root/password","form":"/root/form","owner":"/root/owner"},"confirm":"%s"}' "$digest" > /root/profile
+rc=0
+wizard install > /root/result || rc=$?
+cat /root/result
+test "$rc" = 2
+test -s /opt/marvin-server/.installer/provisioned
+systemctl is-active marvin-forms
+test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert /etc/marvin-server/marvin-ca.crt -4 https://forms.marvin.localhost:19443/rest/settings)" = 403
+test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert /etc/marvin-server/marvin-ca.crt -4 https://forms.marvin.localhost:19443/form/marvin-tools)" = 401
+curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"running"'
+compose() { docker compose -p marvin248 -f /etc/marvin-server/n8n.yaml "$@"; }
+compose stop
+systemctl restart marvin-server
+invocation=$(systemctl show marvin-server -p InvocationID --value)
+curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"degraded"'
+compose start
+for i in {1..100}; do
+    if curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"running"'; then break; fi
+    sleep 1
+done
+curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"running"'
+test "$invocation" = "$(systemctl show marvin-server -p InvocationID --value)"
 GUEST
