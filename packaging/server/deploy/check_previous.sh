@@ -33,7 +33,7 @@ from common import managed
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat,PrivateFormat,NoEncryption
 managed(a.CONFIG/'control-plane',secrets.token_hex(32))
-managed(a.CONFIG/'tunnel.env','CONTROL_PLANE_TUNNEL_ID=tunnel_testMCP248\n')
+managed(a.CONFIG/'tunnel.env','CONTROL_PLANE_TUNNEL_ID=tunnel_0123456789abcdef0123456789abcdef\n')
 a.core.ctl("enable","--now",a.core.TUNNEL)
 pwd=secrets.token_hex(24)
 Path("/root/secret").write_text(pwd)

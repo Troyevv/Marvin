@@ -62,7 +62,7 @@ tar -cf - marvin.pgp SHA256SUMS.sig qa-update qa-update.sig -C "$bundle" . | gue
 guest 'sudo tee /root/check_admin.py >/dev/null' < "$admin_test"
 if [[ -n ${QA_PREVIOUS:-} ]]; then
     python3 "$deploy/check_transition.py" "$QA_PREVIOUS" "$bundle"
-    tar -cf - transition | guest 'sudo tar -xf - -C /root'
+    tar -cf - transition | guest 'sudo tar --no-same-owner -xf - -C /root'
     guest 'sudo tee /root/check_previous.sh >/dev/null' < "$deploy/check_previous.sh"
     guest sudo bash -se <<'QA'
 cd /root/previous
