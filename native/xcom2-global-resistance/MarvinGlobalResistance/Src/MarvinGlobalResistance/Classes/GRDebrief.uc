@@ -89,17 +89,17 @@ simulated function Formation(int PX,bool Ally)
 
 simulated function Breakdown()
 {
-    local int X,R;
+    local int SquadBar,R;
     Art.Block(-770,-74,751,211,"0D222B");
     Art.PrintGR(-739,-57,550,EnemyLoss,27,DangerGR);
     Art.PrintGR(-171,-65,117,string(E.LostA),38,DangerGR,"right");
     Art.Block(-738,-6,684,18,"24444D");
     if(E.LostA>0)
     {
-        X=684*D.BySquad/E.LostA;
+        SquadBar=684*D.BySquad/E.LostA;
         R=684*(D.BySquad+D.ByMilitia)/E.LostA;
-        Art.Block(-738,-6,X,18,CyanGR);
-        Art.Block(-738+X,-6,R-X,18,Leaf);
+        Art.Block(-738,-6,SquadBar,18,CyanGR);
+        Art.Block(-738+SquadBar,-6,R-SquadBar,18,Leaf);
         Art.Block(-738+R,-6,684-R,18,MutedGR);
     }
     Readout(-737,24,313,SquadGR,string(D.BySquad),CyanGR);

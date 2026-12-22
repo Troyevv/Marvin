@@ -8,13 +8,21 @@ var array<TTile> Occupied, Approach;
 var vector Insertion;
 var float StepSize;
 
-function bool FreeFloor(TTile T,XComGameState_Unit U)
+function int TileIndex(const out array<TTile> Tiles,TTile T)
 {
-    if(Grid.IsTileOutOfRange(T) || Occupied.Find(T)!=INDEX_NONE ||
+    local int I;
+    for(I=0;I<Tiles.Length;++I)
+        if(Tiles[I]==T) return I;
+    return INDEX_NONE;
+}
+
+function bool FreeFloor(TTile T,XComGameState_Unit U,optional bool Walking)
+{
+    if(Grid.IsTileOutOfRange(T) || TileIndex(Occupied,T)!=INDEX_NONE ||
        Grid.IsTileBlockedByUnitFlag(T) || Grid.IsTileOccupied(T) ||
        !Grid.IsFloorTileAndValidDestination(T,U) || !Grid.CanUnitsEnterTile(T)) return false;
     return !Grid.TileContainsFire(T) && !Grid.TileContainsPoison(T) && !Grid.TileContainsAcid(T) &&
-        !Grid.IsInNoSpawnZone(Grid.GetPositionFromTileCoordinates(T));
+        (Walking || !Grid.IsInNoSpawnZone(Grid.GetPositionFromTileCoordinates(T)));
 }
 
 // Find possible firing points within a conservative single move, not just
@@ -22,7 +30,7 @@ function bool FreeFloor(TTile T,XComGameState_Unit U)
 function FindApproach(XComGameState_Unit U,vector Axis)
 {
     local TTile T;
-    local vector V,Side;
+    local vector V,Side,Sample;
     local int I,J,Reach;
     local array<TTile> Route;
     Reach=Clamp(int(U.GetCurrentStat(eStat_Mobility)/1.5)-1,1,7);
@@ -33,8 +41,9 @@ function FindApproach(XComGameState_Unit U,vector Axis)
     {
         for(J=-2;J<=2;J+=2)
         {
-            T=Grid.GetTileCoordinatesFromPosition(V+(Axis*I+Side*J)*StepSize);
-            if(!FreeFloor(T,U) || Approach.Find(T)!=INDEX_NONE) continue;
+            Sample=V+(Axis*I+Side*J)*StepSize;
+            T=Grid.GetTileCoordinatesFromPosition(Sample);
+            if(!FreeFloor(T,U,true) || TileIndex(Approach,T)!=INDEX_NONE) continue;
             Route.Length=0;
             if(class'X2PathSolver'.static.BuildPath(U,U.TileLocation,T,Route,true) &&
                 Route.Length>0 && Route.Length<=Reach+1)
@@ -113,11 +122,11 @@ function int Rate(TTile T,bool Ally,const out array<XComGameState_Unit> Threats)
 function Place(XComGameState_Unit U,bool Ally,const out array<XComGameState_Unit> Threats)
 {
     local TTile Origin,Anchor,Best,T;
-    local vector V,Shift;
+    local vector V,Shift,Sample;
     local int I,J,K,BestScore,Score,Limit,Excess;
     local array<TTile> Route;
     Origin=U.TileLocation;
-    K=Occupied.Find(Origin);
+    K=TileIndex(Occupied,Origin);
     if(K==INDEX_NONE || Grid.IsTileOutOfRange(Origin)) return;
     Occupied.Remove(K,1);
     Best=Origin;
@@ -134,7 +143,8 @@ function Place(XComGameState_Unit U,bool Ally,const out array<XComGameState_Unit
         if(K==1)
         {
             if(Excess<4) break;
-            Anchor=Grid.GetTileCoordinatesFromPosition(V+Normal(Shift)*StepSize*Excess);
+            Sample=V+Normal(Shift)*StepSize*Excess;
+            Anchor=Grid.GetTileCoordinatesFromPosition(Sample);
             Anchor.Z=Origin.Z;
         }
         Limit=K==0 ? 4 : 3;
@@ -147,7 +157,7 @@ function Place(XComGameState_Unit U,bool Ally,const out array<XComGameState_Unit
                 T.X+=I;
                 T.Y+=J;
                 if(T==Origin || !FreeFloor(T,U)) continue;
-                Score=Rate(T,Ally,Threats)-Abs(I)-Abs(J);
+                Score=Rate(T,Ally,Threats)-int(Abs(I)+Abs(J));
                 if(Score<=BestScore) continue;
                 Route.Length=0;
                 if(!class'X2PathSolver'.static.BuildPath(U,Origin,T,Route) ||
