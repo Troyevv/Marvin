@@ -1034,6 +1034,107 @@
           "title": "Ambient",
           "type": "object"
         },
+        "BuildMaterial": {
+          "additionalProperties": false,
+          "properties": {
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "ware_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ware Name"
+            },
+            "required": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Units for the planned sequence, null if unavailable",
+              "title": "Required"
+            },
+            "stored": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Stored"
+            },
+            "incoming": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Inbound reservations, not stock",
+              "title": "Incoming"
+            },
+            "outgoing": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outgoing"
+            },
+            "shortfall": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Required minus stored, floored at zero, before reservations",
+              "title": "Shortfall"
+            }
+          },
+          "required": [
+            "ware_id"
+          ],
+          "title": "BuildMaterial",
+          "type": "object"
+        },
         "Capture": {
           "additionalProperties": false,
           "properties": {
@@ -1180,6 +1281,200 @@
             "transport"
           ],
           "title": "Cargo",
+          "type": "object"
+        },
+        "Construction": {
+          "additionalProperties": false,
+          "properties": {
+            "hull_percent": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Hull Percent"
+            },
+            "has_manager": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Has Manager"
+            },
+            "current_progress_percent": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current build task only, not whole station",
+              "title": "Current Progress Percent"
+            },
+            "built_modules": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Built Modules"
+            },
+            "planned_modules": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Planned Modules"
+            },
+            "builder_required": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Builder Required"
+            },
+            "assigned_builders": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Assigned Builders"
+            },
+            "missing_resources": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Resources"
+            },
+            "waiting_for_secondary_resources": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Waiting For Secondary Resources"
+            },
+            "blockers": {
+              "description": "Only evidenced blockers. Empty does not establish that work is running.",
+              "items": {
+                "enum": [
+                  "resources",
+                  "secondary_resources",
+                  "no_builder"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Blockers",
+              "type": "array"
+            },
+            "storage_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Build storage only. Never use as a delivery station_id.",
+              "title": "Storage Id"
+            },
+            "budget_credits": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Budget Credits"
+            },
+            "estimated_credits": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Estimated Credits"
+            },
+            "materials": {
+              "items": {
+                "$ref": "#/$defs/BuildMaterial"
+              },
+              "maxItems": 32,
+              "title": "Materials",
+              "type": "array"
+            }
+          },
+          "required": [
+            "blockers",
+            "materials"
+          ],
+          "title": "Construction",
           "type": "object"
         },
         "DockCheck": {
@@ -2841,7 +3136,14 @@
                   "more_stock",
                   "more_modules",
                   "recipe_limit",
-                  "research_limit"
+                  "research_limit",
+                  "read_only",
+                  "construction",
+                  "build_storage",
+                  "build_plan",
+                  "build_cargo",
+                  "build_reservations",
+                  "build_material_limit"
                 ],
                 "type": "string"
               },
@@ -2870,7 +3172,7 @@
                         "x4.rule.v1": "#/$defs/TradeRule",
                         "x4.ship.v1": "#/$defs/Ship",
                         "x4.ship_order.v1": "#/$defs/marvin__gaming__protocol__x4__Order",
-                        "x4.station.v1": "#/$defs/Station",
+                        "x4.station.v1": "#/$defs/StationDetail",
                         "x4.station_stock.v1": "#/$defs/Stockpile",
                         "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote"
                       },
@@ -2881,7 +3183,7 @@
                         "$ref": "#/$defs/Ship"
                       },
                       {
-                        "$ref": "#/$defs/Station"
+                        "$ref": "#/$defs/StationDetail"
                       },
                       {
                         "$ref": "#/$defs/marvin__gaming__protocol__x4__Order"
@@ -3016,6 +3318,97 @@
             "station_id"
           ],
           "title": "Station",
+          "type": "object"
+        },
+        "StationDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "maxLength": 128,
+              "title": "Name",
+              "type": "string"
+            },
+            "sector_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sector Id"
+            },
+            "sector": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sector"
+            },
+            "code": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Code"
+            },
+            "owned": {
+              "title": "Owned",
+              "type": "boolean"
+            },
+            "storage": {
+              "items": {
+                "$ref": "#/$defs/Hold"
+              },
+              "maxItems": 8,
+              "title": "Storage",
+              "type": "array"
+            },
+            "schema_id": {
+              "const": "x4.station.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "construction": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Construction"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Addressed stations read only. Null fields mean unknown."
+            }
+          },
+          "required": [
+            "name",
+            "owned",
+            "schema_id",
+            "station_id"
+          ],
+          "title": "StationDetail",
           "type": "object"
         },
         "Stock": {

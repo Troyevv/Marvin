@@ -207,7 +207,7 @@ class X4Probe(Request):
 
 
 class X4Hello(Hello):
-    x4_issues: list[DetailIssue] = Field(default_factory=list, max_length=12)
+    x4_issues: list[DetailIssue] = Field(default_factory=list, max_length=18)
     x4_details: list[DetailRow] | None = Field(None, max_length=128)
     x4_error: Literal["x4_world", "x4_incomplete", "resource_limit"] | None = None
 

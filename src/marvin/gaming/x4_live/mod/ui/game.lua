@@ -16,6 +16,14 @@ if ffi_ok then
     pcall(ffi.cdef, [[ uint32_t GetAmountOfWareAvailable(const char* wareid, UniverseID productionmoduleid); ]])
     pcall(ffi.cdef, [[ uint32_t GetNumResearchModules(UniverseID containerid); ]])
     pcall(ffi.cdef, [[ uint32_t GetResearchModules(UniverseID* result, uint32_t resultlen, UniverseID containerid); ]])
+    pcall(ffi.cdef, [[ float GetCurrentBuildProgress(UniverseID containerid); ]])
+    pcall(ffi.cdef, [[ uint32_t GetNumStationModules(UniverseID stationid, bool includeconstructions, bool includewrecks); ]])
+    pcall(ffi.cdef, [[ size_t GetNumPlannedStationModules(UniverseID defensibleid, bool includeall); ]])
+    pcall(ffi.cdef, [[ bool DoesConstructionSequenceRequireBuilder(UniverseID containerid); ]])
+    pcall(ffi.cdef, [[ bool IsBuildWaitingForSecondaryComponentResources(UniverseID containerid); ]])
+    pcall(ffi.cdef, [[ uint32_t GetNumAssignedConstructionVessels(UniverseID containerid); ]])
+    pcall(ffi.cdef, [[ uint32_t PrepareBuildSequenceResources2(UniverseID holomapid, UniverseID stationid, bool useplanned); ]])
+    pcall(ffi.cdef, [[ uint32_t GetBuildSequenceResources(UIWareInfo* result, uint32_t resultlen); ]])
 end
 
 --------------------------------------------------------------------------------
@@ -179,10 +187,11 @@ end
 
 local function property(key, ship)
     local lid = ConvertStringToLuaID(key)
-    local d = comp_data(lid, {"name", "idcode", "sector", "sectorid", "isplayerowned",
-                             "fleetname", "assignment", "assignedpilot", "isdocked", "classid", "primarypurpose", "subordinategroup"})
-    assert((d.isplayerowned == true or d.isplayerowned == 1) and d.name)
-    local row = {name=d.name, code=d.idcode, owned=true, sector=d.sector, sector_id=id(d.sectorid)}
+    local d = comp_data(lid, ship and {"name", "idcode", "sector", "sectorid", "isplayerowned",
+        "fleetname", "assignment", "assignedpilot", "isdocked", "classid", "primarypurpose", "subordinategroup"}
+        or {"name", "idcode", "sector", "isplayerowned", "iswreck", "sectorid"})
+    assert((d.isplayerowned == true or d.isplayerowned == 1) and d.iswreck ~= true and d.iswreck ~= 1)
+    local row = {name=assert(d.name or d.idcode), code=d.idcode, owned=true, sector=d.sector, sector_id=id(d.sectorid)}
     if ship then
         row.schema_id, row.ship_id = "x4.ship.v1", key
         row.pilot, row.commander_id = id(d.assignedpilot) ~= nil, id(GetCommander(lid))
@@ -197,8 +206,27 @@ local function property(key, ship)
     return row
 end
 
+-- Like the X4 map, recognize construction components by realclassid.
+-- If the UI class table is unavailable, check exact membership in the same
+-- player directory. Neither fallback grants a command target.
+local function station_site(key)
+    if C.IsComponentClass(ConvertStringTo64Bit(key),"buildstorage") then return false end
+    local ok, match = pcall(function()
+        local class = GetComponentData(ConvertStringToLuaID(key),"realclassid")
+        return Helper.isComponentClass(class,"station")
+    end)
+    if ok and match then return true end
+    local n = math.min(8192,tonumber(C.GetNumAllFactionStations("player")))
+    if n == 0 then return false end
+    local buf = ffi.new("UniverseID[?]",n)
+    for i=0,math.min(n,tonumber(C.GetAllFactionStations(buf,n,"player")))-1 do
+        if id(buf[i]) == key then return true end
+    end
+    return false
+end
+
 local function selection(args)
-    local ships, stations = {}, {}
+    local ships, stations, sites = {}, {}, {}
     local function choose(out, provided, count, list, class)
         if args.addressed and (not provided or #provided == 0) then return end
         if provided and #provided > 0 then
@@ -206,6 +234,8 @@ local function selection(args)
                 local key = assert(id(provided[i]))
                 if C.IsComponentClass(ConvertStringTo64Bit(key), class) then
                     out[#out+1] = key
+                elseif args.addressed and class == "station" and station_site(key) then
+                    out[#out+1], sites[key] = key, true
                 elseif args.addressed then
                     error("wrong object class")
                 end
@@ -217,7 +247,7 @@ local function selection(args)
     end
     choose(ships, args.ships, C.GetNumAllFactionShips, C.GetAllFactionShips, "ship")
     choose(stations, args.stations, C.GetNumAllFactionStations, C.GetAllFactionStations, "station")
-    return ships, stations
+    return ships, stations, sites
 end
 
 -- LucidPaths/x4-llm-copilot ambient.lua, MIT. Keep the bounded read
@@ -273,8 +303,8 @@ local function inventory(row, out, requested, issue)
     local container = ConvertStringTo64Bit(row.ship_id or row.station_id)
     local n = C.GetNumCargoTransportTypes(container, true)
     assert(n <= 8)
-    local buf = ffi.new("StorageInfo[?]", n)
-    n = C.GetCargoTransportTypes(buf, n, container, true, false)
+    local buf = n > 0 and ffi.new("StorageInfo[?]", n)
+    if n > 0 then n = C.GetCargoTransportTypes(buf, n, container, true, false) end
     row.storage = Json.array({})
     for i=0,n-1 do
         table.insert(row.storage, {transport=ffi.string(buf[i].transport),
@@ -283,9 +313,9 @@ local function inventory(row, out, requested, issue)
     -- x4-mcp cookbook/cargo_manifest. A bound on FFI buffers as well as output.
     n = C.GetNumCargo(container, "")
     assert(n <= 512)
-    buf = ffi.new("UIWareInfo[?]", n)
+    buf = n > 0 and ffi.new("UIWareInfo[?]", n)
     local amounts, reserved, keys = {}, {}, {}
-    for i=0,C.GetCargo(buf,n,container,"")-1 do
+    for i=0,(n > 0 and C.GetCargo(buf,n,container,"") or 0)-1 do
         local ware = ffi.string(buf[i].ware)
         amounts[ware] = tonumber(buf[i].amount)
         table.insert(keys, ware)
@@ -293,8 +323,8 @@ local function inventory(row, out, requested, issue)
     if requested and not amounts[requested] then table.insert(keys, 1, requested) end
     n = C.GetNumContainerWareReservations2(container, false, false, true)
     assert(n <= 512)
-    buf = ffi.new("WareReservationInfo2[?]", n)
-    for i=0,C.GetContainerWareReservations2(buf,n,container,false,false,true)-1 do
+    buf = n > 0 and ffi.new("WareReservationInfo2[?]", n)
+    for i=0,(n > 0 and C.GetContainerWareReservations2(buf,n,container,false,false,true) or 0)-1 do
         local ware = ffi.string(buf[i].ware)
         reserved[ware] = (reserved[ware] or 0) + tonumber(buf[i].amount)
     end
@@ -488,8 +518,141 @@ local function dock_error(ship, station)
     if not allowed then return "x4_dock_blocked" end
 end
 
+-- Construction is an addressed stations projection only. Never put its
+-- changing progress, accounts or reservations into the Operations snapshot.
+local function optional(fn, ...)
+    local ok, value = pcall(fn, ...)
+    if ok then return value end
+    return nil
+end
+
+local function units(value)
+    local n = tonumber(value)
+    if n and n >= 0 and n < 2^53 and n == math.floor(n) then return n end
+end
+
+local function percent(value)
+    local n = tonumber(value)
+    if n and n >= 0 and n <= 100 then return n end
+end
+
+local function flag(value)
+    if value == true or value == 1 then return true end
+    if value == false or value == 0 then return false end
+end
+
+-- Read each prepared buffer immediately, with no UI edits or yield between
+-- count and fill. A partial buffer cannot establish that a ware is absent.
+local function materials(build, station, storage, requested, issue)
+    local function read(kind)
+        local plan, reservations = kind == "build_plan", kind == "build_reservations"
+        local n
+        if plan then
+            -- Saved sequence, outside the construction editor. Some versions
+            -- need a live holomap. Do not treat an empty response as zero need.
+            n = tonumber(C.PrepareBuildSequenceResources2(0,station,true))
+            assert(n > 0)
+        elseif reservations then
+            n = tonumber(C.GetNumContainerWareReservations2(storage,false,false,true))
+        else
+            n = tonumber(C.GetNumCargo(storage,"stationbuilding"))
+        end
+        assert(n >= 0 and n <= 512)
+        local counts = {}
+        if n == 0 then return counts end
+        local buf = ffi.new(reservations and "WareReservationInfo2[?]" or "UIWareInfo[?]",n)
+        local got
+        if plan then got = C.GetBuildSequenceResources(buf,n)
+        elseif reservations then got = C.GetContainerWareReservations2(buf,n,storage,false,false,true)
+        else got = C.GetCargo(buf,n,storage,"stationbuilding") end
+        assert(tonumber(got) == n)
+        for i=0,n-1 do
+            local ware = ffi.string(buf[i].ware)
+            assert(ware:match("^[%w_-]+$") and #ware <= 64)
+            local amount = assert(units(buf[i].amount))
+            local row = counts[ware] or {incoming=0,outgoing=0,amount=0}
+            -- Buy reservation from the trader's perspective removes cargo.
+            local key = reservations and (buf[i].isbuyreservation and "outgoing" or "incoming") or "amount"
+            row[key] = assert(units(row[key]+amount))
+            counts[ware] = row
+        end
+        return counts
+    end
+    local plan = optional(read,"build_plan")
+    local cargo = optional(read,"build_cargo")
+    local reservations = optional(read,"build_reservations")
+    local known, keys = {}, {}
+    local function add(ware)
+        if not known[ware] and type(ware) == "string" and #ware <= 64 and ware:match("^[%w_-]+$") then
+            known[ware], keys[#keys+1] = true, ware
+        end
+    end
+    for _, list in ipairs({plan or {},cargo or {},reservations or {}}) do
+        for ware in pairs(list) do add(ware) end
+    end
+    local resources = optional(GetComponentData,storage,"allresources")
+    if type(resources) == "table" then
+        for i=1,math.min(512,#resources) do add(resources[i]) end
+        if #resources > 512 then issue("build_material_limit") end
+    end
+    if not plan and (#keys > 0 or #build.blockers > 0 or build.current_progress_percent
+            or (build.planned_modules or 0) > 0) then issue("build_plan") end
+    if not cargo then issue("build_cargo") end
+    if not reservations then issue("build_reservations") end
+    if #keys > 32 then issue("build_material_limit") end
+    table.sort(keys)
+    if #keys > 32 and known[requested] then
+        for i=33,#keys do if keys[i] == requested then keys[32] = requested end end
+    end
+    for i=1,math.min(#keys,32) do
+        local ware = keys[i]
+        local row = {ware_id=ware}
+        local name = optional(GetWareData,ware,"name")
+        if type(name) == "string" and #name <= 128 then row.ware_name = name end
+        if plan and plan[ware] then row.required = plan[ware].amount end
+        if cargo then row.stored = cargo[ware] and cargo[ware].amount or 0 end
+        if reservations then
+            row.incoming = reservations[ware] and reservations[ware].incoming or 0
+            row.outgoing = reservations[ware] and reservations[ware].outgoing or 0
+        end
+        if row.required and row.stored then row.shortfall = math.max(0,row.required-row.stored) end
+        table.insert(build.materials,row)
+    end
+end
+
+local function construction(b, station, requested, issue)
+    local uid, lid = ConvertStringTo64Bit(station), ConvertStringToLuaID(station)
+    b.hull_percent = percent(optional(GetComponentData,lid,"hullpercent"))
+    local ok, manager = pcall(GetComponentData,lid,"tradenpc")
+    if ok then b.has_manager = id(manager) ~= nil end
+    b.current_progress_percent = percent(optional(function() return C.GetCurrentBuildProgress(uid) end))
+    b.built_modules = units(optional(function() return C.GetNumStationModules(uid,false,false) end))
+    b.planned_modules = units(optional(function() return C.GetNumPlannedStationModules(uid,false) end))
+    b.builder_required = flag(optional(function() return C.DoesConstructionSequenceRequireBuilder(uid) end))
+    b.waiting_for_secondary_resources = flag(optional(function() return C.IsBuildWaitingForSecondaryComponentResources(uid) end))
+    local processor = optional(GetComponentData,lid,"buildingprocessor")
+    if id(processor) then b.missing_resources = flag(optional(GetComponentData,processor,"ismissingresources")) end
+    if b.missing_resources then table.insert(b.blockers,"resources") end
+    if b.waiting_for_secondary_resources then table.insert(b.blockers,"secondary_resources") end
+
+    local key = id(optional(GetComponentData,lid,"buildstorage"))
+    if not key or key == station then issue("build_storage"); return end
+    local storage = ConvertStringTo64Bit(key)
+    if not C.IsComponentClass(storage,"buildstorage") or not flag(optional(GetComponentData,storage,"isplayerowned")) then
+        issue("build_storage")
+        return
+    end
+    b.storage_id = key
+    local money = tonumber(optional(GetAccountData,storage,"money")) or tonumber(optional(GetComponentData,storage,"money"))
+    if money and units(math.abs(money)) then b.budget_credits = money end
+    b.estimated_credits = units(optional(GetComponentData,storage,"wantedmoney"))
+    b.assigned_builders = units(optional(function() return C.GetNumAssignedConstructionVessels(storage) end))
+    if b.builder_required and b.assigned_builders == 0 then table.insert(b.blockers,"no_builder") end
+    materials(b,uid,storage,requested,issue)
+end
+
 local function slice(args)
-    local ships, stations = selection(args)
+    local ships, stations, unfinished = selection(args)
     if args.addressed and args.ware then
         local transport, volume = GetWareData(args.ware,"transport","volume")
         assert(transport and volume)
@@ -508,7 +671,7 @@ local function slice(args)
         else issue("orders"); incomplete = true end
     end
     for _, key in ipairs(stations) do table.insert(sites, property(key, false)) end
-    local economy, control = Json.array({}), Json.array({})
+    local economy, control, containers = Json.array({}), Json.array({}), {}
     local function read(fn, ...)
         if not pcall(fn, ...) then
             issue(fn == inventory and "inventory" or fn == production and "production" or "offers")
@@ -520,8 +683,19 @@ local function slice(args)
     end
     for i=1,#sites do
         local station = sites[i]
-        read(inventory, station, sites, args.ware, issue)
-        read(production, station.station_id, sites, args, issue)
+        local uid = ConvertStringTo64Bit(station.station_id)
+        if unfinished[station.station_id] or not C.IsComponentClass(uid,"station") or not C.IsComponentClass(uid,"container") then
+            -- A site can exist before a usable station container. Its
+            -- build storage must never stand in for the station warehouse.
+            unfinished[station.station_id] = true
+            if args.addressed then incomplete = true end
+            issue("inventory")
+            issue("production")
+        else
+            table.insert(containers,station.station_id)
+            read(inventory, station, sites, args.ware, issue)
+            read(production, station.station_id, sites, args, issue)
+        end
     end
     for i, rule in ipairs(Helper and Helper.traderuleOptions or {}) do
         if i > 8 then break end
@@ -531,10 +705,15 @@ local function slice(args)
     end
     if args.read_stream == "stations" or args.read_stream == "fleet" then
         -- These projections need no trade lookup, docking checks or control merge.
-        return {fleet=fleet, stations=sites, issues=issues}
+        local build
+        if args.read_stream == "stations" and stations[1] then
+            build = {blockers=Json.array({}),materials=Json.array({})}
+            if not pcall(construction,build,stations[1],args.ware,issue) then issue("construction") end
+        end
+        return {fleet=fleet, stations=sites, issues=issues, construction=build}
     end
-    if not args.addressed or args.ware and ships[1] and stations[1] then
-        read(offers, ships[1], stations, economy, args.ware, args.addressed)
+    if not args.addressed or args.ware and ships[1] and containers[1] then
+        read(offers, ships[1], containers, economy, args.ware, args.addressed)
     end
     for _, entries in ipairs({fleet, sites, economy}) do
         for _, row in ipairs(entries) do
@@ -547,7 +726,7 @@ local function slice(args)
                 local ok, selectable = pcall(function() return C.IsOrderSelectableFor("DockAndWait", uid) end)
                 if ok and type(selectable) == "boolean" then copy.dock_selectable = selectable end
                 copy.docking = Json.array({})
-                for _, target in ipairs(stations) do
+                for _, target in ipairs(containers) do
                     table.insert(copy.docking, {station_id=target, possible=possible(uid,target)})
                 end
                 table.insert(control,copy)
@@ -556,7 +735,7 @@ local function slice(args)
                 for k,v in pairs(row) do if k ~= "remaining_s" and k ~= "inputs" then copy[k] = v end end
                 copy.inputs=Json.array({})
                 table.insert(control,copy)
-            else table.insert(control,row) end
+            elseif not unfinished[row.station_id] then table.insert(control,row) end
         end
     end
     local st = M.state()
@@ -611,7 +790,14 @@ local function sample(args)
     data.issues = nil
     if args.target and args.world == world then
         local ok, extra = pcall(slice,args.target)
-        if ok and not extra.incomplete then
+        if ok and args.inspect == "control" and (extra.incomplete or data.incomplete)
+                and not args.target.ships and not args.target.module and args.target.stations then
+            local site = extra.stations[1]
+            if site and site.station_id == args.target.stations[1] and site.owned then
+                data.details, data.issues = Json.array({site}), extra.issues
+                table.insert(data.issues,"read_only")
+            end
+        elseif ok and not extra.incomplete then
             local merged = merge(data.control,extra.control)
             if #merged <= 128 then
                 data.control = merged
@@ -625,7 +811,7 @@ local function sample(args)
         local ok, extra = pcall(slice,args.read)
         -- A missing optional section must not erase a verified owned object.
         -- Never grant the same relaxation to a control snapshot.
-        if ok then data.details, data.issues = extra[args.inspect], extra.issues end
+        if ok then data.details, data.issues, data.construction = extra[args.inspect], extra.issues, extra.construction end
     end
     return data
 end

@@ -28,7 +28,8 @@ def validate(detail, stream, rows):
                      and all(d.station_id in stations for d in row.docking))
             seen.add(row.ship_id)
         elif isinstance(row, Station):
-            valid = stream in ("control", "stations") and row.station_id in stations and row.owned
+            valid = (stream in ("control", "stations") and row.station_id in stations and row.owned
+                     and (stream == "stations" or getattr(row, "construction", None) is None))
             seen.add(row.station_id)
         elif isinstance(row, (Cargo, Order)):
             valid = stream in ("control", "fleet") and (
@@ -133,9 +134,19 @@ def query(manager, item, query, generation, anchor):
         raise ValueError("x4_world")
     if hello.x4_error or hello.x4_details is None:
         raise ValueError(hello.x4_error or "x4_incomplete")
-    if stream == "control" and (point.position != hello.last or not point.complete):
-        raise ValueError("x4_incomplete")
+    provenance = origin(reg,item,point)
+    if stream == "control":
+        if point.position != hello.last:
+            raise ValueError("x4_incomplete")
+        if "read_only" in hello.x4_issues:
+            # Identity only. Never return an actionable revision of the unrelated overview.
+            if (query.x4.ship_id or query.x4.module_id or len(hello.x4_details) != 1
+                    or not isinstance(hello.x4_details[0], Station)):
+                raise ValueError("x4_incomplete")
+            provenance = provenance.model_copy(update={"view_revision": None, "actions": [], "complete": False})
+        elif not point.complete:
+            raise ValueError("x4_incomplete")
     validate(query.x4, stream, hello.x4_details)
     rows = [r for r in hello.x4_details if not query.schema_id or r.schema_id == query.schema_id]
-    return StatePage(view="state.v1", origin=origin(reg,item,point), items=[], next_cursor=None,
+    return StatePage(view="state.v1", origin=provenance, items=[], next_cursor=None,
                      x4_details=rows, x4_issues=hello.x4_issues)

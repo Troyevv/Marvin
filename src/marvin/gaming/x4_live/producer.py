@@ -15,7 +15,7 @@ from ..protocol.actions import Receipt, rejection
 from ..protocol.adapters import ADAPTERS
 from ..protocol.collect import Hello, REQUESTS, X4Hello, X4Probe, batch_from
 from ..protocol.domain import Event
-from ..protocol.x4 import STREAMS, Transfer
+from ..protocol.x4 import Construction, STREAMS, Transfer
 from ..protocol.x4_guard import guard
 from .bridge import GameBridge, GameNotConnected
 
@@ -201,13 +201,24 @@ class Producer:
                 return dict(x4_error="x4_world")
             if data.get("limit") and probe.stream == "control":
                 return dict(x4_error="resource_limit")
-            if data.get("details") is None or probe.stream == "control" and not data.get("targeted"):
+            if data.get("details") is None:
                 return dict(x4_error="x4_incomplete")
-            details = [row for row in data["details"] if row["schema_id"] != "x4.ambient.v1"]
+            if probe.stream == "control" and not data.get("targeted"):
+                if "read_only" not in data.get("issues", []):
+                    return dict(x4_error="x4_incomplete")
+            details = [row.copy() for row in data["details"] if row["schema_id"] != "x4.ambient.v1"]
+            issues = list(data.get("issues", []))
             for row in details:
                 if row["schema_id"] == "x4.trade_offer.v1":
                     row.setdefault("unit_price", None)
-            return dict(x4_details=details, x4_issues=data.get("issues", []))
+                if (probe.stream == "stations" and row["schema_id"] == "x4.station.v1"
+                        and row["station_id"] == probe.x4.station_id and "construction" in data):
+                    try:
+                        row["construction"] = Construction.model_validate(data["construction"])
+                    except ValueError:
+                        if "construction" not in issues:
+                            issues.append("construction")
+            return dict(x4_details=details, x4_issues=issues)
 
     def track(self):
         # A queue entry disappearing does not prove that cargo arrived.

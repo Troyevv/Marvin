@@ -188,6 +188,130 @@ do
         GetWareData,C.GetAmountOfWareAvailable,C.GetNumOrders=unpack(saved)
     C.GetNumResearchModules=zero
 end
+-- acceptance.1164 observations: hull 13/15, no managers or ordinary stock,
+-- budget 175666. Class, IDs, plan, reservations and blockers are test inputs.
+do
+    local saved = {GetComponentData,C.IsComponentClass,C.GetNumCargo,C.GetCargo,
+        C.GetNumContainerWareReservations2,C.GetContainerWareReservations2,GetProductionModules}
+    local sites = {
+        ["60"]={idcode="TOS-444",hullpercent=13,realclassid=17,buildstorage="70",buildingprocessor="80"},
+        ["61"]={idcode="BZY-999",hullpercent=15,buildstorage="71"},
+        ["62"]={idcode="Empty",realclassid=17},
+        ["63"]={idcode="Invalid",realclassid=17,buildstorage="72"},
+        ["64"]={idcode="Wreck",realclassid=17,iswreck=true},
+        ["65"]={idcode="Foreign",realclassid=17,isplayerowned=false},
+        ["66"]={idcode="Ordinary",buildstorage="71"},
+        ["70"]={allresources={"hullparts"},wantedmoney=200000},
+        ["71"]={allresources={"claytronics"},money=175666},
+        ["72"]={isplayerowned=false},
+        ["80"]={ismissingresources=true}
+    }
+    function GetComponentData(uid,...)
+        local d = sites[uid]
+        if not d then return saved[1](uid,...) end
+        local result = {}
+        for i=1,select("#",...) do
+            local field=select(i,...)
+            if field=="isplayerowned" then result[i]=d.isplayerowned~=false
+            elseif field=="name" then result[i]="Factory"
+            else result[i]=d[field] end
+        end
+        return unpack(result,1,select("#",...))
+    end
+    function Helper.isComponentClass(class,wanted) return class==17 and wanted=="station" end
+    function C.IsComponentClass(uid,class)
+        if not sites[uid] then return saved[2](uid,class) end
+        if class=="buildstorage" then return uid=="70" or uid=="71" or uid=="72" end
+        return uid=="66" and (class=="station" or class=="container")
+    end
+    function C.GetAllFactionStations(buf) buf[0]="61"; return 1 end
+    function GetAccountData(uid) if uid=="70" then return 175666 end end
+    function C.GetCurrentBuildProgress(uid) return uid=="60" and 42.5 or -1 end
+    C.GetNumStationModules=zero
+    C.GetNumPlannedStationModules=id
+    function C.DoesConstructionSequenceRequireBuilder(uid) return uid=="61" end
+    C.IsBuildWaitingForSecondaryComponentResources=function() return false end
+    C.GetNumAssignedConstructionVessels=zero
+    function C.PrepareBuildSequenceResources2(map,uid,planned)
+        assert(map==0 and planned)
+        return uid=="60" and 1 or 0
+    end
+    function C.GetBuildSequenceResources(buf) buf[0]={ware="hullparts",amount=12}; return 1 end
+    function C.GetNumCargo(uid,kind)
+        if not sites[uid] then return saved[3](uid,kind) end
+        if uid=="66" then return 0 end
+        assert(kind=="stationbuilding")
+        return uid=="70" and 1 or 0
+    end
+    function C.GetCargo(buf,n,uid,kind)
+        if not sites[uid] then return saved[4](buf,n,uid,kind) end
+        assert(uid=="70" and n==1 and kind=="stationbuilding")
+        buf[0]={ware="hullparts",amount=4}
+        return 1
+    end
+    function C.GetNumContainerWareReservations2(uid)
+        if not sites[uid] then return saved[5](uid) end
+        return uid=="70" and 2 or 0
+    end
+    function C.GetContainerWareReservations2(buf,n,uid)
+        if not sites[uid] then return saved[6](buf,n,uid) end
+        assert(uid=="70" and n==2)
+        buf[0]={ware="hullparts",amount=3,isbuyreservation=false}
+        buf[1]={ware="hullparts",amount=1,isbuyreservation=true}
+        return 2
+    end
+    function GetProductionModules(uid)
+        if uid=="66" then return nil end
+        return saved[7](uid)
+    end
+    local function inspect(key,stream,trader)
+        local args={ships={ship},stations={station},token="t",world="m123_456",inspect=stream}
+        args[stream=="control" and "target" or "read"]={addressed=true,stations={key},ships=trader and {ship}}
+        local result=request("sample",args)
+        assert(result.ok and result.data.stations[1].station_id==station and not result.data.stations[1].construction)
+        return result.data
+    end
+    local auto=request("sample",{ships={ship},token="t",world="m123_456"}).data
+    assert(not auto.incomplete and auto.stations[1].station_id=="61" and not auto.construction)
+    assert(#auto.control[1].docking==0)
+    for _,row in ipairs(auto.control) do assert(row.station_id~="61") end
+    for _,key in ipairs({"60","61"}) do
+        local data=inspect(key,"stations")
+        assert(data.details and data.details[1].code==sites[key].idcode,sites[key].idcode.." missing")
+        local build=data.construction
+        assert(build.has_manager==false and build.hull_percent==sites[key].hullpercent)
+        assert(build.storage_id==sites[key].buildstorage and build.budget_credits==175666)
+        local m=build.materials[1]
+        if key=="60" then
+            assert(build.current_progress_percent==42.5 and build.blockers[1]=="resources" and #build.blockers==1)
+            assert(build.estimated_credits==200000 and m.ware_id=="hullparts" and m.required==12)
+            assert(m.stored==4 and m.shortfall==8 and m.incoming==3 and m.outgoing==1)
+        else
+            assert(not build.current_progress_percent and build.blockers[1]=="no_builder")
+            assert(m.ware_id=="claytronics" and m.stored==0 and not m.required and not m.shortfall)
+        end
+        local control=inspect(key,"control")
+        assert(not control.targeted and #control.details==1 and control.details[1].station_id==key)
+        assert(control.issues[#control.issues]=="read_only" and not control.construction)
+        assert(not inspect(key,"control",true).details)
+    end
+    for _,key in ipairs({"62","63"}) do
+        local b=inspect(key,"stations").construction
+        assert(not b.storage_id and not b.budget_credits and #b.blockers==0)
+    end
+    for _,key in ipairs({"64","65","70"}) do assert(not inspect(key,"stations").details) end
+    assert(inspect("66","stations").construction.storage_id=="71")
+    local control=inspect("66","control")
+    assert(control.targeted and not control.construction)
+    C.GetCargo=function(buf,n,key)
+        if key=="70" then return 0 end
+        return saved[4](buf,n,key)
+    end
+    local partial=inspect("60","stations").construction.materials[1]
+    assert(partial.required==12 and not partial.stored and not partial.shortfall)
+    GetComponentData,C.IsComponentClass,C.GetNumCargo,C.GetCargo,C.GetNumContainerWareReservations2,
+        C.GetContainerWareReservations2,GetProductionModules=unpack(saved)
+end
 local evidence
 local function run(key,action,args,delay,before,after)
     local actionargs={token="t",campaign="m123_456", operation_id="op",

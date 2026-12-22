@@ -955,6 +955,63 @@ class X4Gateway(WireHarness):
                         self.assertIn("more_modules",data["x4_issues"])
         self.assertEqual(game.writes,0)
 
+    async def test_unfinished_station_detail_and_read_only_control(self):
+        import asyncio
+
+        class Site(Peer):
+            def call(self,op,args,session):
+                data = super().call(op,args,session)
+                if not args.get("inspect"):
+                    return data
+                control = args["inspect"] == "control"
+                key, = args["target" if control else "read"]["stations"]
+                data["details"] = [dict(schema_id="x4.station.v1",name="Factory",owned=key!="40",
+                                        station_id=key,code="TOS-444" if key=="20" else "BZY-999")]
+                data["construction"] = dict(hull_percent=13 if key=="20" else 15,has_manager=False,
+                    budget_credits=175666,storage_id="18446744073709551614",current_progress_percent=31.5,
+                    blockers=["resources"],materials=[dict(ware_id="hullparts",required=12,stored=0,
+                                                           incoming=3,shortfall=12)])
+                if key=="50":
+                    data["construction"]["hull_percent"] = 120
+                data["issues"] = ["inventory","production"]
+                if control:
+                    data["issues"].append("read_only")
+                return data
+
+        game = Site()
+        configure, reg, selector = await self.setup_peer(game,"x4_queue_dock",["control","stations"])
+        stations = dict(selector,stream="stations")
+        configure("permit",**stations,right="external",enabled=True)
+        async with asyncio.timeout(8):
+            while reg.health.get(reg.resolve(selector["source_id"],"stations").id) != "ready":
+                await asyncio.sleep(.05)
+        async with self.connect() as peer:
+            async def read(stream,key,fail=False,**kw):
+                result = await peer.call_tool("marvin_gaming_query_state",dict(**stream,
+                    x4=dict(kind="detail",station_id=key,**kw)))
+                self.assertEqual(result.isError,fail,result.content)
+                if not fail:
+                    return result.structuredContent["data"]
+
+            for key, hull in (("20",13),("30",15)):
+                data = await read(stations,key)
+                build = data["x4_details"][0]["construction"]
+                self.assertEqual((build["hull_percent"],build["budget_credits"],build["has_manager"]),
+                                 (hull,175666,False))
+                self.assertEqual(build["materials"][0]["shortfall"],12)
+                data = await read(selector,key)
+                self.assertIn("read_only",data["x4_issues"])
+                self.assertNotIn("construction",data["x4_details"][0])
+                self.assertFalse(data["origin"]["complete"])
+                self.assertFalse(data["origin"]["actions"])
+                self.assertIsNone(data["origin"].get("view_revision"))
+            await read(selector,"20",True,ship_id="3")
+            await read(stations,"40",True)
+            data = await read(stations,"50")
+            self.assertIn("construction",data["x4_issues"])
+            self.assertEqual(data["x4_details"][0]["station_id"],"50")
+        self.assertEqual(game.writes,0)
+
     async def test_mcp_delivery_lifecycle(self):
         import asyncio
         from marvin.gaming.x4_live.dispatch import Dispatch

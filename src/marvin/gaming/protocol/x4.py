@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from marvin.core.config import Model
-from .models import Key, Position
+from .models import Key, Number, Position
 
 STREAMS = ("fleet", "stations", "economy", "control")
 Name = Annotated[str, Field(max_length=128)]
@@ -151,6 +151,42 @@ class Station(Property):
     station_id: ObjectID
 
 
+Percent = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
+
+
+class BuildMaterial(Model, frozen=True):
+    ware_id: Key
+    ware_name: Name | None = None
+    required: Position | None = Field(None, description="Units for the planned sequence, null if unavailable")
+    stored: Position | None = None
+    incoming: Position | None = Field(None, description="Inbound reservations, not stock")
+    outgoing: Position | None = None
+    shortfall: Position | None = Field(None, description="Required minus stored, floored at zero, before reservations")
+
+
+class Construction(Model, frozen=True):
+    hull_percent: Percent | None = None
+    has_manager: bool | None = None
+    current_progress_percent: Percent | None = Field(None, description="Current build task only, not whole station")
+    built_modules: Position | None = None
+    planned_modules: Position | None = None
+    builder_required: bool | None = None
+    assigned_builders: Position | None = None
+    missing_resources: bool | None = None
+    waiting_for_secondary_resources: bool | None = None
+    blockers: list[Literal["resources", "secondary_resources", "no_builder"]] = Field(
+        max_length=3, description="Only evidenced blockers. Empty does not establish that work is running.")
+    storage_id: ObjectID | None = Field(None, description="Build storage only. Never use as a delivery station_id.")
+    budget_credits: Number | None = None
+    estimated_credits: Position | None = None
+    materials: list[BuildMaterial] = Field(max_length=32)
+
+
+class StationDetail(Station):
+    construction: Construction | None = Field(None, exclude_if=lambda value: value is None,
+                                               description="Addressed stations read only. Null fields mean unknown.")
+
+
 class Order(Model, frozen=True):
     schema_id: Literal["x4.ship_order.v1"]
     ship_id: ObjectID
@@ -164,7 +200,7 @@ class Order(Model, frozen=True):
     cancelable: bool | None = Field(None, description="Verified pending Marvin order and X4 removal check passed")
 
 
-DetailRow = Annotated[Ship | Station | Order | Cargo | Stockpile | Production | TradeRule | Quote,
+DetailRow = Annotated[Ship | StationDetail | Order | Cargo | Stockpile | Production | TradeRule | Quote,
                       Field(discriminator="schema_id")]
 
 
@@ -178,7 +214,9 @@ class OwnershipQuery(Model):
 
 
 DetailIssue = Literal["inventory", "production", "research", "recipe", "availability", "orders", "offers",
-                      "more_stock", "more_modules", "recipe_limit", "research_limit"]
+                      "more_stock", "more_modules", "recipe_limit", "research_limit", "read_only",
+                      "construction", "build_storage", "build_plan", "build_cargo", "build_reservations",
+                      "build_material_limit"]
 
 
 class DetailQuery(Model):
