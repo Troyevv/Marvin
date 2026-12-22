@@ -1,3 +1,4 @@
+import ast
 import re
 import unittest
 import xml.etree.ElementTree as ET
@@ -280,7 +281,14 @@ class LivingCareersTests(unittest.TestCase):
             self.assertIsNotNone(park.find(".//" + signal))
         self.assertIsNotNone(park.find(".//run_actions[@ref='Land']"))
         self.assertIsNotNone(self.library("Release").find(".//run_actions[@ref='Withdraw']"))
+        command = set(self.library("Deploy").iter("create_order"))
+        self.assertEqual(len(command), 4)
+        self.assertEqual({order.get("id") for order in command},
+                         {"'Attack'", "'ProtectShip'", "'ProtectPosition'", "'Recon'"})
         for order in self.md.iter("create_order"):
+            if order in command:
+                self.assertEqual((order.get("object"), order.get("name")), ("$U", "$E.$Order"))
+                continue
             self.assertIn(order.get("object"), ("$S", "$L.$Hull"))
             self.assertIn(order.get("id"), ("'Wait'", "'DockAndWait'", "'Repair'"))
 
@@ -323,7 +331,7 @@ class LivingCareersTests(unittest.TestCase):
         request = self.library("RequestFighter").find("do_if")
         self.assertIn("$NextIssue", request.find("do_if").get("value"))
         retry = request.find("do_elseif").get("value")
-        self.assertIn("Service.$Post le Service.$File.$LastPost", retry)
+        self.assertIn("$Grade le (if Service.$File.$LastGrade? then Service.$File.$LastGrade else Service.$File.$LastPost)", retry)
         self.assertIn("Service.$File.$LastDelivery + 120min", retry)
         self.assertIsNotNone(request.find("do_else/run_actions[@ref='Dispatch']"))
         receipt = self.library("Receive").find("do_if")
@@ -364,8 +372,10 @@ class LivingCareersTests(unittest.TestCase):
             self.assertNotIn(token, dispatch)
         request = self.library("RequestFighter").find("do_if")
         self.assertIn("Service.$Post le 2", request.get("value"))
-        self.assertIn("$Light or Service.$Post le Service.$File.$LastPost", request.find("do_elseif").get("value"))
-        self.assertIn("$Post=(if $Light then 1 else Service.$Post)", self.exact(request, "Service.$Lease"))
+        self.assertEqual(self.exact(self.library("RequestFighter"), "$Grade"),
+                         "if $Tier then $Tier else (if $Light then 1 else Service.$Post)")
+        self.assertIn("$Grade le", request.find("do_elseif").get("value"))
+        self.assertIn("$Post=$Minimum, $Grade=$Grade, $Size=$Sizes.{$Grade}", self.exact(request, "Service.$Lease"))
         self.assertIsNone(self.library("Dispatch").find(".//set_owner"))
 
     def test_posting_uses_live_orders_and_keeps_old_billet_on_refusal(self):
@@ -374,7 +384,7 @@ class LivingCareersTests(unittest.TestCase):
         for term in ("$Post ge 2", "@event.param.{4} == $Revision", "not $Recall?", "not $Mandate?",
                      "not @$Milestone", "not @$Useful", "not $Gunner?"):
             self.assertIn(term, change.get("value"))
-        for preference in ("near", "front", "route", "recon"):
+        for preference in ("near", "front", "route", "recon", "hq"):
             self.assertIn(f"@event.param.{{5}} == '{preference}'", change.get("value"))
         decision = self.library("ChoosePosting")
         self.assertIn("@$Old == @Service.$Commander", decision.find("do_if").get("value"))
@@ -564,7 +574,7 @@ class LivingCareersTests(unittest.TestCase):
 
     def test_repair_and_return_can_find_a_surviving_employer_wharf(self):
         depots = ET.tostring(self.library("LocateWharf"), encoding="unicode")
-        for term in ("$Site.trueowner == $L.$Employer", "$Site.isoperational", "$Site.canequipclass.{class.ship_s}",
+        for term in ("$Site.trueowner == $L.$Employer", "$Site.isoperational", "$Site.canequipclass.{$S.class}", "$Site.dock.{$S.docksize}",
                      "$Site.lastattacktime", "$S.gatedistance.{$Site}", "$Distance ge 0"):
             self.assertIn(term, depots)
         self.assertEqual(self.exact(self.library("ServiceHull"), "$Y"), "@$L.$Depot")
@@ -590,3 +600,148 @@ class LivingCareersTests(unittest.TestCase):
                          ["faction.player", "faction.argon"])
         self.assertEqual([n.get("sellable") for n in probe.iter("set_object_sellable")],
                          ["false", "true"])
+
+    def test_command_is_a_bounded_reservation_not_an_ownership_transfer(self):
+        draft = self.library("DraftDetail")
+        limits = ast.literal_eval(self.exact(draft, "$Limits"))
+        self.assertEqual(limits, [[1, 0, 0, 0], [2, 0, 0, 0], [3, 0, 0, 0], [8, 2, 0, 0],
+                                  [12, 4, 2, 0], [18, 6, 4, 1], [24, 8, 6, 2]])
+        self.assertEqual(self.exact(draft, "$Limit"), "if $Trial then $Limits.{1} else $Limits.{$Grade}")
+        free = draft.find(".//find_ship_by_true_owner")
+        self.assertEqual([free.get(k) for k in ("faction", "space", "jobtags", "commandeerable")],
+                         ["$D.$Employer", "$D.$Sector", "tag.military", "true"])
+        for term in ("$Hull.allsubordinates", "$Hull != $Lead", "$Hull != $D.$Target", "not $Hull.commander",
+                     "$Hull.order == $Hull.defaultorder", "$Member.isplayerowned", "$Member == @Service.$Lease.$Hull",
+                     "$Delta.{$Index} + $D.$Size.{$Index} gt $Limit.{$Index}", "$D.$Groups == 3"):
+            self.assertIn(term, ET.tostring(draft, encoding="unicode"))
+        self.assertIsNone(draft.find(".//commandeer_object"))
+        self.assertIsNone(draft.find(".//create_order"))
+        for verb in ("set_object_commander", "remove_object_commander", "remove_all_orders", "set_default_order",
+                     "set_job", "remove_job", "create_ship"):
+            self.assertIsNone(self.md.find(f".//{verb}"))
+
+    def test_deploy_revalidates_commission_mission_and_role_before_writing(self):
+        source = ET.tostring(self.library("CommandSource"), encoding="unicode")
+        for term in ("$Ticket.$Contract == Service.$Contract", "$Ticket.$Revision == Service.$Revision",
+                     "$Ticket.$Episode == Service.$Episode", "$Ticket.$Employer == Service.$Employer",
+                     "$Lead.order == $Ticket.$Source", "$Lead.assignedpilot == $Ticket.$Pilot",
+                     "$Now.$Front == $Ticket.$Front", "$Now.$Target == $Ticket.$Target",
+                     "$Grade lt 6 or @$Ticket.$Front.exists", "$Ticket.$Front.$Phase == @$Ticket.$Phase",
+                     "$Actor == $Ticket.$Actor", "not @player.autopilottarget", "not Service.$Mandate?",
+                     "$Ticket.$Trial or @Service.$File.$ReleasedTrial"):
+            self.assertIn(term, source)
+        deploy = self.library("Deploy")
+        gate = deploy.find("do_if")
+        for term in ("Service.$Authority", "$D.$Until ge player.age", "not Service.$Releasing?", "not $D.$Trial",
+                     "$Plan == 3 and $D.$Grade ge 3 and Service.$Family ge 3", "$Plan == 4 and $D.$Grade ge 4",
+                     "$Plan == 5 and $D.$Grade ge 5"):
+            self.assertIn(term, gate.get("value"))
+        transaction = gate.find("do_for_each")
+        steps = [e.tag if e.tag != "run_actions" else e.get("ref") for e in transaction.iter()]
+        self.assertLess(steps.index("CheckDetail"), steps.index("commandeer_object"))
+        self.assertLess(steps.index("commandeer_object"), steps.index("create_order"))
+        self.assertEqual(self.md.findall(".//commandeer_object"), transaction.findall("commandeer_object"))
+        self.assertIsNotNone(gate.find("do_if[@value='@$D.$Failed']/run_actions[@ref='StandDown']"))
+        strike = next(e for e in transaction.iter("do_if") if e.find("create_order") is not None)
+        for term in ("$D.$Target.trueowner == Service.$Opponent", "$U.mayattack.{$D.$Target}", "ishostileto"):
+            self.assertIn(term, strike.get("value"))
+        self.assertEqual(strike.find("create_order/param").get("value"), "$D.$Target")
+
+    def test_command_receipt_survives_reload_and_critical_orders(self):
+        restore = self.md.find(".//cue[@name='Restore']")
+        self.assertIsNone(restore.find(".//create_order"))
+        self.assertEqual(self.exact(restore, "$Command.$Confirmed"), "false")
+        for var in ("$Releasing", "$Command", "$Lease", "$Commission"):
+            self.assertIsNone(restore.find(f".//remove_value[@name='{var}']"))
+        monitor = self.md.find(".//cue[@name='Operations']")
+        self.assertEqual(monitor.find("conditions/check_value").get("value"), "$Command? or $Releasing?")
+        self.assertIsNotNone(self.library("Conclude").find(".//run_actions[@ref='StandDown']"))
+        self.assertIn("not $Releasing?", self.md.find(".//cue[@name='Toggle']/actions/do_if").get("value"))
+        release = self.library("ReturnDetail")
+        for term in ("$U.idcode == $E.$Code", "$U.job == $E.$Job", "$U.trueowner == $D.$Employer",
+                     "$E.$Reserved and $U.iscommandeered", "$E.$Order.object == $U", "$E.$Order.id == $E.$Kind",
+                     "$E.$Order.state != orderstate.critical", "$E.$CancelAt", "not $Wait",
+                     "$U.order == $E.$Base", "$E.$Base.isrunning", "$D.$Trial and @$D.$Confirmed and $Back == $Total"):
+            self.assertIn(term, ET.tostring(release, encoding="unicode"))
+        self.assertEqual([e.get("order") for e in release.iter("cancel_order")], ["$E.$Order"])
+        self.assertEqual([e.get("object") for e in release.iter("release_commandeered_object")], ["$U"])
+        self.assertIsNotNone(release.find(".//do_if[@value='@$E.$Order.exists']/set_value[@name='$Wait']"))
+        self.assertIsNotNone(release.find(".//do_else/release_commandeered_object"))
+        self.assertIsNone(release.find(".//set_owner"))
+
+    def test_no_command_credit_for_an_offer_or_a_stationary_group(self):
+        observe = self.library("ObserveCommand")
+        for term in ("$U.order == $O and $O.isrunning", "$P.distanceto.{$E.$Origin} gt 100m",
+                     "$P.distanceto.{$E.$Sample} gt 50m", "$Proof.keys.count == $D.$Groups", "$D.$LastProof + 9s"):
+            self.assertIn(term, ET.tostring(observe, encoding="unicode"))
+        for lib in ("DraftDetail", "Deploy", "ObserveCommand", "ReturnDetail", "CommandMerit"):
+            for action in ("reward_player", "run_actions[@ref='Accrue']", "run_actions[@ref='Credit']",
+                           "set_value[@name='$F.$XP']"):
+                self.assertIsNone(self.library(lib).find(".//" + action))
+        outcome = self.md.find(".//cue[@name='CombatOutcome']//check_value").get("value")
+        for term in ("$Command.$Strikers.indexof.{event.param}", "$Command.$Target == $SeenTarget",
+                     "$Command.$Lead == $Commander", "$Commander.order == $Command.$Source"):
+            self.assertIn(term, outcome)
+        merit = self.library("CommandMerit")
+        for field in ("WingOps", "Regrouped", "SquadronOps", "Relieved", "TaskFamilies", "FormationOps", "FleetOps"):
+            self.assertIsNotNone(merit.find(f".//do_if[@value='$Full']//set_value[@name='$F.${field}']"))
+        self.assertIn("$E.$Ship == $Old.$Ship", ET.tostring(merit, encoding="unicode"))
+        self.assertIn("$E.$Kind != $Old.$Kind", ET.tostring(merit, encoding="unicode"))
+        self.assertEqual(len(self.md.findall(".//run_actions[@ref='CommandMerit']")), 1)
+        close = self.library("Conclude")
+        ledger = close.find(".//do_if[@value='not Service.$Ledger.$Keys.indexof.{Service.$Episode}']")
+        self.assertIsNotNone(ledger.find(".//run_actions[@ref='CommandMerit']"))
+        self.assertEqual(len(list(self.md.iter("reward_player"))), 1)
+
+    def test_capital_hulls_use_the_original_yard_pipeline_and_empty_hangars(self):
+        req = self.library("RequestFighter")
+        self.assertEqual(self.exact(req, "$Sizes"),
+                         "[class.ship_s,class.ship_s,class.ship_m,class.ship_l,class.ship_xl]")
+        self.assertEqual(self.exact(req, "$Minimum"), "if $Grade == 3 then 2 else $Grade")
+        dispatch = ET.tostring(self.library("Dispatch"), encoding="unicode")
+        for term in ("$Ware.objectmacro", "$Design.primarypurpose == purpose.fight", "$Design.class == $L.$Size",
+                     "$L.$Home.dock.{$Design.docksize}", "$Y.canbuildmacro.{$M}", "$Types.indexof.{$M.ware}"):
+            self.assertIn(term, dispatch)
+        for lib in ("Receive", "Launch"):
+            self.assertIn("if $L.$Size? then $L.$Size else class.ship_s", self.library(lib).find("do_if").get("value"))
+        for lib in ("Land", "Launch", "Ferry", "Rebase", "ServiceHull"):
+            self.assertIsNotNone(self.library(lib).find(".//run_actions[@ref='CheckHangars']"))
+            self.assertIn("Service.$BerthClear", ET.tostring(self.library(lib), encoding="unicode"))
+        self.assertIn("$Bay.docked.count or $Bay.assignedship", ET.tostring(self.library("CheckHangars"), encoding="unicode"))
+
+    def test_staff_requests_and_admiral_reserve_use_real_operations(self):
+        assignment = ET.tostring(self.library("Assign"), encoding="unicode")
+        self.assertIn("$Preference == 'hq' and @$Found.$Front.exists and $Found.$Family ge 3", assignment)
+        radio = self.md.find(".//cue[@name='RadioOrders']")
+        self.assertIn("event.object == $Commander.assignedpilot", radio.find(".//check_value").get("value"))
+        sections = {c.get("section") for c in radio.iter() if c.get("section")}
+        branches = {cond.get("value").split("'")[1] for cond in radio.iter()
+                    if cond.get("value", "").startswith("event.param ==")}
+        self.assertEqual(sections, branches)
+        self.assertEqual({e.get("choiceparam") for e in radio.iter("add_player_choice_sub")
+                          if e.get("section") == "LC311_Act"},
+                         {"[$Contract,$Revision,$Command.$Serial,0]"} |
+                         {f"[$Contract,$Revision,$Offer.$Serial,{i}]" for i in range(1, 7)})
+        gate = self.library("Deploy").find("do_if")
+        self.assertIn("$Plan == 6 and $D.$Grade == 7 and $D.$Groups == 3", gate.get("value"))
+        self.assertIn("$Plan == 6 and $E.$Group == 3", ET.tostring(gate, encoding="unicode"))
+        self.assertIn("$D.$Grade ge 6 and @$D.$Rotated and @Service.$Front",
+                      ET.tostring(self.library("CommandMerit"), encoding="unicode"))
+        self.assertEqual(self.exact(self.library("Conclude"), "$Points"),
+                         "if $Success then (if @Service.$Command.$MultiPhase then 5 else 3) else (if @Service.$Command.$MultiPhase then 2 else 1)")
+
+    def test_commission_and_after_action_report_are_scoped_to_the_current_file(self):
+        actions = self.md.find(".//cue[@name='Personnel']/actions")
+        report = next(n for n in actions if "'report'" in n.get("value", ""))
+        self.assertIn("@event.param.{4} == $File.$PendingReport.{1}", report.get("value"))
+        self.assertIsNotNone(report.find("remove_value[@name='$File.$PendingReport']"))
+        self.assertIsNotNone(report.find("run_actions[@ref='Review']"))
+        accept = next(n for n in actions if "'commission'" in n.get("value", ""))
+        for term in ("@event.param.{4} == $File.$Rank", "not $Command?", "not $Releasing?", "$File.$Sanction lt 2",
+                     "$Commander.trueowner == $Employer", "uivalue ge $Reputations.{$File.$Rank}"):
+            self.assertIn(term, accept.get("value"))
+        self.assertIsNone(accept.find("set_value[@name='$Post']"))
+        self.assertIsNotNone(self.library("Sign").find(".//remove_value[@name='Service.$Commission']"))
+        self.assertIsNotNone(self.library("Sanction").find(".//remove_value[@name='Service.$Commission']"))
+        self.assertIn("not Service.$Command?", self.library("Participation").find("do_if").get("value"))
+        self.assertEqual(self.exact(self.library("StandDown"), "Service.$Post"), "[Service.$Post,2].min")
