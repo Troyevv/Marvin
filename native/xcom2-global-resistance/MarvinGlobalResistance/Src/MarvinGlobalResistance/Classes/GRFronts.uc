@@ -126,9 +126,20 @@ static function bool ValidFormation(GRWarState W,GRWarState.GRFormation F)
     return N==F.Strength;
 }
 
-static function bool Bootstrap(GRWarState W,TDateTime Now)
+static function CollectRegion(out array<int> Ids, XComGameState_WorldRegion World)
+{
+    local int I;
+    if(World.bRemoved || World.GetMyTemplate()==none || World.LinkedRegions.Length==0) return;
+    while(I<Ids.Length && Ids[I]<World.ObjectID) ++I;
+    Ids.InsertItem(I,World.ObjectID);
+}
+
+// InstallNewCampaign can run with a pending strategy state (including tutorial).
+// Never mix references from that state with the shell's or a previous campaign's history.
+static function bool Bootstrap(GRWarState W,TDateTime Now, optional XComGameState StartState)
 {
     local XComGameState_WorldRegion World;
+    local XComGameState_HeadquartersXCom HQ;
     local array<int> Ids, Used;
     local GRWarState.GRRegion R;
     local GRWarState.GRSector S;
@@ -136,13 +147,19 @@ static function bool Bootstrap(GRWarState W,TDateTime Now)
     local int I,J,K,OldCount,Side,Highest;
     local bool Ally;
     if(W.CampaignKey=="" || W.SchemaVersion<1 || W.SchemaVersion>2 || W.Sectors.Length!=0) return false;
-    foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_WorldRegion',World)
+    if(StartState!=none)
     {
-        if(World.bRemoved || World.GetMyTemplate()==none || World.LinkedRegions.Length==0) continue;
-        I=0;
-        while(I<Ids.Length && Ids[I]<World.ObjectID) ++I;
-        Ids.InsertItem(I,World.ObjectID);
+        foreach StartState.IterateByClassType(class'XComGameState_HeadquartersXCom',HQ) break;
+        foreach StartState.IterateByClassType(class'XComGameState_WorldRegion',World)
+            CollectRegion(Ids,World);
     }
+    else
+    {
+        HQ=`XCOMHQ;
+        foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_WorldRegion',World)
+            CollectRegion(Ids,World);
+    }
+    if(HQ==none || Ids.Find(HQ.StartingRegion.ObjectID)==INDEX_NONE) return false;
     OldCount=W.Regions.Length;
     if(Ids.Length==0 || OldCount>2 || Ids.Length>32) return false;
     if (OldCount > 0 || W.SchemaVersion != 2) W.bOccupiedStart = false;
@@ -184,19 +201,20 @@ static function bool Bootstrap(GRWarState W,TDateTime Now)
     }
     if(OldCount==0)
     {
-        W.RandomState=`XCOMHQ.StartingRegion.ObjectID%65536;
+        W.RandomState=HQ.StartingRegion.ObjectID%65536;
         W.NextStepTime=Now;
         class'X2StrategyGameRulesetDataStructures'.static.AddHours(W.NextStepTime,6);
     }
     foreach Ids(K)
     {
         if(W.FindSector(K)>=0) continue;
-        World=XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(K));
+        if(StartState!=none) World=XComGameState_WorldRegion(StartState.GetGameStateForObjectID(K));
+        else World=XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(K));
         R=class'GRWarRules'.static.CreateRegion(World.GetReference(),World.GetMyTemplateName(),0);
         R.Resistance=NewForce(W,true,W.bOccupiedStart ? W.CellSize : W.Rules.Initial);
         R.Advent=NewForce(W,false,W.Rules.Initial);
         if (W.bOccupiedStart) R.Control = W.OpeningControl;
-        else R.Control = K == `XCOMHQ.StartingRegion.ObjectID ? 30 : (K%5-2)*15;
+        else R.Control = K == HQ.StartingRegion.ObjectID ? 30 : (K%5-2)*15;
         R.EligibleStep=W.Step+1+W.Regions.Length%8;
         W.Regions.AddItem(R);
     }

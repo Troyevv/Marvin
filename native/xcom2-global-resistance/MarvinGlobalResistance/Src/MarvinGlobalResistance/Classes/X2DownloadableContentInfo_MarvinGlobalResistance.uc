@@ -44,7 +44,18 @@ static function GRWarState CreateWar(XComGameState StartState, bool NewCampaign)
 
 static event InstallNewCampaign(XComGameState StartState)
 {
-    CreateWar(StartState, true);
+    local GRWarState War;
+    local XComGameState_GameTime ClockState;
+
+    foreach StartState.IterateByClassType(class'GRWarState',War) return;
+    War = CreateWar(StartState, true);
+    // Regions, their links, HQ and the campaign clock already exist here.
+    // No geoscape tick, scan, mission result or UI timer is required to create the fronts.
+    foreach StartState.IterateByClassType(class'XComGameState_GameTime',ClockState) break;
+    if(ClockState!=none && class'GRFronts'.static.Bootstrap(War,ClockState.CurrentTime,StartState))
+        CHReleaseLog("MARVIN_GR_NEW " $ War.ObjectID @ War.Sectors.Length @ War.Roster.Length, 'MarvinGlobalResistance');
+    else
+        CHReleaseLog("MARVIN_GR_NEW deferred " $ War.ObjectID, 'MarvinGlobalResistance');
     default.MigrationFailed=false;
     default.Opened=false;
     default.TestPauseConflict = 0;
