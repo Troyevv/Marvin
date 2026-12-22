@@ -83,7 +83,7 @@ systemctl is-active marvin-forms
 test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert /etc/marvin-server/marvin-ca.crt -4 https://forms.marvin.localhost:19443/rest/settings)" = 403
 test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert /etc/marvin-server/marvin-ca.crt -4 https://forms.marvin.localhost:19443/form/marvin-tools)" = 401
 curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"running"'
-compose() { docker compose -p marvin248 -f /etc/marvin-server/n8n.yaml "$@"; }
+compose() { docker compose -p marvin-p2d -f /etc/marvin-server/n8n.yaml "$@"; }
 compose stop
 systemctl restart marvin-server
 invocation=$(systemctl show marvin-server -p InvocationID --value)

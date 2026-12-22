@@ -21,7 +21,7 @@ from releases import latest, metadata, version
 
 PACKAGES = {"core": ["ca-certificates", "curl", "passwd", "util-linux", "diffutils", "iproute2"]}
 PACKAGES.update(amnezia=["nftables", "procps", "openssh-server"], adguard=["iptables"])
-PACKAGES.update(docker=["docker.io", "docker-compose"],
+PACKAGES.update(docker=["docker.io", "docker-cli", "docker-compose"],
                 n8n=["apache2-bin", "openssl", "openssh-server", "nftables"],
                 desktop=["openssh-server"], tunnel=[])
 OPTIONS = set(PACKAGES) - {"core"}
@@ -82,6 +82,25 @@ def preflight(parts, record, pending):
         for port in (8766, 8767):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", port))
+    if "n8n" in parts and not read("compose"):
+        for port in (5678, 18443, 19443, 18767):
+            with socket.socket() as sock:
+                try:
+                    sock.bind(("0.0.0.0", port))
+                except OSError:
+                    raise ValueError(f"Порт {port} занят до установки n8n") from None
+        if shutil.which("docker") and Path("/run/docker.sock").exists():
+            import workflows
+            require(not run("docker", "ps", "-aq", "--filter",
+                            "label=com.docker.compose.project=" + workflows.PROJECT),
+                    "Обнаружен неуправляемый проект n8n")
+    if "amnezia" in parts and not read("vpn"):
+        import network
+        if shutil.which("nft") and shutil.which("ip"):
+            network.check_conflicts()
+        for service in ("ufw", "firewalld"):
+            require(core.query("-p", "ActiveState", service + ".service") != "active",
+                    "Уже действует межсетевой экран " + service)
     try:
         socket.getaddrinfo("deb.debian.org", 443)
         dns = True
@@ -132,7 +151,12 @@ def components(config, parts, interactive):
             result["components"].update(action())
         except Exception as exc:
             result["components"][name] = "limited"
-            result[name + "_reason"] = str(exc) if type(exc) is ValueError else type(exc).__name__
+            reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+            if isinstance(exc, subprocess.CalledProcessError):
+                reason = f"{Path(exc.cmd[0]).name} (код {exc.returncode})"
+            if isinstance(exc, FileNotFoundError) and exc.filename:
+                reason = "Отсутствует " + Path(exc.filename).name
+            result[name + "_reason"] = reason
 
     if "docker" in parts:
         def docker():
@@ -182,6 +206,7 @@ def components(config, parts, interactive):
         result["components"].get(name) == "running" for name in parts - {"core"})
     if "amnezia" in parts:
         result["ready"] &= result["components"].get("kill_switch") == "running"
+        result["ready"] &= result["components"].get("application") == "running"
     if "adguard" in parts:
         result["ready"] &= result["components"].get("failover") == "running"
     if not result["ready"]:
@@ -196,7 +221,12 @@ def apply(args, info, key):
     if record and not pending:
         lifecycle.verify_install(record)
     if args.action == "check":
-        return dict(installed=record, available=info if args.offline else latest(key))
+        try:
+            available = info if args.offline else latest(key)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return dict(installed=record, available=None, ready=False,
+                        reason="Не удалось проверить подписанный канал Linux. Установка сохранена.")
+        return dict(installed=record, available=available)
     if args.action == "status":
         result = dict(installed=record, core=status(), pending=pending)
         if read("compose"):
@@ -296,7 +326,11 @@ def apply(args, info, key):
             import workflows
             workflows.snapshot()
         with tempfile.TemporaryDirectory(dir=core.BASE) as work:
-            core.install(archive, info["digest"], Path(work), revision=info["revision"], interactive=interactive)
+            if record and record["digest"] == info["digest"] and not pending and status() == "running":
+                tree = core.unpack(archive, info["digest"], Path(work))
+                core.stage(tree, info["digest"])
+            else:
+                core.install(archive, info["digest"], Path(work), revision=info["revision"], interactive=interactive)
         selection = {k: v for k, v in config.items() if k in ("schema", "profile", "components")}
         result = dict(info, selection=selection, components=sorted(parts),
                       uids={user: pwd.getpwnam(user).pw_uid for user in ("marvin", "marvin-tunnel")})
@@ -336,6 +370,10 @@ def main(argv):
                 key = Path("marvin.pgp")
             info = metadata(Path("."), key)
             if args.profile:
+                # The child processes also inherit fd 1. Reserve the original
+                # descriptor for exactly one machine-readable result.
+                output = os.fdopen(os.dup(1), "w", encoding="utf-8")
+                os.dup2(2, 1)
                 stack.enter_context(contextlib.redirect_stdout(sys.stderr))
             elif args.action not in ("check", "status", "plan"):
                 require(sys.stdin.isatty() and sys.stdout.isatty() and

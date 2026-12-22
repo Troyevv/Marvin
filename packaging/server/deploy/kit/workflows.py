@@ -16,7 +16,7 @@ from common import STATE, approved, atomic, managed, read, require, run, save, s
 from install import CONFIG, CURRENT, DATA, PROFILE, PYTHON, SERVER, account, as_server, ctl
 from marvin.server.n8n.owner import derive
 
-PROJECT = "marvin248"
+PROJECT = "marvin-p2d"
 ROOT = CURRENT / "n8n"
 SETTINGS = DATA / "workflow-settings"
 KEY = CONFIG / "n8n-key"

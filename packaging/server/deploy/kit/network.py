@@ -128,6 +128,7 @@ def install(config, interactive, parts):
     install_units(cfg)
     confirm = not read("ssh-confirmed")
     if confirm:
+        ctl("enable", "--now", "ssh.service")
         start = int(time.time()) + 1
         run("systemd-run", "--unit=marvin-recover", "--collect", "--on-active=180s", *COMMAND.split(), "rollback")
     ctl("enable", "--now", GUARD)
@@ -156,6 +157,7 @@ def report():
     recent = 0 <= time.time() - state.get("time", 0) < 90
     guarded = "table inet marvin_vpn" in run("nft", "list", "tables")
     return dict(kill_switch="running" if guarded else "error",
+                application="running" if recent and state.get("application") else "limited",
                 amnezia="running" if recent and state.get("primary") else "limited",
                 adguard="running" if recent and state.get("reserve") else "awaiting_owner",
                 failover="running" if recent and read("failover") and state.get("application") else "limited",
