@@ -90,6 +90,8 @@ cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp.previous
 test "$(device_id)" = "$identity"
 sha256sum -c /root/upgrade
 echo "QA transition, device_id, route and access policy OK"
+# Start a fresh systemd rate-limit interval after the distinct upgrade scenario.
+systemctl reset-failed marvin-server.service
 sha256sum /etc/marvin-server/marvin-route > /root/checks
 wizard install
 sha256sum -c /root/checks
