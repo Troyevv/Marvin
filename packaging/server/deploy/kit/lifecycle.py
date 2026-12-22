@@ -53,7 +53,7 @@ def recover(mode, snapshot):
     return report
 
 
-def remove(record, purge):
+def remove(record, purge, keep_code=False):
     verify_install(record)
     core.ctl("disable", "--now", core.TUNNEL)
     core.ctl("disable", "--now", core.SERVER)
@@ -74,7 +74,8 @@ def remove(record, purge):
     for name in (core.SERVER, core.TUNNEL):
         (core.UNITS / name).unlink()
     core.ctl("daemon-reload")
-    core.CURRENT.unlink()
+    if not keep_code:
+        core.CURRENT.unlink()
     if purge:
         for root in (core.DATA, core.CONFIG):
             shutil.rmtree(root)

@@ -20,6 +20,7 @@ from common import STATE, approved, read, require, run, save, secret
 from releases import latest, metadata, version
 
 PACKAGES = {"core": ["ca-certificates", "curl", "passwd", "util-linux", "diffutils", "iproute2"]}
+PACKAGES.update(amnezia=["nftables", "procps", "openssh-server"], adguard=["iptables"])
 OPTIONS = set(PACKAGES) - {"core"}
 BEELINK = set(OPTIONS)
 
@@ -36,7 +37,11 @@ def profile(value):
     files = value.get("files", {})
     require(isinstance(files, dict) and all(isinstance(path, str) and path.startswith("/")
             for path in files.values()), "Допустимы только пути к реквизитам")
-    return {"core"} | (BEELINK if mode == "beelink" else set(parts))
+    # AdGuard is only a standby.
+    selected = {"core"} | (BEELINK if mode == "beelink" else set(parts))
+    if "adguard" in selected:
+        selected.add("amnezia")
+    return selected
 
 
 def choose():
@@ -112,6 +117,33 @@ def status():
         return "error"
 
 
+def components(config, parts, interactive):
+    result = {"core": status(), "components": {name: "skipped" for name in OPTIONS}}
+    if "amnezia" in parts:
+        import network
+        try:
+            dependencies([pkg for part in parts & {"adguard", "amnezia"} for pkg in PACKAGES[part]])
+            network.install(config, interactive, parts)
+            report = network.report()
+            if "adguard" not in parts:
+                report["adguard"] = "skipped"
+            result["components"].update(report)
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError) as exc:
+            result["components"]["amnezia"] = "limited"
+            result["vpn_reason"] = str(exc) if type(exc) is ValueError else type(exc).__name__
+            if "adguard" in parts:
+                result["components"]["adguard"] = "awaiting_owner"
+    result["ready"] = result["core"] == "running" and all(
+        result["components"].get(name) == "running" for name in parts - {"core"})
+    if "amnezia" in parts:
+        result["ready"] &= result["components"].get("kill_switch") == "running"
+    if "adguard" in parts:
+        result["ready"] &= result["components"].get("failover") == "running"
+    if not result["ready"]:
+        result["resume"] = "bash marvin"
+    return result
+
+
 def apply(args, info, key):
     record = read("installed")
     pending = read("pending")
@@ -121,13 +153,24 @@ def apply(args, info, key):
     if args.action == "check":
         return dict(installed=record, available=info if args.offline else latest(key))
     if args.action == "status":
-        return dict(installed=record, core=status(), pending=pending)
+        result = dict(installed=record, core=status(), pending=pending)
+        if read("vpn"):
+            import network
+            result["vpn"] = network.report()
+        return result
     if args.action in {"restore", "emergency", "remove", "backup"}:
         require(record and not pending and not args.profile, "Нужна завершённая установка и консоль")
         if args.action == "remove":
             require(approved("Остановить и удалить службы? Данные и снимок сохранятся."), "Отмена")
             purge = args.purge and approved("Удалить также данные, токены и UID? Копия останется.")
-            return dict(snapshot=lifecycle.remove(record, purge))
+            if read("vpn"):
+                import network
+                keep = approved("Сохранить VPN и защиту? Для этого останется код таймера.")
+                if not keep:
+                    require(approved("Отключить VPN и разрешить прямой выход в Интернет?"), "Отмена")
+                    network.uninstall()
+                require(not keep or not purge, "Очистка данных требует отключения VPN")
+            return dict(snapshot=lifecycle.remove(record, purge, keep_code=bool(read("vpn"))))
         if args.action == "backup":
             require(approved("Остановить службы для снимка?"), "Отмена")
             resume = core.pause_tunnel()
@@ -189,7 +232,7 @@ def apply(args, info, key):
             shutil.copyfile(key, atomic_key)
             atomic_key.chmod(0o600)
         (STATE / "pending").unlink()
-        return dict(installed=result, core=status())
+        return dict(installed=result, **components(config, parts, interactive))
     finally:
         os.close(fd)
 
@@ -225,7 +268,7 @@ def main(argv):
                         os.path.samestat(os.fstat(0), os.fstat(1)), "Нужна доверенная консоль или --profile")
             result = apply(args, info, key)
         print(json.dumps(result, ensure_ascii=False), file=output)
-        return 0 if result.get("core", "running") == "running" else 2
+        return 0 if result.get("ready", True) and result.get("core", "running") == "running" else 2
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) if type(exc) is ValueError else type(exc).__name__
         if isinstance(exc, subprocess.CalledProcessError):
