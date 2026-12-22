@@ -21,6 +21,38 @@ LAN = (ipaddress.ip_network("10.0.0.0/8"), ipaddress.ip_network("172.16.0.0/12")
        ipaddress.ip_network("192.168.0.0/16"))
 
 
+# amneziawg-tools stores these six [Interface] ranges as pairs of uint16.
+# amneziawg-go uses snake_case names in the device part of the UAPI.
+RANGES = {
+    "rekeyaftertime": "rekey_after_time",
+    "rekeytimeout": "rekey_timeout",
+    "rejectaftertime": "reject_after_time",
+    "keepalivetimeout": "keepalive_timeout",
+    "maxhandshakeattempts": "max_handshake_attempts",
+    "contentpaddingaddition": "content_padding_addition",
+}
+SCALARS = {"jc", "jmin", "jmax", "s1", "s2", "s3", "s4"}
+HEADERS = ("h1", "h2", "h3", "h4")
+PACKETS = {"i1", "i2", "i3", "i4", "i5"}
+
+
+def interval(field, value, bits=16):
+    message = "Неверное число или диапазон AmneziaWG для " + field
+    require(re.fullmatch(r"[0-9]{1,10}(?:-[0-9]{1,10})?", value), message)
+    bounds = value.split("-")
+    low, high = int(bounds[0]), int(bounds[-1])
+    require(0 <= low <= high < 1 << bits, message)
+    return low, high
+
+
+def key(raw, field):
+    message = "Неверный ключ AmneziaWG для " + field
+    require(re.fullmatch(r"[A-Za-z0-9+/]{43}=", raw), message)
+    data = base64.b64decode(raw, validate=True)
+    require(any(data) and base64.b64encode(data).decode() == raw, message)
+    return data.hex()
+
+
 def parse(text):
     cfg = configparser.ConfigParser(interpolation=None, delimiters=("=",), strict=True)
     try:
@@ -29,7 +61,7 @@ def parse(text):
         raise ValueError("Нужен экспорт AmneziaWG .conf") from None
     require(cfg.sections() == ["Interface", "Peer"] and not cfg.defaults(), "Нужен один peer AmneziaWG")
     local, peer = cfg["Interface"], cfg["Peer"]
-    options = set("jc jmin jmax s1 s2 s3 s4 h1 h2 h3 h4 i1 i2 i3 i4 i5".split())
+    options = SCALARS | set(HEADERS) | PACKETS | set(RANGES) | {"headerprotectionkey"}
     require(set(local) <= options | {"address", "dns", "privatekey", "mtu"}
             and set(peer) <= {"publickey", "presharedkey", "allowedips", "endpoint", "persistentkeepalive"},
             "Запрещены hooks и неизвестные параметры AmneziaWG")
@@ -41,21 +73,35 @@ def parse(text):
     mtu = int(local.get("mtu", "1280"))
     require(1200 <= mtu <= 1500, "Неверный MTU")
 
-    def key(raw):
-        data = base64.b64decode(raw, validate=True)
-        require(len(data) == 32 and any(data), "Неверный ключ AmneziaWG")
-        return data.hex()
-
-    lines = ["set=1", "private_key=" + key(local["privatekey"]), f"fwmark={MARK}", "replace_peers=true"]
+    lines = ["set=1", "private_key=" + key(local["privatekey"], "PrivateKey"),
+             f"fwmark={MARK}", "replace_peers=true"]
     for field in sorted(options.intersection(local)):
         value = local[field]
-        require(re.fullmatch(r"[ -~]{1,2048}" if field.startswith("i") else r"[0-9]{1,10}(-[0-9]{1,10})?", value),
-                "Недопустимый параметр AmneziaWG")
-        lines.append(field + "=" + value)
-    lines += ["public_key=" + key(peer["publickey"]), "endpoint=" + str(addr) + ":" + str(int(port)),
-              "allowed_ip=0.0.0.0/0", "persistent_keepalive_interval=" + str(int(peer.get("persistentkeepalive", 25)))]
+        if field in PACKETS:
+            require(re.fullmatch(r"[ -~]{1,2048}", value), "Неверный пакет AmneziaWG " + field)
+        elif field == "headerprotectionkey":
+            lines.append("header_protection_key=" + key(value, "HeaderProtectionKey"))
+            continue
+        elif field in SCALARS:
+            require("-" not in value, "Ожидается одно число AmneziaWG для " + field)
+            interval(field, value)
+        elif field in RANGES:
+            interval(field, value)
+        lines.append(RANGES.get(field, field) + "=" + value)
+
+    require(int(local.get("jmin", 0)) <= int(local.get("jmax", 0)), "Jmin больше Jmax")
+    if "headerprotectionkey" in local:
+        require(all(int(local.get(f"s{i}", 0)) >= 12 for i in range(1, 5)),
+                "С HeaderProtectionKey каждое из S1–S4 должно быть не меньше 12")
+    # Defaults on a new userspace interface are the four message types 1–4.
+    headers = sorted(interval(name, local.get(name, str(i)), 32) for i, name in enumerate(HEADERS, 1))
+    require(all(a[1] < b[0] for a, b in zip(headers, headers[1:])), "Диапазоны H1–H4 пересекаются")
+    keepalive = peer.get("persistentkeepalive", "25")
+    interval("PersistentKeepalive", keepalive)
+    lines += ["public_key=" + key(peer["publickey"], "PublicKey"), "endpoint=" + str(addr) + ":" + str(int(port)),
+              "allowed_ip=0.0.0.0/0", "persistent_keepalive_interval=" + keepalive]
     if "presharedkey" in peer:
-        lines.append("preshared_key=" + key(peer["presharedkey"]))
+        lines.append("preshared_key=" + key(peer["presharedkey"], "PresharedKey"))
     return dict(address=str(interface.ip), endpoint=str(addr), port=int(port), mtu=mtu,
                 uapi=("\n".join(lines) + "\n\n").encode())
 

@@ -2,6 +2,7 @@
 # CI-only disposable Debian guest. Never expose a release key to guest code.
 set -euo pipefail
 bundle=$(realpath "$1")
+transition=$(realpath "$(dirname "$0")/qa-update.in")
 tmp=$(mktemp -d)
 trap 'if [[ -f "$tmp/pid" ]]; then kill "$(cat "$tmp/pid")" || true; fi; rm -rf -- "$tmp"' EXIT
 cd "$tmp"
@@ -14,6 +15,27 @@ export GNUPGHOME=$tmp/keys
 gpg --batch --passphrase '' --quick-generate-key 'Ephemeral QA' ed25519 sign 1d
 gpg --export > marvin.pgp
 gpg --detach-sign -o SHA256SUMS.sig "$bundle/SHA256SUMS"
+# Make a synthetic earlier QA installation of the same Core schema, with
+# different archive bytes and its own ephemeral key. Never sign a release here.
+mkdir -m 700 previous oldkeys
+(
+    cd previous
+    export GNUPGHOME=$tmp/oldkeys
+    cp "$bundle"/{marvin,install.py,Marvin-Forms.cmd} .
+    archive=$(awk 'NR==2 {print $2}' "$bundle/SHA256SUMS")
+    gzip -dc "$bundle/$archive" | gzip -1n > "$archive"
+    jq '.version="0.0.1" | .history=[{"version":"0.0.1"}]' "$bundle/release.json" > release.json
+    sha256sum install.py "$archive" marvin release.json Marvin-Forms.cmd > SHA256SUMS
+    gpg --batch --passphrase '' --quick-generate-key 'Previous QA' ed25519 sign 1d
+    gpg --export > marvin.pgp
+    gpg --batch --detach-sign SHA256SUMS
+)
+hash() { sha256sum "$1" | cut -d' ' -f1; }
+sed -e "s/@OLD_KEY@/$(hash previous/marvin.pgp)/" \
+    -e "s/@OLD_DIGEST@/$(awk 'NR==2 {print $1}' previous/SHA256SUMS)/" \
+    -e "s/@NEW_KEY@/$(hash marvin.pgp)/" -e "s/@NEW_MANIFEST@/$(hash "$bundle/SHA256SUMS")/" \
+    "$transition" > qa-update
+gpg --batch --detach-sign qa-update
 ssh-keygen -q -t ed25519 -N '' -f qa
 printf '#cloud-config\nusers:\n  - name: verifier\n    shell: /bin/bash\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    ssh_authorized_keys:\n      - %s\n' "$(cat qa.pub)" > user-data
 cloud-localds seed user-data
@@ -28,7 +50,8 @@ guest() {
 }
 for _ in {1..100}; do if guest true 2>/dev/null; then break; fi; sleep 3; done
 guest 'cloud-init status --wait' || { tail -50 console; exit 1; }
-tar -cf - marvin.pgp SHA256SUMS.sig -C "$bundle" . | guest 'sudo mkdir /root/kit && sudo tar -xf - -C /root/kit'
+tar -cf - previous | guest 'sudo tar -xf - -C /root'
+tar -cf - marvin.pgp SHA256SUMS.sig qa-update qa-update.sig -C "$bundle" . | guest 'sudo mkdir /root/kit && sudo tar -xf - -C /root/kit'
 guest sudo bash -se <<'GUEST'
 cd /root/kit
 test "$(cat /proc/1/comm)" = systemd
@@ -43,7 +66,30 @@ test ! -e /opt/marvin-server
 mv good release.json
 wizard plan
 test ! -e /opt/marvin-server
-wizard install
+(
+    cd /root/previous
+    sed "s/$digest/$(awk 'NR==2 {print $1}' SHA256SUMS)/" /root/profile > /root/old-profile
+    bash marvin install --profile /root/old-profile
+)
+current=/opt/marvin-server/current
+device_id() {
+    runuser -u marvin -- "$current/python/bin/python3.12" -IB -c 'from pathlib import Path
+from marvin.server.runtime import read_device
+print(read_device(Path("/var/lib/marvin-server/state/core.sqlite")))'
+}
+identity=$(device_id)
+runuser -u marvin -- "$current/marvin-serverctl" policy grant server_read --scope always
+sha256sum /etc/marvin-server/marvin-route /var/lib/marvin-server/state/access-policy.json > /root/upgrade
+if wizard update; then exit 1; fi
+if printf 'no\n' | script -qec 'bash qa-update' /dev/null; then exit 1; fi
+cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp
+printf 'yes\nyes\n' | script -qec 'bash qa-update' /dev/null
+test "$(readlink "$current")" = "$digest"
+cmp marvin.pgp /opt/marvin-server/.installer/release.pgp
+cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp.previous-qa
+test "$(device_id)" = "$identity"
+sha256sum -c /root/upgrade
+echo "QA transition, device_id, route and access policy OK"
 sha256sum /etc/marvin-server/marvin-route > /root/checks
 wizard install
 sha256sum -c /root/checks
@@ -99,9 +145,29 @@ with tempfile.TemporaryDirectory(dir="/root") as folder:
     vpn.CONFIG = Path(folder)
     key = lambda: base64.b64encode(os.urandom(32)).decode()
     path = vpn.CONFIG / "amnezia.conf"
+    header = key()
     path.write_text(f"""[Interface]
 Address=10.1.0.2/32
 PrivateKey={key()}
+Jc=3
+Jmin=15
+Jmax=90
+S1=32
+S2=36
+S3=40
+S4=12
+H1=100-199
+H2=300
+H3=700-745
+H4=4294967294-4294967295
+I1=<b 0xaabb><r 8>
+HeaderProtectionKey={header}
+RekeyAfterTime=110-120
+RekeyTimeout=5
+RejectAfterTime=180-190
+KeepaliveTimeout=10
+MaxHandshakeAttempts=18-20
+ContentPaddingAddition=0-16
 [Peer]
 PublicKey={key()}
 AllowedIPs=0.0.0.0/0
@@ -112,6 +178,24 @@ Endpoint=1.1.1.1:23456
                           stderr=subprocess.DEVNULL) as client:
         try:
             vpn.configure()
+            # Read back from the shipped client without logging key material.
+            with socket.socket(socket.AF_UNIX) as control:
+                control.settimeout(4)
+                control.connect(f"/run/amneziawg/{vpn.AWG}.sock")
+                control.sendall(b"get=1\n\n")
+                with control.makefile("r") as stream:
+                    fields = {}
+                    for row in stream:
+                        if not row.strip():
+                            break
+                        name, value = row.strip().split("=", 1)
+                        fields[name] = value
+            expected = dict(header_protection_key=base64.b64decode(header).hex(), rekey_after_time="110-120",
+                            rekey_timeout="5", reject_after_time="180-190", keepalive_timeout="10",
+                            max_handshake_attempts="18-20", content_padding_addition="0-16", errno="0")
+            for name, value in expected.items():
+                assert fields.get(name) == value, name
+            print("AWG 3.1 export readback OK")
             assert "10.1.0.2" in vpn.ip("address", "show", vpn.AWG)
             vpn.policy()
             vpn.ip("route", "replace", "default", "dev", vpn.AWG, "table", vpn.TABLE)
