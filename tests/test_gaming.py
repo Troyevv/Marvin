@@ -432,9 +432,9 @@ class GamingWire(WireHarness):
                     self.assertEqual(source.counts["decode"], 1)
 
     async def test_stellaris_automatic_history_and_no_bridge(self):
-        source = await self.allow("stellaris")
-        root = source.root / "example"
-        root.mkdir()
+        source = None
+        root = self.root / "stellaris" / "example"
+        root.mkdir(parents=True)
         target = root / "autosave.sav"
         registry = self.g.connections
         registry.stellaris.connect = Mock(side_effect=ValueError("unsupported_version"))
@@ -454,9 +454,12 @@ class GamingWire(WireHarness):
             war={1={start_date="2205.03.01" attackers={{country=0}} defenders={{country=2}}}
                  2={attackers={{country=2}} defenders={{country=1}}}}
             """
-            previous = source.latest
+            previous = source.latest if source else None
             target.write_bytes(archive(meta=meta, gamestate=state))
-            if previous:
+            if source is None:
+                result = await self.command("allow", game_id="stellaris", folder=str(root.parent))
+                source = self.g.get(result["source_id"])
+            else:
                 await self.command("refresh", source_id=source.id)
             await self.wait_for(lambda: source.latest and source.latest != previous and not source.task)
             _, info, guard = self.g.assistant_context("stellaris.exe", 55)

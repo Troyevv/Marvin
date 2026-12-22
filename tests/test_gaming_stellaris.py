@@ -2,8 +2,9 @@
 
 import asyncio
 import json
+import os
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from jsonschema import Draft7Validator
 
@@ -69,6 +70,35 @@ class Transport(unittest.TestCase):
         pipe.transfer = Mock(side_effect=[None, b'{"jsonrpc":"2.0","id":1,"result":{}}\n'])
         with self.assertRaises(ValueError):
             pipe.call("get_status")
+
+    @unittest.skipUnless(os.name == "nt", "Windows named pipe")
+    def test_windows_byte_pipe(self):
+        import _winapi as win
+        from concurrent.futures import ThreadPoolExecutor
+        from multiprocessing.connection import arbitrary_address
+        from marvin.gaming.stellaris_live import pipe
+
+        address = arbitrary_address("AF_PIPE")
+        server = win.CreateNamedPipe(address, win.PIPE_ACCESS_DUPLEX | win.FILE_FLAG_OVERLAPPED,
+                                     0, 1, 65536, 65536, 0, win.NULL)
+        self.addCleanup(win.CloseHandle, server)
+        self.enterContext(patch.object(pipe, "PIPE", address))
+        self.enterContext(patch.object(pipe.psutil.Process, "exe", return_value="stellaris.exe"))
+        self.enterContext(patch.object(pipe, "check_build"))
+        pending = win.ConnectNamedPipe(server, overlapped=True)
+        with Pipe() as client:
+            self.assertEqual(client.pid, os.getpid())
+            pending.GetOverlappedResult(True)
+            with ThreadPoolExecutor(1) as pool:
+                reply = pool.submit(client.call, "get_attention")
+                request, _ = win.ReadFile(server, 4096, overlapped=True)
+                self.assertEqual(win.WaitForSingleObject(request.event, 3000), win.WAIT_OBJECT_0)
+                request.GetOverlappedResult(True)
+                self.assertEqual(json.loads(request.getbuffer())["method"], "get_attention")
+                raw = b'{"jsonrpc":"2.0","id":1,"result":{"paused":true}}\n'
+                write, _ = win.WriteFile(server, raw, overlapped=True)
+                write.GetOverlappedResult(True)
+                self.assertEqual(reply.result(timeout=4), {"paused": True})
 
     def test_catalogue(self):
         self.assertEqual(len(CATALOG), 126)
@@ -181,4 +211,10 @@ class StellarisWire(WireHarness):
                 self.assertEqual(result["state"], expected[decision], result)
                 if decision == "approve":
                     self.assertEqual(result["receipt"]["status"], "applied")
+                    # Wait for the collector to publish this change before selecting the next revision.
+                    async with asyncio.timeout(8):
+                        while registry.stellaris.point.view_revision == args["view_revision"]:
+                            await asyncio.sleep(.05)
+                    clock = await call("query_state", subject="clock")
+                    self.assertTrue(clock["items"][0]["data"]["paused"])
             self.assertEqual(game.orders, [("set_paused", {"paused":True})]*2)

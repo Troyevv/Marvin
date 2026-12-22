@@ -16,7 +16,17 @@ def system_visible(pipe, key):
     return any(row[0] == key and row[5] > 0 for row in rows)
 
 
-def inspect(pipe, method, params, player):
+def inspect(pipe, method, params, player, status):
+    if "leader_id" in params:
+        leaders = pipe.call("get_leaders").get("hired_leaders", [])
+        visible(any(leader["id"] == params["leader_id"] for leader in leaders))
+    if "fleet_id" in params and method != "get_fleets":
+        military = pipe.call("get_military_fleets").get("fleets", [])
+        if not any(f["fleet_id"] == params["fleet_id"] for f in military):
+            civilian = pipe.call("get_civilian_fleets")
+            visible(any(f["fleet_id"] == params["fleet_id"]
+                        for group in ("science_ships", "construction_ships", "colony_ships", "transport_fleets")
+                        for f in civilian.get(group, [])))
     if "planet_id" in params:
         sectors = pipe.call("get_sectors").get("sectors", [])
         visible(any(c.get("planet_id") == params["planet_id"] for s in sectors for c in s["colonies"]))
@@ -28,7 +38,7 @@ def inspect(pipe, method, params, player):
     for field in ("system_id", "center_system_id", "from_system_id", "to_system_id"):
         if field in params:
             visible(system_visible(pipe, params[field]))
-    data = pipe.call(method, **params)
+    data = status if method == "get_status" else pipe.call(method, **params)
     if isinstance(data, list):
         return data
     visible("error" not in data and data.get("success") is not False)

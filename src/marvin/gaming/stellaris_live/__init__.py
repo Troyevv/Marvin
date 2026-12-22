@@ -91,6 +91,7 @@ class Bridge:
         self.identity = self.last = self.date = self.pid = None
         self.point = None
         self.pages = {}
+        self.scopes = {}
 
     def observe(self, pipe, item):
         status, player, date = sample(pipe)
@@ -110,6 +111,8 @@ class Bridge:
                 raise
             old = current(self.reg, item)
             restart = (not old or self.identity != identity or bool(date and self.date and date < self.date))
+            if restart:
+                self.pages.clear()
             values = list(entities(status, date))
             changed = restart or self.last != values
             if changed:
@@ -129,7 +132,8 @@ class Bridge:
             return changed
 
     def check(self, item, point):
-        if not point or not self.identity or self.reg.freshness(item, point)[1] or point.world() != self.point.world():
+        if (not point or not self.identity or item.epoch != self.identity[0]
+                or self.reg.freshness(item, point)[1] or point.world() != self.point.world()):
             raise ValueError("stale_target")
 
     def live(self, pipe, item, point, method):
@@ -137,13 +141,14 @@ class Bridge:
         status, player, date, identity = self.observe(pipe, item)
         if identity != self.identity or date and self.date and date < self.date:
             self.identity = None
+            self.reg.offered.pop(item.id, None)
+            self.reg.health[item.id] = "waiting"
             raise ValueError("stale_target")
         if method not in COMMON and (method in MENU) != (player is None):
             raise ValueError("source_unavailable")
         return status, player, date
 
     def read(self, item, query, generation):
-
         spec = query.stellaris
         method = spec.method
         with self.lock:
@@ -155,8 +160,9 @@ class Bridge:
                 saved = self.pages.get(query.cursor)
                 if not saved or saved[0] != scope or time.monotonic() >= saved[1]:
                     raise ValueError("cursor_expired")
-                _, _, offset, parts, observed, date = saved
+                _, _, offset, parts, observed, date, initial = saved
             else:
+                initial = origin(self.reg, item, point)
                 date = None
                 if method == "catalog" and not spec.params:
                     data = {k: [n for n, v in CATALOG.items() if v["kind"] == k] for k in ("read", "action")}
@@ -169,7 +175,7 @@ class Bridge:
                     with self.connect() as pipe:
                         status, player, date = self.live(pipe, item, point, method)
                         self.reg.authorize(item, "external", generation)
-                        data = perspective.inspect(pipe, rpc, spec.params, player and player["country_id"])
+                        data = perspective.inspect(pipe, rpc, spec.params, player and player["country_id"], status)
                 observed = now()
                 try:
                     parts = list(split(spec.path, resolve_pointer(data, spec.path)))
@@ -186,16 +192,18 @@ class Bridge:
                 cursor = uuid4().hex
                 if len(self.pages) >= 16:
                     self.pages.pop(next(iter(self.pages)))
-                self.pages[cursor] = (scope, time.monotonic()+600, offset+len(selected), parts, observed, date)
+                self.pages[cursor] = (scope, time.monotonic()+600, offset+len(selected), parts, observed, date, initial)
             detail = Detail(method=method, observed=observed, date=date, path=spec.path, offset=offset,
                             total=len(parts), parts=selected)
-            return Page(view="state.v1", origin=origin(self.reg, item, point), items=[], detail=detail, next_cursor=cursor)
+            return Page(view="state.v1", origin=initial, items=[], detail=detail, next_cursor=cursor)
 
     def validate(self, step):
         return validate(step.subject, step.arguments.params, "action")
 
     def intent(self, item, point, step, intent):
         self.check(item, point)
+        if (step.subject in MENU) != (self.date is None):
+            raise ValueError("stale_target")
         return intent.model_copy(update=dict(precondition=sha(point.session + intent.arguments_json),
             caption=CATALOG[step.subject]["title"], summary="Заявка на выполнение в игре"))
 
@@ -212,7 +220,8 @@ class Bridge:
         with self.lock, self.connect() as pipe:
             point = current(self.reg, item)
             status, _, _ = self.live(pipe, item, point, step.subject)
-            if rpc == "resolve_event" and not any(e["window_id"] == params["window_id"] for e in status["pending_events"]):
+            if rpc == "resolve_event" and not any(e.get("window_id") == params["window_id"]
+                                                  for e in status.get("pending_events", [])):
                 raise ValueError("stale_target")
             authorize()
             try:
@@ -222,7 +231,6 @@ class Bridge:
                         field, key = ("is_paused", "paused") if rpc == "set_paused" else ("speed", "speed")
                         if pipe.call("get_status").get(field) != params[key]:
                             raise ValueError("needs_review")
-                        return "applied"
                     return "applied"  # The approved effect is submission of this order.
             except (ValueError, OSError, AttributeError) as exc:
                 raise ValueError("needs_review") from exc

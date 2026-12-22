@@ -149,11 +149,11 @@ class Actions:
         if isinstance(query, Prepare):
             typed = EFFECT.validate_python(query.model_dump(
                 include={"effect","subject","value","arguments"}, exclude_none=True))
+            reg.authorize(item, typed.effect)
             if item.adapter == "stellaris_live":
                 reg.stellaris.validate(typed)
             step = GamingStep(effect=typed.effect, subject=typed.subject,
                               arguments_json=canonical(typed.model_dump()), description=describe(typed))
-            reg.authorize(item, step.effect)
 
             def build(oid, profile, expires):
                 point = current(reg, item)

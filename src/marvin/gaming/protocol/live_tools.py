@@ -179,7 +179,9 @@ def execute(registry, query, *, delivery=True):
             items = (item,) if item and item.permit.external else ()
     scoped = getattr(query, "scope", None)
     if scoped:
-        guard_scope = getattr(getattr(registry, "x4", None), "scopes", {}).get(scoped)
+        owner = "stellaris" if items and items[0].adapter == "stellaris_live" else "x4"
+        scopes = getattr(getattr(registry, owner, None), "scopes", {})
+        guard_scope = scopes.get(scoped)
         if not guard_scope or not items:
             raise ValueError("permission_denied")
         guard_scope(query)
@@ -188,7 +190,7 @@ def execute(registry, query, *, delivery=True):
 
     def guard():
         if scoped:
-            if registry.x4.scopes.get(scoped) is not guard_scope:
+            if scopes.get(scoped) is not guard_scope:
                 raise ValueError("permission_denied")
             guard_scope(query)
         if not registry.active or registry.access.generation(registry.grant) != generation:

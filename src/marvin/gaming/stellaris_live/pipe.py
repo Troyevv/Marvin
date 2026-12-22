@@ -84,7 +84,7 @@ class Pipe:
         if error or not size or payload is not None and size != len(payload):
             raise OSError("pipe_closed")
         if payload is None:
-            return op.getbuffer()
+            return bytes(op.getbuffer())
 
     def call(self, method, **params):
         self.counter += 1

@@ -206,6 +206,7 @@ Window {
                         model: Object.keys(gameDecision.params)
                         Fact {
                             required property string modelData
+                            objectName: "stellarArgument-" + modelData
                             Layout.fillWidth:true
                             glyph:"gaming"
                             label:({paused:"Пауза", speed:"Скорость", name:"Название", overwrite:"Заменить сохранение",

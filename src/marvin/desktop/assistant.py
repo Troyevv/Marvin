@@ -394,7 +394,8 @@ class Turn:
                     return query.model_copy(update={"branch":info["branch"]})
                 return query
 
-            self.live_scopes = module.x4.scopes
+            self.live_scopes = (module.connections.stellaris.scopes if game_id == "stellaris"
+                                else module.x4.scopes)
             self.live_token = info["scope"]
             self.live_scopes[self.live_token] = check
         info["tools"] = list(tools)

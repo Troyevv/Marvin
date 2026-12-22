@@ -14,6 +14,7 @@ TOOLS = {
         m.Games,
         m.GamePage,
         "Discover installed and running games including games without adapters. Select an authorized source_id. "
+        "For live Stellaris use marvin_gaming_list_sources. Save entries describe file capabilities only. "
         "Running is independent of the selected snapshot. No save access is granted by discovery.",
     ),
     "gaming_get_source_status": (
@@ -105,7 +106,7 @@ def register_live(gateway, service):
             if point and not point.complete:
                 limits.append("partial")
             result = Result[output](data=data, meta=dict(source="gaming", source_time=None,
-                observed_at=point.observed if point else None, generated_at=now(),
+                observed_at=data.detail.observed if getattr(data, "detail", None) else point.observed if point else None, generated_at=now(),
                 revision=point.view_revision if point else None, completeness="partial" if limits else "complete",
                 limitations=limits))
             if len(result.model_dump_json().encode()) > 32768:
