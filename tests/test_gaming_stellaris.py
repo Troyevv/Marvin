@@ -4,12 +4,15 @@ import asyncio
 import json
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from jsonschema import Draft7Validator
 
 from test_gaming_platform import Profile, command
 from test_probe import WireHarness
+from marvin.core.operations import GamingStep, canonical
+from marvin.gaming.protocol.stellaris import Command
 from marvin.gaming.protocol.live_tools import Query, History, execute
 from marvin.gaming.stellaris_live import Bridge, CATALOG, validate
 from marvin.gaming.stellaris_live.pipe import Pipe
@@ -25,6 +28,9 @@ class Game:
 
     def __init__(self):
         self.orders = []
+        self.responses = {}
+        self.pending = []
+        self.energy = 90
 
     def __enter__(self):
         return self
@@ -33,14 +39,16 @@ class Game:
         pass
 
     def call(self, method, **params):
+        if method in self.responses:
+            return self.responses[method]
         if method == "get_status":
             return dict(in_game=True, screen="in_game", is_paused=self.paused, speed=2,
-                        date=dict(formatted=self.date), pending_events=[], resources={
-                            "energy": dict(stockpile=90, net=-3, expense=8, income=5)})
+                        date=dict(formatted=self.date), pending_events=self.pending, resources={
+                            "energy": dict(stockpile=self.energy, net=-3, expense=8, income=5)})
         if method == "get_galaxy_overview":
             return dict(player=dict(country_id=0, capital_system_id=self.capital, capital_system="Sol"))
         if method == "get_sectors":
-            return dict(sectors=[dict(colonies=[dict(planet_id=7)])])
+            return dict(sectors=[dict(colonies=[dict(planet_id=7,colony_id=3)])])
         if method == "get_planet_jobs":
             return dict(jobs=[dict(name="researcher", count=3)])
         if method == "get_contacts":
@@ -161,6 +169,168 @@ class Stream(Profile):
             self.query("get_status")
 
 
+    def prepare(self, name, params):
+        step = Command(effect="stellaris_command", subject=name, arguments={"params": params})
+        self.bridge.validate(step)
+        draft = GamingStep(effect=step.effect, subject=name, description=name,
+                           arguments_json=canonical(step.model_dump()))
+        saved = self.bridge.intent(self.item, self.bridge.point, step, draft)
+        return SimpleNamespace(steps=(saved,)), step
+
+    def test_contextual_replacement_is_never_dispatched(self):
+        self.game.pending = [{"kind":"event", "window_id":10}]
+        for method, params, rpc, before, after in [
+            ("cancel_research", {"area":0}, "get_research_state", research("tech_a"), research("tech_b")),
+            ("select_research", {"area":"physics", "tech_key":"tech_c"}, "get_research_state",
+                research("tech_a"), research("tech_b")),
+            ("open_notification", {"index":0}, "get_notifications", notice("Mars"), notice("Earth")),
+            ("open_notification", {"index":0}, "get_notifications", notice("Mars"), []),
+            ("open_alert", {"alert_id":4}, "get_alerts", alert("A"), alert("B")),
+            ("resolve_event", {"window_id":10, "option_index":1}, "get_active_events",
+                event("first"), event("second")),
+            ("resolve_event", {"window_id":10, "option_index":1}, "get_active_events",
+                event("first"), event("first", "Attack")),
+            ("launch_council_agenda", {}, "get_government", agenda("a"), agenda("b")),
+            ("set_council_agenda", {"agenda_key":"c"}, "get_government", agenda("a"), agenda("b")),
+            ("set_monthly_trade", {"order_id":1, "cancel":True}, "get_market", trade("food"), trade("alloys")),
+            ("cancel_terraforming", {"planet_id":7}, "get_terraforming_options", terra("ocean"), terra("hive")),
+            ("start_terraforming", {"planet_id":7,"link_index":3}, "get_terraforming_options",
+                terra("ocean"), terra("hive")),
+            ("set_district_zone", {"planet_id":7,"district_id":5,"slot":0,"zone_key":"new"},
+                "get_available_district_zones", district(9), district(11)),
+            ("build_building", {"planet_id":7, "building_key":"lab"}, "get_buildable_buildings",
+                buildings(1), buildings(2)),
+            ("clear_blocker", {"planet_id":7, "deposit_key":"rock"}, "get_clearable_blockers",
+                blockers(1), blockers(2)),
+            ("embark_all_armies", {"planet_id":7}, "get_planet_armies", armies(1), armies(2)),
+            ("research_anomalies", {"fleet_id":4,"system_id":7}, "get_system", anomalies(1), anomalies(2)),
+            ("cancel_fleet_orders", {"fleet_ids":[5]}, "get_military_fleets", fleet("Mars"), fleet("Earth")),
+            ("collect_data", {"fleet_id":4,"system_id":7}, "get_system",
+                dict(special_projects=[dict(id=3,kind="a")]), dict(special_projects=[dict(id=4,kind="a")])),
+            ("assign_leader", {"leader_id":7,"slot":"council","target_id":3}, "get_government",
+                council(1), council(2)),
+            ("apply_species_template", {"template_species_id":7}, "get_species_modification_info",
+                species("one"), species("two")),
+            ("upgrade_building", {"planet_id":7,"building_id":2}, "get_planet_details",
+                building("a"), building("b")),
+            ("reinforce_fleet", {"fleet_id":5}, "get_fleets", template(9), template(11)),
+            ("upgrade_fleet", {"fleet_id":5}, "get_fleets", template(9), template(11)),
+            ("build_ship", {"system_id":2,"design_id":5}, "get_buildable_ships", yard(6), yard(7)),
+            ("delete_ship_design", {"design_id":5}, "get_ship_designs", designs("A"), designs("B")),
+        ]:
+            with self.subTest(method=method):
+                self.game.responses[rpc] = before
+                plan, step = self.prepare(method, params)
+                self.assertTrue(plan.steps[0].summary)
+                self.game.responses[rpc] = after
+                with self.assertRaisesRegex(ValueError, "stale_target"):
+                    self.bridge.apply(self.item, plan, step, lambda: None)
+                self.assertEqual(self.game.orders, [])
+
+    def test_missing_and_duplicate_targets_cannot_be_prepared(self):
+        for rows in [[], notice("A") + notice("B")]:
+            self.game.responses["get_notifications"] = rows
+            with self.assertRaisesRegex(ValueError, "stale_target"):
+                self.prepare("open_notification", {"index":0})
+        self.game.responses["get_research_state"] = research(None)
+        with self.assertRaisesRegex(ValueError, "stale_target"):
+            self.prepare("cancel_research", {"area":"physics"})
+        self.assertEqual(self.game.orders, [])
+
+    def test_pins_implicit_build_zone_and_ignores_progress(self):
+        zones = self.game.responses["get_buildable_buildings"] = buildings(9)
+        plan, step = self.prepare("build_building", {"planet_id":7,"building_key":"lab"})
+        zones["zones"].append({"zone_id":11,"zone":"other","can_build":True})
+        self.bridge.apply(self.item, plan, step, lambda: None)
+        self.assertEqual(self.game.orders[0][1]["slot_index"], 9)
+        self.assertNotIn("slot_index", step.arguments.params)
+        gov = self.game.responses["get_government"] = agenda("abc")
+        plan, step = self.prepare("launch_council_agenda", {})
+        gov["agenda"]["progress"] = 95
+        self.game.date = "2240.02.02"
+        self.assertTrue(self.collect())
+        self.bridge.apply(self.item, plan, step, lambda: None)
+        self.assertEqual(self.game.orders[1], ("launch_council_agenda", {}))
+
+
+def research(key):
+    return dict(physics=dict(current=dict(is_researching=bool(key), key=key), candidates=[dict(key="tech_c")]))
+
+
+def notice(param):
+    return [dict(index=0, type="battle", title_key="report", param=param, can_click=True)]
+
+
+def alert(title):
+    return [dict(alert_id=4, type="idle", title=title, description="", tooltip="")]
+
+
+def event(key, text="Agree"):
+    return [dict(window_id=10, title="Treaty", event_key=key, description="Details",
+                 options=[dict(index=1, text=text, is_valid=True)])]
+
+
+def agenda(key):
+    return dict(agenda=dict(key=key, progress=50))
+
+
+def trade(resource):
+    return dict(monthly_trades=[dict(order_id=1, resource=resource, action="buy", amount=10, max_unit_price=0)])
+
+
+def terra(key):
+    return dict(current_planet_class="arid", is_terraforming=True, current_process=dict(target_planet_class=key),
+                options=[dict(link_index=3, target_planet_class=key)])
+
+
+def district(zone):
+    return dict(districts=[dict(district_id=5, district_type="city", slots=[dict(slot=0, zone_id=zone, zone="old")])])
+
+
+def buildings(zone):
+    return dict(zones=[dict(zone_id=zone, zone="city", can_build=True)])
+
+
+def blockers(rock):
+    return dict(blockers=[dict(deposit_id=rock, key="rock")])
+
+
+def armies(army):
+    return dict(stationed_armies=[dict(army_id=army, is_defense=False)])
+
+
+def anomalies(planet):
+    return dict(intel=4, planets=[dict(id=planet, anomaly=dict(key="anomaly"))])
+
+
+def fleet(order):
+    return dict(fleets=[dict(fleet_id=5, status=order)])
+
+
+def council(leader):
+    return dict(council_seats=[dict(position_id=3, position_key="science", leader=dict(id=leader))])
+
+
+def species(trait):
+    return dict(species_id=7, key="human", base_species_id=1, current_traits=[dict(key=trait)])
+
+
+def building(key):
+    return dict(districts=[dict(zones=[dict(buildings=[dict(id=2,key=key)])])])
+
+
+def template(design):
+    return dict(fleets=[dict(fleet_id=5, template_id=1, designs=[dict(design_id=design, target_quota=10)])])
+
+
+def yard(base):
+    return dict(starbase_id=base, queue_id=7, buildable=[dict(design_id=5,name="A",ship_size="science")])
+
+
+def designs(name):
+    return dict(designs=[dict(design_id=5, name=name)])
+
+
 class StellarisWire(WireHarness):
     runtime_jobs = True
 
@@ -191,6 +361,40 @@ class StellarisWire(WireHarness):
                 "method":"get_planet_jobs", "params":{"planet_id":7}})))
             state = await call("query_state", schema_id="stellaris.balance.v1")
             self.assertEqual(state["items"][0]["data"]["net"], -3)
+            for i, subject in enumerate(("cancel_research", "open_notification", "cancel_research")):
+                game.responses.update(get_research_state=research("tech_a"), get_notifications=notice("Mars"))
+                params = {"index":0} if i == 1 else {"area":"physics"}
+                listed = await call("list_actions")
+                args = dict(effect="stellaris_command", subject=subject, idempotency_key="context"+str(i),
+                            view_revision=listed["origin"]["view_revision"], arguments={"params":params})
+                plan = await call("prepare_action", **args)
+                oid = plan["operation_id"]
+                self.assertIn("Mars" if i == 1 else "tech_a", self.ops.get(oid).plan.steps[0].summary)
+                if i < 2:
+                    game.responses.update(get_research_state=research("tech_b"), get_notifications=notice("Earth"))
+                    self.assertEqual(plan, await call("prepare_action", **args))
+                else:
+                    game.date = "2240.02.02"
+                    game.energy = 999
+                    game.responses["get_research_state"]["physics"]["current"]["progress"] = 80
+                    game.responses["get_research_state"]["society"] = {"current": {"key":"tech_x"}}
+                    async with asyncio.timeout(8):
+                        while registry.stellaris.point.view_revision == args["view_revision"]:
+                            await asyncio.sleep(.05)
+                self.ops.decide(oid, plan["digest"], True)
+                self.jobs.wake.set()
+                async with asyncio.timeout(8):
+                    while self.ops.get(oid).state in ("approved", "running"):
+                        await asyncio.sleep(.05)
+                result = await call("get_action", operation_id=oid)
+                if i < 2:
+                    self.assertEqual(result["error"], "stale_target", result)
+                    self.assertEqual(game.orders, [])
+                else:
+                    self.assertEqual(result["state"], "succeeded", result)
+                    self.assertEqual(result["receipt"]["status"], "accepted")
+                    self.assertEqual(game.orders, [(subject, params)])
+            game.orders.clear()
             for i, decision in enumerate(("deny", "approve", "timeout", "reload")):
                 listed = await call("list_actions")
                 args = dict(effect="stellaris_command", subject="set_paused", idempotency_key="test"+str(i),

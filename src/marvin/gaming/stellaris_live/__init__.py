@@ -9,12 +9,12 @@ from uuid import uuid4
 from jsonschema import Draft7Validator
 
 from marvin.core.models import now
-from marvin.core.operations import canonical, sha
+from marvin.core.operations import canonical
 from ..protocol.live_tools import Page, origin
 from ..protocol.stellaris import Balance, Detail, EmpireClock
 from ..protocol.stream import Batch, Entity, current, ingest
 from .pipe import Pipe
-from . import perspective
+from . import perspective, targets
 
 CATALOG = json.loads(Path(__file__).with_name("catalog.json").read_text(encoding="utf-8"))
 MENU = {"get_new_game_options", "set_galaxy_settings", "new_game", "load_game", "list_empire_designs",
@@ -34,7 +34,7 @@ def sample(pipe):
     status = pipe.call("get_status")
     if status.get("screen") == "main_menu" and not status.get("quick_start_pending"):
         return status, None, None
-    if (not status.get("in_game") or status.get("observer") or status.get("quick_start_pending")
+    if (not status.get("in_game") or status.get("observer")
             or status.get("screen") != "in_game" or not status.get("date", {}).get("formatted")):
         raise ValueError("source_unavailable")
     player = pipe.call("get_galaxy_overview").get("player")
@@ -201,31 +201,35 @@ class Bridge:
         return validate(step.subject, step.arguments.params, "action")
 
     def intent(self, item, point, step, intent):
-        self.check(item, point)
-        if (step.subject in MENU) != (self.date is None):
-            raise ValueError("stale_target")
-        return intent.model_copy(update=dict(precondition=sha(point.session + intent.arguments_json),
-            caption=CATALOG[step.subject]["title"], summary="Заявка на выполнение в игре"))
+        with self.lock, self.connect() as pipe:
+            status, _, _ = self.live(pipe, item, point, step.subject)
+            proof, summary, _ = targets.resolve(pipe, status, point.session, intent, step)
+        return intent.model_copy(update=dict(precondition=proof,
+            caption=CATALOG[step.subject]["title"], summary=summary))
 
     def authorize(self, item, point, plan, step):
         self.check(item, point)
         if (point.world() != (plan.campaign, plan.branch, plan.session) or point.stream_epoch != plan.stream_epoch
                 or point.revision < plan.revision or step.effect not in origin(self.reg, item, point).actions
-                or plan.steps[0].precondition != sha(point.session + plan.steps[0].arguments_json)):
+                or not plan.steps[0].precondition):
             raise ValueError("stale_target")
 
     def apply(self, item, plan, step, authorize):
         rpc = self.validate(step)
-        params = step.arguments.params
         with self.lock, self.connect() as pipe:
             point = current(self.reg, item)
             status, _, _ = self.live(pipe, item, point, step.subject)
-            if rpc == "resolve_event" and not any(e.get("window_id") == params["window_id"]
-                                                  for e in status.get("pending_events", [])):
+            intent = plan.steps[0]
+            proof, _, params = targets.resolve(pipe, status, point.session, intent, step)
+            if proof != intent.precondition:
                 raise ValueError("stale_target")
             authorize()
             try:
                 reply = pipe.call(rpc, **params)
+                if rpc == "delete_empire_design" and reply.get("deleted") == params["key"]:
+                    return "applied"
+                if rpc == "set_galaxy_settings" and reply.get("changed") == len(params["settings"]):
+                    return "applied"
                 if reply.get("success") is True:
                     if rpc in ("set_paused", "set_speed"):
                         field, key = ("is_paused", "paused") if rpc == "set_paused" else ("speed", "speed")

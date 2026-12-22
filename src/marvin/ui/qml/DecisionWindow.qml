@@ -202,6 +202,12 @@ Window {
                     Txt { Layout.fillWidth:true; strong:true; text:"Игровое действие · "+(dialog.plan.game || "") }
                     Fact { Layout.fillWidth:true; label:"Изменение"; glyph:"gaming"
                         value:gameDecision.stellar ? gameDecision.effect.caption : gameDecision.effect.description || (gameDecision.effect.effect+" · "+gameDecision.effect.subject+" · "+gameDecision.effect.value) }
+                    Fact {
+                        objectName: "stellarTarget"
+                        visible: gameDecision.stellar && !!gameDecision.effect.summary
+                        Layout.fillWidth:true; label:"Цель"; glyph:"gaming"
+                        value:gameDecision.effect.summary || ""
+                    }
                     Repeater {
                         model: Object.keys(gameDecision.params)
                         Fact {
