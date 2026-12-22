@@ -45,6 +45,14 @@ Endpoint=1.1.1.1:1234
         with self.assertRaises(ValueError):
             vpn.rules(cfg | {"lan": "0.0.0.0/0"})
 
+    def test_failed_live_exercise_restores_primary_and_never_grants_readiness(self):
+        with patch.object(vpn, "ip") as command, patch.object(vpn, "save") as save, \
+                patch.object(vpn, "tick", side_effect=[dict(primary=True, reserve=True), {}, dict(active=None)]):
+            with self.assertRaisesRegex(ValueError, "резерв"):
+                vpn.exercise()
+        command.assert_called_with("link", "set", vpn.AWG, "up")
+        save.assert_called_once_with("failover", False)
+
     def test_beelink_requires_both(self):
         parts = wizard.profile(dict(schema=1, profile="beelink"))
         self.assertTrue({"core", "amnezia", "adguard"} <= parts)

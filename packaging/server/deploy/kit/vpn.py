@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from common import require, run, read, save, secret, STATE
+from common import require, run, read, save, secret, atomic
 from install import CONFIG
 
 AWG = "mv-awg"
@@ -98,6 +98,7 @@ table inet marvin_vpn {{
  chain nat {{
   type nat hook postrouting priority srcnat; policy accept;
   ip saddr 169.254.248.2 masquerade
+  oifname {{ "{AWG}", "{AD}" }} meta nfproto ipv4 masquerade
  }}
 }}
 """
@@ -124,7 +125,23 @@ def configure():
     run("sysctl", "-qw", f"net.ipv4.conf.{AWG}.rp_filter=2")
 
 
+def uplink():
+    # Strict reverse-path filtering would drop the outer packet when the
+    # preferred route points into a tunnel. Never relax forwarding globally.
+    routes = json.loads(ip("-j", "route", "show", "table", "main", "default"))
+    for route in routes:
+        device = route.get("dev", "")
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", device) or device in (AWG, AD, ".", ".."):
+            continue
+        path = Path("/proc/sys/net/ipv4/conf") / device / "rp_filter"
+        if path.read_text().strip() == "1":
+            saved = read("rp-filter", {})
+            save("rp-filter", {**saved, device: "1"})
+            path.write_text("2")
+
+
 def policy():
+    uplink()
     # Keep connected networks and the physical route to VPN providers.
     for priority, rule in [
         ("12480", ["fwmark", str(MARK), "lookup", "main"]),
@@ -199,6 +216,7 @@ def tick():
         print("Marvin VPN", before.get("active"), "->", active or "blocked", flush=True)
     result["time"] = time.time()
     save("channels", result)
+    atomic(Path("/run/marvin-vpn-state"), (active or "blocked") + "\n", 0o644)
     return result
 
 
@@ -225,10 +243,21 @@ def application(active):
 
 
 def exercise():
-    # Run an application through each live path before declaring standby usable.
+    """Exercise the actual watchdog and both routes, with the guard still loaded."""
+    save("failover", False)
+    first = tick()
+    require(first["primary"] and first["reserve"], "Перед проверкой нужны два работающих канала")
     try:
-        ip("route", "replace", "default", "via", "169.254.248.2", "dev", AD, "table", TABLE)
-        standby = application(AD)
+        ip("link", "set", AWG, "down")
+        tick()
+        standby = tick()
+        require(standby["active"] == AD and standby["application"], "Не подтверждён выход через резерв")
     finally:
-        ip("route", "replace", "default", "dev", AWG, "table", TABLE)
-    save("failover", standby and application(AWG))
+        ip("link", "set", AWG, "up")
+    for _ in range(5):
+        time.sleep(2)
+        result = tick()
+        if result["active"] == AWG and result["up"] >= 3 and result["reserve"] and result["application"]:
+            save("failover", True)
+            return
+    raise ValueError("Не подтверждён устойчивый возврат на основной канал")

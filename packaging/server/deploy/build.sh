@@ -34,10 +34,11 @@ chmod 0755 "$dist/tunnel-client"
 "$dist/tunnel-client" --version
 bash packaging/server/deploy/awg.sh "$dist"
 cp -R packaging/server/deploy/{admin,kit} "$dist/"
+cp -R packaging/server/n8n "$dist/"
 cp packaging/server/deploy/install.py "$dist/kit/"
 cp packaging/server/deploy/{*.service,ready.py,backup.py,marvin-serverctl} uv.lock "$dist/"
 printf '%s\n' "$revision" > "$dist/REVISION"
-cp packaging/server/deploy/{install.py,marvin} "$out/"
+cp packaging/server/deploy/{install.py,marvin,Marvin-Forms.cmd} "$out/"
 "$python" -IB - "$revision" "$out" <<'PYTHON'
 import json, sys
 from pathlib import Path
@@ -52,4 +53,4 @@ archive="marvin-server-$revision.tar.gz"
 tar -C "$dist" --owner=0 --group=0 --mode='go-w,a+rX' --sort=name --mtime="@$SOURCE_DATE_EPOCH" \
     --exclude='__pycache__' -cf - . | gzip -n > "$out/$archive"
 cd "$out"
-sha256sum install.py "$archive" marvin release.json | tee SHA256SUMS
+sha256sum install.py "$archive" marvin release.json Marvin-Forms.cmd | tee SHA256SUMS

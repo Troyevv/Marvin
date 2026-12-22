@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import fcntl
+import getpass
 import json
 import os
 import platform
@@ -21,6 +22,9 @@ from releases import latest, metadata, version
 
 PACKAGES = {"core": ["ca-certificates", "curl", "passwd", "util-linux", "diffutils", "iproute2"]}
 PACKAGES.update(amnezia=["nftables", "procps", "openssh-server"], adguard=["iptables"])
+PACKAGES.update(docker=["docker.io", "docker-cli", "docker-compose"],
+                n8n=["apache2-bin", "openssl", "openssh-server", "nftables"],
+                desktop=["openssh-server"], tunnel=[])
 OPTIONS = set(PACKAGES) - {"core"}
 BEELINK = set(OPTIONS)
 
@@ -35,12 +39,16 @@ def profile(value):
             and all(isinstance(part, str) and part in OPTIONS for part in parts)
             and (not parts or mode == "custom"), "Неверный профиль или состав")
     files = value.get("files", {})
-    require(isinstance(files, dict) and all(isinstance(path, str) and path.startswith("/")
-            for path in files.values()), "Допустимы только пути к реквизитам")
+    fields = {"email", "password", "form", "owner", "amnezia", "lan", "runtime_key"}
+    require(isinstance(files, dict) and files.keys() <= fields
+            and all(isinstance(path, str) and path.startswith("/")
+                    for path in files.values()), "Допустимы только пути к реквизитам")
     # AdGuard is only a standby.
     selected = {"core"} | (BEELINK if mode == "beelink" else set(parts))
     if "adguard" in selected:
         selected.add("amnezia")
+    if "n8n" in selected:
+        selected.add("docker")
     return selected
 
 
@@ -60,6 +68,26 @@ def choose():
     return {"schema": 1, "profile": "beelink"}
 
 
+def answers(parts):
+    """Only in memory. The persisted selection never contains these fields."""
+    values = {}
+    if "amnezia" in parts and not read("vpn"):
+        print("Подготовьте закрытый экспорт AmneziaWG. После применения потребуется новый вход SSH из LAN.")
+        values["amnezia"] = input("Абсолютный путь к файлу .conf владельца root > ").strip()
+        values["lan"] = input("Подключённая сеть LAN для SSH, например 192.168.1.0/24 > ").strip()
+    if "n8n" in parts and not read("workflow"):
+        print("Для n8n нужны три разных пароля от 12 символов. Используйте буквы обоих регистров и цифры.")
+        for key, prompt in (("email", "Email владельца n8n"), ("password", "Пароль владельца n8n"),
+                            ("form", "Пароль формы для marvin"), ("owner", "Секрет подтверждения Marvin")):
+            values[key] = getpass.getpass(prompt + " > ")
+    if "tunnel" in parts and (not (core.CONFIG / "tunnel.env").exists() or
+                              (core.query("-p", "UnitFileState", core.TUNNEL) != "enabled"
+                               and approved("Заменить реквизиты отключённого туннеля?"))):
+        values["tunnel_id"] = input("Выделенный Tunnel ID Marvin Server > ").strip()
+        values["runtime_key"] = getpass.getpass("Минимальный runtime-ключ туннеля > ")
+    return values
+
+
 def preflight(parts, record, pending):
     require(time.time() > 1754697600 and os.cpu_count(), "Проверьте часы и CPU")
     ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
@@ -77,6 +105,25 @@ def preflight(parts, record, pending):
         for port in (8766, 8767):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", port))
+    if "n8n" in parts and not read("compose"):
+        for port in (5678, 18443, 19443, 18767):
+            with socket.socket() as sock:
+                try:
+                    sock.bind(("0.0.0.0", port))
+                except OSError:
+                    raise ValueError(f"Порт {port} занят до установки n8n") from None
+        if shutil.which("docker") and Path("/run/docker.sock").exists():
+            import workflows
+            require(not run("docker", "ps", "-aq", "--filter",
+                            "label=com.docker.compose.project=" + workflows.PROJECT),
+                    "Обнаружен неуправляемый проект n8n")
+    if "amnezia" in parts and not read("vpn"):
+        import network
+        if shutil.which("nft") and shutil.which("ip"):
+            network.check_conflicts()
+        for service in ("ufw", "firewalld"):
+            require(core.query("-p", "ActiveState", service + ".service") != "active",
+                    "Уже действует межсетевой экран " + service)
     try:
         socket.getaddrinfo("deb.debian.org", 443)
         dns = True
@@ -119,6 +166,33 @@ def status():
 
 def components(config, parts, interactive):
     result = {"core": status(), "components": {name: "skipped" for name in OPTIONS}}
+    import connections
+
+    def attempt(name, action):
+        try:
+            dependencies(PACKAGES[name])
+            result["components"].update(action())
+        except Exception as exc:
+            result["components"][name] = "limited"
+            reason = str(exc) if type(exc) is ValueError else type(exc).__name__
+            if isinstance(exc, subprocess.CalledProcessError):
+                reason = f"{Path(exc.cmd[0]).name} (код {exc.returncode})"
+            if isinstance(exc, FileNotFoundError) and exc.filename:
+                reason = "Отсутствует " + Path(exc.filename).name
+            result[name + "_reason"] = reason
+
+    if "docker" in parts:
+        def docker():
+            run("systemctl", "enable", "--now", "docker.service")
+            run("docker", "compose", "version")
+            if "n8n" in parts:
+                dependencies(PACKAGES["n8n"])
+                image = next(row.split()[1] for row in (core.CURRENT / "n8n/compose.yaml").read_text().splitlines()
+                             if row.strip().startswith("image:"))
+                if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode:
+                    run("docker", "pull", image, timeout=1200)
+            return {"docker": "running"}
+        attempt("docker", docker)
     if "amnezia" in parts:
         import network
         try:
@@ -133,10 +207,29 @@ def components(config, parts, interactive):
             result["vpn_reason"] = str(exc) if type(exc) is ValueError else type(exc).__name__
             if "adguard" in parts:
                 result["components"]["adguard"] = "awaiting_owner"
+    if "desktop" in parts:
+        attempt("desktop", lambda: connections.desktop(interactive))
+    protected = ("amnezia" not in parts or
+                 (result["components"].get("kill_switch") == "running" and result["components"].get("active")))
+    if "n8n" in parts and protected and result["components"]["docker"] == "running":
+        def n8n():
+            import workflows
+            workflows.install(config, interactive)
+            require(json.loads(run("curl", "-fsS", "http://127.0.0.1:8766/readyz"))["n8n"] == "running",
+                    "Не подтверждена готовность провайдера n8n")
+            return {"n8n": "running", "https": "running"}
+        attempt("n8n", n8n)
+    if "tunnel" in parts and protected:
+        attempt("tunnel", lambda: connections.tunnel(config, interactive))
+    for component in parts - {"core"}:
+        if result["components"][component] == "skipped":
+            result["components"][component] = "limited"
+    result["core"] = status()
     result["ready"] = result["core"] == "running" and all(
         result["components"].get(name) == "running" for name in parts - {"core"})
     if "amnezia" in parts:
         result["ready"] &= result["components"].get("kill_switch") == "running"
+        result["ready"] &= result["components"].get("application") == "running"
     if "adguard" in parts:
         result["ready"] &= result["components"].get("failover") == "running"
     if not result["ready"]:
@@ -151,9 +244,26 @@ def apply(args, info, key):
     if record and not pending:
         lifecycle.verify_install(record)
     if args.action == "check":
-        return dict(installed=record, available=info if args.offline else latest(key))
+        try:
+            available = info if args.offline else latest(key)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return dict(installed=record, available=None, ready=False,
+                        reason="Не удалось проверить подписанный канал Linux. Установка сохранена.")
+        return dict(installed=record, available=available)
     if args.action == "status":
         result = dict(installed=record, core=status(), pending=pending)
+        if read("compose"):
+            result["n8n"] = json.loads(run("curl", "-fsS", "http://127.0.0.1:8766/readyz"))["n8n"]
+        if record and "tunnel" in record["components"]:
+            import connections
+            try:
+                result["polling"] = connections.polling(connections.health())
+                result["delivery"] = "running" if read("delivery") == connections.instance()["instance_id"] else "awaiting_owner"
+            except (KeyError, OSError, ValueError, subprocess.SubprocessError):
+                result["polling"] = "limited"
+        if record and "desktop" in record["components"]:
+            import connections
+            result["desktop_connected"] = connections.asyncio.run(connections.connected())
         if read("vpn"):
             import network
             result["vpn"] = network.report()
@@ -170,19 +280,33 @@ def apply(args, info, key):
                     require(approved("Отключить VPN и разрешить прямой выход в Интернет?"), "Отмена")
                     network.uninstall()
                 require(not keep or not purge, "Очистка данных требует отключения VPN")
+            if read("compose", {}).get("started"):
+                import workflows
+                workflows.remove(purge)
             return dict(snapshot=lifecycle.remove(record, purge, keep_code=bool(read("vpn"))))
         if args.action == "backup":
             require(approved("Остановить службы для снимка?"), "Отмена")
             resume = core.pause_tunnel()
             core.ctl("stop", core.SERVER)
             try:
-                return dict(snapshot=lifecycle.backup())
+                snapshot = lifecycle.backup()
+                if read("compose", {}).get("started"):
+                    import workflows
+                    snapshot["n8n"] = workflows.snapshot()
+                    save("snapshot", snapshot)
+                return dict(snapshot=snapshot)
             finally:
                 core.activate(resume)
         snapshot = json.loads(secret(args.snapshot)) if args.snapshot else read("snapshot")
         require(snapshot and approved(f"Вернуть {snapshot}? Позднейшие записи будут потеряны."), "Отмена")
         if args.action == "emergency":
             require(approved("Внешний ключ отозван? Закрыть права и заменить маршрутный ключ?"), "Отмена")
+        if snapshot.get("n8n"):
+            require(approved("Остановить n8n и вернуть проверенную копию тома? Новые исполнения будут потеряны."),
+                    "Отмена восстановления")
+            import workflows
+            core.ctl("disable", "--now", core.TUNNEL)
+            workflows.restore(snapshot["n8n"])
         return dict(report=lifecycle.recover("full" if args.action == "emergency" else "sqlite", snapshot))
 
     interactive = not args.profile
@@ -212,6 +336,9 @@ def apply(args, info, key):
     if interactive:
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         require(approved("Установить указанные пакеты и службы с автозапуском?"), "Отмена")
+        # Do not let an incomplete optional component leak fields into the
+        # automation profile, release record, plan, exceptions or subprocesses.
+        config = dict(config, answers=answers(parts))
     else:
         require(config.get("confirm") == info["digest"], "Для согласия укажите confirm с digest поставки")
     core.directory(core.BASE, 0, 0o755, True)
@@ -221,8 +348,15 @@ def apply(args, info, key):
         save("pending", info["digest"])
         dependencies(PACKAGES["core"])
         archive = Path(f"marvin-server-{info['revision']}.tar.gz")
+        if read("compose", {}).get("started") and args.action in ("update", "rollback"):
+            import workflows
+            workflows.snapshot()
         with tempfile.TemporaryDirectory(dir=core.BASE) as work:
-            core.install(archive, info["digest"], Path(work), revision=info["revision"], interactive=interactive)
+            if record and record["digest"] == info["digest"] and not pending and status() == "running":
+                tree = core.unpack(archive, info["digest"], Path(work))
+                core.stage(tree, info["digest"])
+            else:
+                core.install(archive, info["digest"], Path(work), revision=info["revision"], interactive=interactive)
         selection = {k: v for k, v in config.items() if k in ("schema", "profile", "components")}
         result = dict(info, selection=selection, components=sorted(parts),
                       uids={user: pwd.getpwnam(user).pw_uid for user in ("marvin", "marvin-tunnel")})
@@ -262,6 +396,10 @@ def main(argv):
                 key = Path("marvin.pgp")
             info = metadata(Path("."), key)
             if args.profile:
+                # The child processes also inherit fd 1. Reserve the original
+                # descriptor for exactly one machine-readable result.
+                output = os.fdopen(os.dup(1), "w", encoding="utf-8")
+                os.dup2(2, 1)
                 stack.enter_context(contextlib.redirect_stdout(sys.stderr))
             elif args.action not in ("check", "status", "plan"):
                 require(sys.stdin.isatty() and sys.stdout.isatty() and

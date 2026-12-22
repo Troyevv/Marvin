@@ -68,14 +68,19 @@ def approved(question):
     return input(question + " [да/yes, Enter — нет] > ").strip().casefold() in {"да", "yes"}
 
 
+def verify_managed(path, mode=0o600):
+    private_path(path)
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and not info.st_uid
+            and info.st_mode == stat.S_IFREG | mode and read("files", {}).get(str(path)) == digest(path),
+            f"Чужой или изменённый файл {path}")
+
+
 def managed(path, content, mode=0o600):
     private_path(path)
     owners = read("files", {})
     if os.path.lexists(path):
-        info = path.lstat()
-        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and not info.st_uid
-                and info.st_mode == stat.S_IFREG | mode and owners.get(str(path)) == digest(path),
-                f"Чужой или изменённый файл {path}")
+        verify_managed(path, mode)
         if path.read_bytes() == content.encode():
             return
     atomic(path, content, mode)

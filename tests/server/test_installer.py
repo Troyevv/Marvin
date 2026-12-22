@@ -27,10 +27,10 @@ class InstallerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work, patch.object(releases, "run") as verify:
             root = Path(work)
             sha = "a" * 40
-            names = ["install.py", f"marvin-server-{sha}.tar.gz", "marvin", "release.json"]
+            names = ["install.py", f"marvin-server-{sha}.tar.gz", "marvin", "release.json", "Marvin-Forms.cmd"]
             for name in names:
                 (root / name).write_text(name)
-            (root / names[-1]).write_text(json.dumps(dict(platform="debian13-amd64", format=1,
+            (root / names[3]).write_text(json.dumps(dict(platform="debian13-amd64", format=1,
                 revision=sha, version="1.0.0", history=[dict(version="1.0.0")])))
             (root / "SHA256SUMS").write_text("".join(f"{digest(root / n)}  {n}\n" for n in names))
             self.assertEqual(releases.metadata(root, "qa")["revision"], sha)

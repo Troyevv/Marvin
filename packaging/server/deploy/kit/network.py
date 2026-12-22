@@ -104,12 +104,10 @@ def install(config, interactive, parts):
     if not cfg:
         check_conflicts()
         files = config.get("files", {})
-        path = files.get("amnezia") or (input("Закрытый экспорт AmneziaWG .conf (абсолютный путь) > ")
-                                        if interactive else "")
+        path = files.get("amnezia") or config.get("answers", {}).get("amnezia", "")
         data = secret(path)
         fields = vpn.parse(data)
-        lan = vpn.lan_network(input("Сеть LAN для SSH (например 192.168.1.0/24) > ") if interactive
-                              else secret(files["lan"]))
+        lan = vpn.lan_network(config["answers"]["lan"] if interactive else secret(files["lan"]))
         require(any(route.get("dst") == lan for route in json.loads(vpn.ip("-j", "route"))),
                 "LAN не совпадает с подключённой сетью")
         require(interactive and approved(f"Оставить LAN {lan}, закрыть внешний IPv4, IPv6 и DNS вне VPN?"),
@@ -128,6 +126,7 @@ def install(config, interactive, parts):
     install_units(cfg)
     confirm = not read("ssh-confirmed")
     if confirm:
+        ctl("enable", "--now", "ssh.service")
         start = int(time.time()) + 1
         run("systemd-run", "--unit=marvin-recover", "--collect", "--on-active=180s", *COMMAND.split(), "rollback")
     ctl("enable", "--now", GUARD)
@@ -145,9 +144,13 @@ def install(config, interactive, parts):
     if not result["reserve"] and cfg["authorized"]:
         time.sleep(6)
         result = vpn.tick()
-    if result["primary"] and result["reserve"] and not read("failover"):
-        vpn.exercise()
-    ctl("enable", "--now", WATCH)
+    try:
+        if result["primary"] and result["reserve"] and not read("failover") and interactive:
+            if approved("Проверить отказ Amnezia и возврат? Текущие внешние соединения могут оборваться."):
+                ctl("stop", WATCH, "marvin-watch.service")
+                vpn.exercise()
+    finally:
+        ctl("enable", "--now", WATCH)
     return result
 
 
@@ -156,6 +159,7 @@ def report():
     recent = 0 <= time.time() - state.get("time", 0) < 90
     guarded = "table inet marvin_vpn" in run("nft", "list", "tables")
     return dict(kill_switch="running" if guarded else "error",
+                application="running" if recent and state.get("application") else "limited",
                 amnezia="running" if recent and state.get("primary") else "limited",
                 adguard="running" if recent and state.get("reserve") else "awaiting_owner",
                 failover="running" if recent and read("failover") and state.get("application") else "limited",
@@ -186,10 +190,21 @@ def uninstall():
         run("ip", "netns", "del", vpn.NS)
         for option in ("-i", "-o"):
             subprocess.run(["iptables", "-D", "DOCKER-USER", option, vpn.AD, "-j", "ACCEPT"], capture_output=True)
+    resolver = Path("/etc/netns") / vpn.NS / "resolv.conf"
+    if str(resolver) in inventory and resolver.exists():
+        from common import verify_managed
+        verify_managed(resolver, 0o644)
+        resolver.unlink()
     for priority in range(12479, 12486):
         if vpn.ip("rule", "show", "pref", str(priority)):
             vpn.ip("rule", "del", "pref", str(priority))
-    vpn.ip("route", "flush", "table", vpn.TABLE)
+    for device, original in read("rp-filter", {}).items():
+        path = Path("/proc/sys/net/ipv4/conf") / device / "rp_filter"
+        if path.exists() and path.read_text().strip() == "2":
+            path.write_text(original)
+    Path("/run/marvin-vpn-state").unlink(missing_ok=True)
+    if vpn.TABLE in vpn.ip("route", "show", "table", "all"):
+        vpn.ip("route", "flush", "table", vpn.TABLE)
     run("nft", "destroy", "table", "inet", "marvin_vpn")
     ctl("daemon-reload")
     (STATE / "vpn").unlink()
