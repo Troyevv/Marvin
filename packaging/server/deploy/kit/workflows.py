@@ -1,6 +1,5 @@
 """Private, pinned Compose project and P2 onboarding. Never retry an uncertain POST."""
 import base64
-import getpass
 import ipaddress
 import json
 import os
@@ -306,19 +305,18 @@ def install(config, interactive):
     tls.certificates()
     tls.configure_proxy()
     if not read("workflow"):
-        def ask(key, message):
+        def ask(key):
             path = config.get("files", {}).get(key)
             if path:
                 return secret(path)
             require(interactive, "Нужен закрытый файл " + key)
-            return getpass.getpass(message + " > ")
+            return config["answers"][key]
 
         values = read("tokens")
         if not values:
             values = {name: secrets.token_hex(32) for name in ("manage-read", "manage-propose", "webhook-echo_report")}
             save("tokens", values)
-        values.update(email=ask("email", "Email владельца n8n"), password=ask("password", "Пароль владельца n8n"),
-                      form=ask("form", "Отдельный пароль формы для marvin"), owner=ask("owner", "Секрет подтверждения Marvin"))
+        values.update({key: ask(key) for key in ("email", "password", "form", "owner")})
         require(len({values[key] for key in ("form", "password", "owner")}) == 3 and
                 all(len(values[key]) >= 12 for key in ("form", "password", "owner")), "Нужны три разных пароля от 12 символов")
         setup(host, peer, values)

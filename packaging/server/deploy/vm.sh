@@ -78,6 +78,9 @@ rc=0
 wizard install > /root/result || rc=$?
 cat /root/result
 test "$rc" = 2
+grep -Fq '"n8n_reason": "Нужно подтверждение доверия на клиенте"' /root/result
+grep -Fq '"desktop_connected": "awaiting_owner"' /root/result
+nft list table inet marvin_workflow | grep -q 'tcp dport 18767 drop'
 test -s /opt/marvin-server/.installer/provisioned
 systemctl is-active marvin-forms
 test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert /etc/marvin-server/marvin-ca.crt -4 https://forms.marvin.localhost:19443/rest/settings)" = 403

@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import fcntl
+import getpass
 import json
 import os
 import platform
@@ -63,6 +64,24 @@ def choose():
                 "components": [part for part in sorted(OPTIONS) if approved("Добавить " + part + "?")]}
     require(BEELINK and answer == "3", "Неизвестный профиль")
     return {"schema": 1, "profile": "beelink"}
+
+
+def answers(parts):
+    """Only in memory. The persisted selection never contains these fields."""
+    values = {}
+    if "amnezia" in parts and not read("vpn"):
+        print("Подготовьте закрытый экспорт AmneziaWG. После применения потребуется новый вход SSH из LAN.")
+        values["amnezia"] = input("Абсолютный путь к файлу .conf владельца root > ").strip()
+        values["lan"] = input("Подключённая сеть LAN для SSH, например 192.168.1.0/24 > ").strip()
+    if "n8n" in parts and not read("workflow"):
+        print("Для n8n нужны три разных пароля от 12 символов. Используйте буквы обоих регистров и цифры.")
+        for key, prompt in (("email", "Email владельца n8n"), ("password", "Пароль владельца n8n"),
+                            ("form", "Пароль формы для marvin"), ("owner", "Секрет подтверждения Marvin")):
+            values[key] = getpass.getpass(prompt + " > ")
+    if "tunnel" in parts and not (core.CONFIG / "tunnel.env").exists():
+        values["tunnel_id"] = input("Выделенный Tunnel ID Marvin Server > ").strip()
+        values["runtime_key"] = getpass.getpass("Минимальный runtime-ключ туннеля > ")
+    return values
 
 
 def preflight(parts, record, pending):
@@ -313,6 +332,9 @@ def apply(args, info, key):
     if interactive:
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         require(approved("Установить указанные пакеты и службы с автозапуском?"), "Отмена")
+        # Do not let an incomplete optional component leak fields into the
+        # automation profile, release record, plan, exceptions or subprocesses.
+        config = dict(config, answers=answers(parts))
     else:
         require(config.get("confirm") == info["digest"], "Для согласия укажите confirm с digest поставки")
     core.directory(core.BASE, 0, 0o755, True)

@@ -104,12 +104,10 @@ def install(config, interactive, parts):
     if not cfg:
         check_conflicts()
         files = config.get("files", {})
-        path = files.get("amnezia") or (input("Закрытый экспорт AmneziaWG .conf (абсолютный путь) > ")
-                                        if interactive else "")
+        path = files.get("amnezia") or config.get("answers", {}).get("amnezia", "")
         data = secret(path)
         fields = vpn.parse(data)
-        lan = vpn.lan_network(input("Сеть LAN для SSH (например 192.168.1.0/24) > ") if interactive
-                              else secret(files["lan"]))
+        lan = vpn.lan_network(config["answers"]["lan"] if interactive else secret(files["lan"]))
         require(any(route.get("dst") == lan for route in json.loads(vpn.ip("-j", "route"))),
                 "LAN не совпадает с подключённой сетью")
         require(interactive and approved(f"Оставить LAN {lan}, закрыть внешний IPv4, IPv6 и DNS вне VPN?"),

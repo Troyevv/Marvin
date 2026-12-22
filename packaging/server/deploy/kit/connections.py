@@ -1,7 +1,6 @@
 """Owner-authorized external routes. Distinguish polling from observed responses."""
 import asyncio
 from datetime import datetime, timezone
-import getpass
 import json
 import re
 import socket
@@ -65,10 +64,10 @@ def tunnel(config, interactive):
     if not enabled:
         require(interactive, "Вход закрыт до решения владельца")
         if not (core.CONFIG / "tunnel.env").exists():
-            tid = input("Выделенный Tunnel ID Marvin Server > ").strip()
+            tid = config["answers"]["tunnel_id"]
             require(re.fullmatch("tunnel_[a-zA-Z0-9_-]{1,128}", tid), "Нужен выделенный tunnel ID")
             path = config.get("files", {}).get("runtime_key")
-            key = secret(path) if path else getpass.getpass("Минимальный runtime-ключ туннеля > ")
+            key = secret(path) if path else config["answers"]["runtime_key"]
             require(re.fullmatch(r"[!-~]{16,4096}", key) and key.encode() != core.private(core.ROUTE)[0],
                     "Нужен отдельный runtime-ключ")
             managed(core.CONFIG / "control-plane", key)
