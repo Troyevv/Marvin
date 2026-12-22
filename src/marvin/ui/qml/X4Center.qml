@@ -353,20 +353,23 @@ ColumnLayout {
         }
         Tabs {
             visible:!host.pickKind; Layout.fillWidth:true; tabHeight:36
-            labels:["Внимание","Флот","Станции","Торговля","Приказы"]
-            counts:[center.info.issues?.length || null]
+            labels:["Внимание","Флот","Станции","Снабжение","Торговля","Приказы"]
+            counts:[center.info.issues?.length || null,null,null,center.info.supply?.length || null]
             selected:center.section
             onPick:i => center.section = i
         }
         ColumnLayout {
             Layout.fillWidth:true; visible:!host.pickKind; spacing:11
-            Note { visible:center.section === 3; text:"Предложения для первого корабля в зоне радара и обмен со своими станциями. Сделки по рыночной цене закрыты." }
+            Note { visible:center.section === 3 && observations.count > 0
+                text:"Оценка для выбранных объектов без резервирования. Для каждого товара берём наибольший дефицит одной партии на станции. Корабль учитывается один раз." }
+            Note { visible:center.section === 4; text:"Предложения для первого корабля в зоне радара и обмен со своими станциями. Сделки по рыночной цене закрыты." }
             Note { visible:!observations.count
                 text:["В выборке нет известных причин простоя.","В выборке нет кораблей.","В выборке нет станций.",
+                      "В выборке нет измеренных дефицитов. Выберите станцию и простаивающий модуль.",
                       "В выборке нет предложений. Проверьте корабль и товар.","Нет доступных записей о приказах."][center.section] }
             Repeater {
                 id:observations
-                model:center.info[["issues","ships","stations","offers","history"][center.section]] || []
+                model:center.info[["issues","ships","stations","supply","offers","history"][center.section]] || []
                 ColumnLayout {
                     required property var modelData
                     required property int index

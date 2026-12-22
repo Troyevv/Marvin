@@ -20,7 +20,9 @@ from marvin.ui.panel import RuntimePanel
 
 def capture(directory, profile):
     directory.mkdir(parents=True, exist_ok=True)
-    station = dict(name="Штаб-квартира", sector="Край еретиков", code="KBM-359", schema_id="x4.station.v1", station_id="2")
+    hold = dict(transport="solid", capacity_m3=3000, free_m3=500)
+    station = dict(name="Штаб-квартира", sector="Край еретиков", code="KBM-359", schema_id="x4.station.v1",
+                   station_id="2", owned=True, storage=[hold])
     module = dict(schema_id="x4.production_module.v1", name="Исследовательский модуль",
                   module_id="11", station_id="2", ordinal=1, state="waitingforresources", cause="resources", inputs=[
                       dict(ware_id="ore", ware_name="Руда", quantity=120, available=45)])
@@ -30,7 +32,8 @@ def capture(directory, profile):
         module, module | dict(module_id="209813", name="Энергоэлементы", ordinal=2, cause="unknown", state="producing"),
         ship, ship | dict(ship_id="4", code="VCA-203", sector="Аргон Прайм"),
         dict(schema_id="x4.ambient.v1", balance_text="12 453 000 Cr", ships=24, stations=3)],
-        {"1":dict(docking=[dict(station_id="2", possible=True),dict(station_id="3", possible=False)])})
+        {"1":dict(ship, owned=True, occupied=False, storage=[hold],
+                  docking=[dict(station_id="2", possible=True),dict(station_id="3", possible=False)])}, True)
     game = dict(game_id="x4", title="X4: Foundations", profile_state="available", running=True, installed=True)
     info = dict(**state, live=True, verified=True, enabled=True, testing=True, observed=datetime.now(UTC).isoformat(),
                 headline="На связи", root="D:/SteamLibrary/steamapps/common/X4 Foundations", version="1.1.3",
@@ -123,6 +126,8 @@ def capture(directory, profile):
             frame("overview",window)
             center.setProperty("section",1)
             frame("docking",window)
+            center.setProperty("section",3)
+            frame("supply",window)
             center.setProperty("section",0)
             observe = visual(window.contentItem(), "x4Observe")
             click(observe)

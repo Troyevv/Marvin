@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 from ..protocol.connections import Binding
 from ..protocol.live_tools import StatePage, origin
 from ..protocol.stream import Point
-from ..protocol.x4 import Cargo, DetailQuery, Order, Production, Quote, Ship, Station, Stockpile, TradeRule
+from ..protocol.x4 import Cargo, DetailQuery, Order, Production, Quote, Ship, Station, Stockpile, SupplyQuery, TradeRule
+from .supply import Allocation, stock
 
 
 @dataclass
@@ -49,10 +50,55 @@ def validate(detail, stream, rows):
         raise ValueError("x4_incomplete")
 
 
+def supply(manager, item, request, generation, anchor):
+    goals = request.x4.goals
+    if (item.target.stream != "control" or request.schema_id or request.cursor
+            or sum(len(g.ship_ids) for g in goals) > 4
+            or len({(g.destination_station_id, g.ware_id) for g in goals}) != len(goals)):
+        raise ValueError("invalid_argument")
+    # Validate the whole request before the first addressed poll.
+    routes, floors = [], {}
+    for goal in goals:
+        floor = floors.setdefault((goal.station_id, goal.ware_id), goal.keep)
+        if floor != goal.keep or len(set(goal.ship_ids)) != len(goal.ship_ids):
+            raise ValueError("invalid_argument")
+        route = {}
+        for key in goal.ship_ids:
+            detail = DetailQuery(kind="detail", ship_id=key, station_id=goal.station_id,
+                                 destination_station_id=goal.destination_station_id, ware_id=goal.ware_id)
+            detail.selection("control")
+            route[key] = detail
+        routes.append(route)
+
+    allocation = Allocation()
+    results = []
+    for goal, route in zip(goals, routes):
+        observations = {}
+        counts = []
+        for key, detail in route.items():
+            manager.check_world(item, anchor)
+            for right in ("collect", "local", "external"):
+                manager.service.connections.authorize(item, right, generation)
+            page = query(manager, item, request.model_copy(update={"x4": detail}), generation, anchor)
+            rows = [r.model_dump() for r in page.x4_details]
+            observations[key] = rows
+            inventory = stock(rows, goal.destination_station_id, goal.ware_id)
+            if inventory:
+                counts.append(inventory["quantity"])
+        # Sequential samples are not atomic. Never budget against a lower earlier balance.
+        current = max(counts) if len(counts) == len(route) else None
+        results.append(allocation.plan(goal, observations, current))
+    # The last ship's revision cannot describe the whole plan.
+    provenance = page.origin.model_copy(update={"view_revision": None, "actions": [], "complete": False})
+    return StatePage(view="state.v1", origin=provenance, items=[], next_cursor=None, x4_supply=results)
+
+
 def query(manager, item, query, generation, anchor):
     reg = manager.service.connections
     if query.subject or query.cursor and isinstance(query.x4, DetailQuery):
         raise ValueError("invalid_argument")
+    if isinstance(query.x4, SupplyQuery):
+        return supply(manager, item, query, generation, anchor)
     if not isinstance(query.x4, DetailQuery):
         if query.schema_id:
             raise ValueError("invalid_argument")

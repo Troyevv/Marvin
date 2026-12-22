@@ -125,11 +125,39 @@ class X4Peer(unittest.TestCase):
 
 
 class Telemetry(unittest.TestCase):
+    def test_supply_prefers_onboard_and_shares_space_between_wares(self):
+        from marvin.gaming.protocol.x4 import SupplyGoal
+        from marvin.gaming.x4_live.supply import Allocation
+        allocation = Allocation()
+        goal = SupplyGoal(station_id="3", destination_station_id="2", ship_ids=["4", "5", "6"],
+                          ware_id="ore", target_stock=10)
+
+        def loaded(key, ware):
+            return [dict(schema_id="x4.ship.v1", ship_id=key, owned=True, pilot=True, occupied=False,
+                         docking=[dict(station_id="2", possible=True)]),
+                    dict(schema_id="x4.station.v1", station_id="2", owned=True,
+                         storage=[dict(transport="solid", free_m3=22)]),
+                    dict(schema_id="x4.station.v1", station_id="3", owned=True),
+                    dict(schema_id="x4.cargo.v1", container_id=key, ware_id=ware, quantity=12, reserved=1),
+                    dict(schema_id="x4.trade_offer.v1", exchange=True, ship_id=key, station_id="2",
+                         ware_id=ware, quantity=11, side="sell", available=True, volume_m3=2, transport="solid")]
+
+        observations = {key:loaded(key, "ore") for key in goal.ship_ids}
+        observations["4"].pop(3)
+        observations["5"].append(dict(schema_id="x4.ship_order.v1", ship_id="5"))
+        busy, delivery, empty = allocation.plan(goal, observations, 0).candidates
+        self.assertEqual((busy.reason, empty.reason), ("busy", "covered"))
+        self.assertEqual(delivery.next_leg.arguments.from_id, "6")
+        self.assertEqual(delivery.next_leg.arguments.to_id, "2")
+        other = goal.model_copy(update=dict(ware_id="silicon", ship_ids=["4"]))
+        self.assertEqual(allocation.plan(other, {"4":loaded("4", "silicon")}, 0).unallocated, 9)
+
     def test_supply_estimate_is_bounded_and_only_for_own_exchange(self):
         from marvin.gaming.x4_live.overview import compact
         ship = Peer().call("sample", {}, Peer.session)["control"][0]
         ship["docking"].append(dict(station_id="3", possible=True))
-        site = dict(schema_id="x4.station.v1", station_id="2", name="Штаб", owned=True)
+        site = dict(schema_id="x4.station.v1", station_id="2", name="Штаб", owned=True,
+                    storage=[dict(transport="solid", capacity_m3=90, free_m3=40)])
         module = dict(schema_id="x4.production_module.v1", station_id="2", module_id="11", name="Исследования",
                       cause="resources", state="waitingforresources", inputs=[dict(ware_id="ore",quantity=20,available=4)])
         donor = dict(schema_id="x4.station_stock.v1", container_id="3", ware_id="ore", quantity=8, reserved=3)
@@ -138,7 +166,8 @@ class Telemetry(unittest.TestCase):
         rows = [ship, site, site | dict(station_id="3", name="Склад"), module, donor, offer]
 
         def note():
-            return compact(rows, {ship["ship_id"]:ship}, True)["issues"][0]["note"]
+            view = compact(rows, {ship["ship_id"]:ship}, True)
+            return view["issues"][0]["note"] + "".join(card["note"] for card in view["supply"])
 
         self.assertIn("не хватает 16", note())
         self.assertIn("Погрузка до 5", note())
@@ -574,6 +603,59 @@ class X4Gateway(WireHarness):
             while registry.health.get(sid) != "ready":
                 await asyncio.sleep(.05)
         return command, registry, selector
+
+    async def test_supply_priority_over_signed_probes(self):
+        class Network(Peer):
+            delivered = 0
+
+            def call(self, op, args, session):
+                assert op == "sample"
+                data = super().call(op, args, session)
+                target = args.get("target")
+                if not target:
+                    return data
+                ship, = target["ships"]
+                donor, dest = target["stations"]
+                hold = dict(transport="solid", capacity_m3=100, free_m3=22)
+                rows = [dict(schema_id="x4.ship.v1", ship_id=ship, name="M", pilot=True, owned=True, occupied=False,
+                             storage=[hold], docking=[dict(station_id=i, possible=True) for i in (donor, dest)])]
+                for site, count in ((donor, 24), (dest, self.delivered)):
+                    rows.append(dict(schema_id="x4.station.v1", station_id=site, name="S", owned=True, storage=[hold]))
+                    rows.append(dict(schema_id="x4.station_stock.v1", container_id=site, ware_id="ore",
+                                     quantity=count, transport="solid", reserved=3, volume_m3=2))
+                rows.append(dict(schema_id="x4.trade_offer.v1", offer_id="400", exchange=True, available=True,
+                                 station_id=donor, ship_id=ship, name="S", side="buy", ware_id="ore",
+                                 quantity=30, transport="solid", volume_m3=2, unit_price=None))
+                data["control"].extend(rows)
+                data.update(targeted=True, details=rows)
+                return data
+
+        game = Network()
+        command, reg, selector = await self.setup_peer(game, "x4_queue_transfer")
+        goal = dict(station_id="10", destination_station_id="11", ship_ids=["41"], ware_id="ore",
+                    target_stock=16, keep=5)
+        other = dict(goal, destination_station_id="12", ship_ids=["41", "42"])
+        async with self.connect() as peer:
+            async def plan(*goals):
+                return await peer.call_tool("marvin_gaming_query_state",
+                                            dict(**selector, x4=dict(kind="supply", goals=list(goals))))
+
+            self.assertTrue((await plan(goal, goal)).isError)
+            self.assertTrue((await plan(goal, dict(other, ship_ids=["41", "42", "43", "44"]))).isError)
+            reply = await plan(goal, other)
+            self.assertFalse(reply.isError, reply.content)
+            self.assertIsNone(reply.structuredContent["data"]["origin"]["view_revision"])
+            first, second = reply.structuredContent["data"]["x4_supply"]
+            self.assertEqual(first["unallocated"], 5)
+            self.assertEqual(second["candidates"][0]["reason"], "allocated")
+            leg = second["candidates"][1]["next_leg"]
+            self.assertEqual(leg["arguments"], dict(from_id="10", to_id="42", ware_id="ore", quantity=5))
+            game.delivered = 16
+            refreshed = await plan(goal)
+            self.assertEqual(refreshed.structuredContent["data"]["x4_supply"][0]["candidates"][0]["reason"], "covered")
+            command("permit", **selector, right="external", enabled=False)
+            self.assertTrue((await plan(goal)).isError)
+        self.assertEqual(game.writes, 0)
 
     async def test_property_to_confirmed_docking(self):
         import asyncio

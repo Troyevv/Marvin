@@ -4,7 +4,8 @@ from pathlib import Path
 import time
 
 from ..protocol.stream import checkpoint
-from ..protocol.x4 import EFFECTS
+from ..protocol.x4 import EFFECTS, SupplyGoal
+from .supply import Allocation, stock
 from .install import BUNDLE, build_id, BUILD
 
 LABELS = {"fleet":"Флот", "stations":"Станции", "economy":"Экономика", "control":"Управление"}
@@ -39,41 +40,78 @@ def recent(service, source):
     return ops.core.run(read)
 
 
-def supply(rows, ships, destination, ware, deficit):
-    # Estimate one leg only. A compatible pair does not imply a trade reservation.
-    stations = {r["station_id"]:r for r in rows if r["schema_id"] == "x4.station.v1" and r.get("owned")}
-    for quote in rows:
-        if (quote["schema_id"] != "x4.trade_offer.v1" or not quote["exchange"] or
-                quote["ware_id"] != ware or not quote["available"] or not quote["volume_m3"]):
+REASONS = {
+    "unavailable": "Нужен ваш корабль с пилотом, без игрока на борту",
+    "assigned": "Корабль подчинён командиру",
+    "busy": "Есть приказы в очереди",
+    "dock": "Совместимость с причалом не подтверждена",
+    "stock": "Нет подтверждённого свободного запаса",
+    "capacity": "Нет подходящего свободного места для груза",
+    "exchange": "Нужен один доступный обмен. Выберите перевозчика первым и укажите товар",
+    "allocated": "Корабль уже учтён в другом рейсе",
+}
+
+
+def supply_cards(rows, controls, assess):
+    # Module availability is not station inventory. Do not sum possibly shared deficits.
+    needs, labels, stations = {}, {}, {}
+    for row in rows:
+        if row["schema_id"] == "x4.station.v1" and row.get("owned"):
+            stations[row["station_id"]] = row.get("code") or row["name"]
+        if row.get("cause") != "resources" or row.get("paused"):
             continue
-        key, station = quote["ship_id"], quote["station_id"]
-        ship = ships.get(key)
-        if not ship or not ship["pilot"] or ship.get("occupied") or not ship.get("owned"):
+        for part in row["inputs"]:
+            if part.get("available") is None:
+                continue
+            key = row["station_id"], part["ware_id"]
+            missing = part["quantity"] - part["available"]
+            if missing > 0:
+                needs[key] = max(needs.get(key, 0), missing)
+                labels[key] = part.get("ware_name") or part["ware_id"]
+    cards = {}
+    allocation = Allocation()
+    ships = {r["ship_id"]:controls[r["ship_id"]] for r in rows
+             if r["schema_id"] == "x4.ship.v1" and r["ship_id"] in controls}
+    observations = [r for r in rows if r["schema_id"] != "x4.ship.v1"] + list(ships.values())
+    for (dest, ware), missing in needs.items():
+        if dest not in stations:
             continue
-        docks = {c["station_id"] for c in ship.get("docking", []) if c.get("possible")}
-        if not {station, destination} <= docks or not {station, destination} <= stations.keys():
+        card = dict(title=f"{labels[dest, ware]} → {stations[dest]}", detail=f"Не хватает {missing} ед. на партию",
+                    note="Для расчёта нужны свежие данные кораблей, станций, экономики и управления.")
+        cards[dest, ware] = card
+        if not assess:
             continue
-        loading = quote["side"] == "buy"
-        if loading == (station == destination):
+        donor = next((s for s in stations if s != dest), None)
+        if not donor or not ships:
+            card["note"] = "Добавьте вторую станцию и перевозчика в область наблюдения."
             continue
-        source, receiver = (station, ship) if loading else (key, stations[destination])
-        stock = next((v for v in rows if v.get("container_id") == source and v["ware_id"] == ware), None)
-        if not stock or stock.get("reserved") is None:
-            continue
-        capacity = max((h["free_m3"] for h in receiver.get("storage", [])
-                        if h["transport"] == quote["transport"]), default=0)
-        count = min(deficit, quote["quantity"], stock["quantity"] - stock["reserved"],
-                    capacity // quote["volume_m3"])
-        if count > 0:
-            vessel = ship.get("code") or ship["name"]
-            if loading:
-                donor = stations[station]
-                return f"Погрузка до {count} · {donor.get('code') or donor['name']} → {vessel}. После погрузки проверьте выгрузку."
-            return f"Выгрузка с {vessel} до {count} · оценка без резерва."
-    return "Плечо снабжения не подтверждено. Выберите товар, станции и перевозчика первым."
+        # The local goal is relative to the reported module shortfall.
+        keep = 0
+        if (donor, ware) in needs:
+            keep = (stock(observations, donor, ware) or {}).get("quantity", 0)
+        goal = SupplyGoal(station_id=donor, destination_station_id=dest, ware_id=ware,
+                          target_stock=min(missing, 2147483647), ship_ids=list(ships), keep=keep)
+        result = allocation.plan(goal, dict.fromkeys(ships, observations), 0)
+        notes = []
+        for option in result.candidates:
+            ship = ships[option.ship_id]
+            name = ship.get("code") or ship["name"]
+            if option.next_leg:
+                args = option.next_leg.arguments
+                if args.from_id == donor:
+                    notes.append(f"Погрузка до {args.quantity} · {stations[donor]} → {name}. Затем проверьте выгрузку.")
+                else:
+                    notes.append(f"Выгрузка до {args.quantity} · {name} → {stations[dest]}")
+            elif option.reason in REASONS:
+                notes.append(f"{name} · {REASONS[option.reason]}")
+        rest = missing - goal.target_stock + result.unallocated
+        card["detail"] += f" · без перевозки {rest} ед."
+        card["note"] = "\n".join(notes)
+    return cards
 
 
 def compact(rows, controls=None, assess=False):
+    routes = supply_cards(rows, controls or {}, assess)
     ships, stations, offers, issues, balance = [], [], [], [], None
     for d in rows:
         kind = d["schema_id"]
@@ -134,8 +172,8 @@ def compact(rows, controls=None, assess=False):
                             elif available < part["quantity"]:
                                 deficit = part["quantity"] - available
                                 missing.append(f"{name} · не хватает {deficit} из {part['quantity']}")
-                                if assess:
-                                    missing.append(supply(rows, controls, key, part["ware_id"], deficit))
+                                if (key, part["ware_id"]) in routes:
+                                    missing.append("Подробнее в разделе «Снабжение»")
                         if not missing:
                             missing.append("Игра не уточнила дефицит. Проверьте требования в X4.")
                         if m.get("truncated"):
@@ -153,7 +191,8 @@ def compact(rows, controls=None, assess=False):
                      (" · цена неизвестна" if price is None and not d["exchange"] else
                       f" · {price} ед. X4 за шт." if price is not None else "") +
                      ("" if d["available"] else " · сейчас недоступно")))
-    return dict(ships=ships, stations=stations, offers=offers, issues=issues, empire=balance)
+    return dict(ships=ships, stations=stations, offers=offers, issues=issues, empire=balance,
+                supply=list(routes.values()))
 
 
 def overview(manager, state, cmd):

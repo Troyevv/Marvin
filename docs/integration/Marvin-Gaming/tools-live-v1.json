@@ -852,6 +852,84 @@
               "type": "object"
             },
             {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "supply",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "goals": {
+                  "description": "Priority order, one goal per destination/ware. At most four ship/goal pairs total.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "station_id": {
+                        "description": "Owned donor",
+                        "pattern": "^[1-9][0-9]{0,19}$",
+                        "title": "Station Id",
+                        "type": "string"
+                      },
+                      "destination_station_id": {
+                        "pattern": "^[1-9][0-9]{0,19}$",
+                        "title": "Destination Station Id",
+                        "type": "string"
+                      },
+                      "ship_ids": {
+                        "items": {
+                          "pattern": "^[1-9][0-9]{0,19}$",
+                          "type": "string"
+                        },
+                        "maxItems": 4,
+                        "minItems": 1,
+                        "title": "Ship Ids",
+                        "type": "array"
+                      },
+                      "ware_id": {
+                        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                        "title": "Ware Id",
+                        "type": "string"
+                      },
+                      "target_stock": {
+                        "description": "Desired total units at destination, including existing stock",
+                        "exclusiveMinimum": 0,
+                        "maximum": 2147483647,
+                        "title": "Target Stock",
+                        "type": "integer"
+                      },
+                      "keep": {
+                        "default": 0,
+                        "description": "Additional unreserved units to leave at donor in this estimate",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "title": "Keep",
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "station_id",
+                      "destination_station_id",
+                      "ship_ids",
+                      "ware_id",
+                      "target_stock"
+                    ],
+                    "title": "SupplyGoal",
+                    "type": "object"
+                  },
+                  "maxItems": 4,
+                  "minItems": 1,
+                  "title": "Goals",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "goals"
+              ],
+              "title": "SupplyQuery",
+              "type": "object"
+            },
+            {
               "type": "null"
             }
           ],
@@ -1367,7 +1445,7 @@
             "data": {
               "discriminator": {
                 "mapping": {
-                  "inventory.transfer.v1": "#/$defs/Transfer",
+                  "inventory.transfer.v1": "#/$defs/marvin__gaming__protocol__standard__Transfer",
                   "match.capture.v1": "#/$defs/Capture",
                   "x4.trade_event.v1": "#/$defs/TradeEvent",
                   "x4.transfer_event.v1": "#/$defs/TransferEvent"
@@ -1379,7 +1457,7 @@
                   "$ref": "#/$defs/Capture"
                 },
                 {
-                  "$ref": "#/$defs/Transfer"
+                  "$ref": "#/$defs/marvin__gaming__protocol__standard__Transfer"
                 },
                 {
                   "$ref": "#/$defs/TradeEvent"
@@ -2806,6 +2884,22 @@
               ],
               "default": null,
               "title": "X4 Details"
+            },
+            "x4_supply": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/SupplyResult"
+                  },
+                  "maxItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "X4 Supply"
             }
           },
           "required": [
@@ -3039,6 +3133,161 @@
           "title": "Stockpile",
           "type": "object"
         },
+        "SupplyCandidate": {
+          "additionalProperties": false,
+          "properties": {
+            "ship_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Ship Id",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unavailable",
+                    "assigned",
+                    "busy",
+                    "dock",
+                    "stock",
+                    "capacity",
+                    "exchange",
+                    "allocated",
+                    "covered"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "next_leg": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/marvin__gaming__protocol__x4__Transfer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Estimate only. Refresh control detail for this ship and both stations before prepare_action. Loading does not imply delivery. Replan after each confirmed change."
+            }
+          },
+          "required": [
+            "ship_id"
+          ],
+          "title": "SupplyCandidate",
+          "type": "object"
+        },
+        "SupplyGoal": {
+          "additionalProperties": false,
+          "properties": {
+            "station_id": {
+              "description": "Owned donor",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "destination_station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Destination Station Id",
+              "type": "string"
+            },
+            "ship_ids": {
+              "items": {
+                "pattern": "^[1-9][0-9]{0,19}$",
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "title": "Ship Ids",
+              "type": "array"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "target_stock": {
+              "description": "Desired total units at destination, including existing stock",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Target Stock",
+              "type": "integer"
+            },
+            "keep": {
+              "default": 0,
+              "description": "Additional unreserved units to leave at donor in this estimate",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Keep",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "station_id",
+            "destination_station_id",
+            "ship_ids",
+            "ware_id",
+            "target_stock"
+          ],
+          "title": "SupplyGoal",
+          "type": "object"
+        },
+        "SupplyResult": {
+          "additionalProperties": false,
+          "properties": {
+            "goal": {
+              "$ref": "#/$defs/SupplyGoal"
+            },
+            "current_stock": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current Stock"
+            },
+            "unallocated": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unallocated"
+            },
+            "candidates": {
+              "items": {
+                "$ref": "#/$defs/SupplyCandidate"
+              },
+              "maxItems": 4,
+              "title": "Candidates",
+              "type": "array"
+            }
+          },
+          "required": [
+            "goal",
+            "current_stock",
+            "unallocated",
+            "candidates"
+          ],
+          "title": "SupplyResult",
+          "type": "object"
+        },
         "TradeEvent": {
           "additionalProperties": false,
           "properties": {
@@ -3142,44 +3391,38 @@
           "title": "TradeRule",
           "type": "object"
         },
-        "Transfer": {
+        "TransferArgs": {
           "additionalProperties": false,
           "properties": {
-            "schema_id": {
-              "const": "inventory.transfer.v1",
-              "title": "Schema Id",
+            "from_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "From Id",
               "type": "string"
             },
-            "item": {
-              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-              "title": "Item",
+            "to_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "To Id",
               "type": "string"
             },
-            "origin": {
+            "ware_id": {
               "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-              "title": "Origin",
-              "type": "string"
-            },
-            "destination": {
-              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-              "title": "Destination",
+              "title": "Ware Id",
               "type": "string"
             },
             "quantity": {
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991,
+              "maximum": 2147483647,
               "title": "Quantity",
               "type": "integer"
             }
           },
           "required": [
-            "schema_id",
-            "item",
-            "origin",
-            "destination",
+            "from_id",
+            "to_id",
+            "ware_id",
             "quantity"
           ],
-          "title": "Transfer",
+          "title": "TransferArgs",
           "type": "object"
         },
         "TransferEvent": {
@@ -3353,6 +3596,46 @@
             "sells"
           ],
           "title": "Quote",
+          "type": "object"
+        },
+        "marvin__gaming__protocol__standard__Transfer": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "inventory.transfer.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "item": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Item",
+              "type": "string"
+            },
+            "origin": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Origin",
+              "type": "string"
+            },
+            "destination": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Destination",
+              "type": "string"
+            },
+            "quantity": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Quantity",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "schema_id",
+            "item",
+            "origin",
+            "destination",
+            "quantity"
+          ],
+          "title": "Transfer",
           "type": "object"
         },
         "marvin__gaming__protocol__x4__Order": {
@@ -3556,6 +3839,32 @@
             "available"
           ],
           "title": "Quote",
+          "type": "object"
+        },
+        "marvin__gaming__protocol__x4__Transfer": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "const": "x4_queue_transfer",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "description": "Owned ship, exactly one endpoint",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "arguments": {
+              "$ref": "#/$defs/TransferArgs"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "arguments"
+          ],
+          "title": "Transfer",
           "type": "object"
         }
       },

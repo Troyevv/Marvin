@@ -308,6 +308,37 @@ class Transfer(Model, frozen=True):
     arguments: TransferArgs
 
 
+class SupplyGoal(Model):
+    station_id: ObjectID = Field(description="Owned donor")
+    destination_station_id: ObjectID
+    ship_ids: list[ObjectID] = Field(min_length=1, max_length=4)
+    ware_id: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
+    target_stock: Quantity = Field(description="Desired total units at destination, including existing stock")
+    keep: Position = Field(0, description="Additional unreserved units to leave at donor in this estimate")
+
+
+class SupplyQuery(Model):
+    kind: Literal["supply"]
+    goals: list[SupplyGoal] = Field(min_length=1, max_length=4, description=(
+        "Priority order, one goal per destination/ware. At most four ship/goal pairs total."))
+
+
+class SupplyCandidate(Model):
+    ship_id: ObjectID
+    reason: Literal["unavailable", "assigned", "busy", "dock", "stock", "capacity",
+                    "exchange", "allocated", "covered"] | None = None
+    next_leg: Transfer | None = Field(None, description=(
+        "Estimate only. Refresh control detail for this ship and both stations before prepare_action. "
+        "Loading does not imply delivery. Replan after each confirmed change."))
+
+
+class SupplyResult(Model):
+    goal: SupplyGoal
+    current_stock: Position | None
+    unallocated: Position | None
+    candidates: list[SupplyCandidate] = Field(max_length=4)
+
+
 class CancelArgs(Model, frozen=True):
     order_id: ObjectID
 
