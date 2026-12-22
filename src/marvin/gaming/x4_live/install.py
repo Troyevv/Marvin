@@ -90,6 +90,9 @@ def verified_installation(root, identity):
         elif digest(json.dumps(files, sort_keys=True).encode()) == (
                 "70b8d7e73bceb69ec79098f8b7d3ced3b5760b29e5020e4363ac58f8ce3c7320"):
             version = "1.1.2"
+        elif digest(json.dumps(files, sort_keys=True).encode()) == (
+                "d6d18a4dc5ef90aeef7024ff51267646bec0ca8261c2752eb4d08c3b208f9cb2"):
+            version = "1.1.3"
         else:
             raise ValueError("x4_conflict")
         if not re.fullmatch(rb'MarvinX4Pair = "[0-9a-f]{64}"\n', pair) or digest(pair) != hashes["ui/pair.lua"]:

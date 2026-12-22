@@ -9,7 +9,7 @@ from pydantic import Field
 from marvin.core.config import Model
 from marvin.mcp.dependencies import before_publication
 from .models import Id, Key
-from .x4 import DetailQuery, DetailRow, OwnershipPage, OwnershipQuery, SupplyQuery, SupplyResult
+from .x4 import DetailIssue, DetailQuery, DetailRow, OwnershipPage, OwnershipQuery, SupplyQuery, SupplyResult
 from .stream import Position, World, checkpoint
 from .domain import Entity, Event, Fact, RECORD
 
@@ -111,6 +111,7 @@ class Page(Model):
 
 
 class StatePage(Page):
+    x4_issues: list[DetailIssue] = Field(default_factory=list, exclude_if=lambda value: not value)
     x4_catalog: OwnershipPage | None = Field(None, exclude_if=lambda v: v is None)
     x4_details: list[DetailRow] | None = Field(None, max_length=128, exclude_if=lambda v: v is None)
     x4_supply: list[SupplyResult] | None = Field(None, max_length=4, exclude_if=lambda v: v is None)
@@ -257,7 +258,9 @@ SPECS = {
                     "For x4_details use x4={kind:detail,ship_id} "
                     "on fleet or station_id on stations. On control include ship_id and station_id for docking[].possible "
                     "(null unknown), or commander_ship_id, module_id, ware_id as needed. For supply read stations "
-                    "inputs[].shortfall. On control use x4={kind:supply,goals} to plan internal transfers in priority order. "
+                    "inputs[].shortfall (control omits recipes). Check x4_issues. For more_modules increase module_offset by 4, "
+                    "for more_stock specify ware_id. Missing availability is unknown. cause=mission means a research prerequisite. "
+                    "Use marvin_gaming_x4_deliveries for managed routes. On control use x4={kind:supply,goals} for estimates. "
                     "Target total stock, not the delta. No reservations. Replan after changes. For each next_leg first "
                     "refresh detail with ship_id, station_id, destination_station_id and ware_id. "
                     "Each leg needs separate approval. Use the detail origin.view_revision "

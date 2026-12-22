@@ -137,6 +137,57 @@ local denied = request("sample",{ships={ship},stations={station},token="t",world
 assert(denied.ok and not denied.data.targeted and not denied.data.details)
 local ingredient=page.data.stations[3].inputs[1]
 assert(ingredient.quantity==12 and ingredient.available==3 and ingredient.shortfall==9)
+-- Off-screen factories, a broken optional recipe and an HQ research module
+-- which is not listed by GetProductionModules.
+do
+    local saved = {GetProductionModules,GetProductionModuleData,GetLibraryEntry,GetMacroData,
+                   GetWareData,C.GetAmountOfWareAvailable,C.GetNumOrders}
+    function C.GetNumResearchModules(uid) return uid == station and 1 or 0 end
+    function C.GetResearchModules(buf) buf[0]="51"; return 1 end
+    function GetProductionModules(uid)
+        if uid == "30" then return {"40","41","42","43","44"} end
+        if uid == "31" then error("temporarily unavailable") end
+        return {}
+    end
+    function GetProductionModuleData(uid)
+        if uid=="41" then error("in construction") end
+        return {state="waitingforresources",products={{ware="metal"}},blueprintware=uid=="51" and "tech" or nil}
+    end
+    function GetMacroData() return "types" end
+    function GetLibraryEntry() return {products={{ware="metal",amount=6,cycle=8,resources={{ware="ore",amount=9}}}}} end
+    function GetWareData(ware,field)
+        if ware == "tech" then return {{ware="chips",amount=15},{ware="energy",amount=4}},{} end
+        return saved[5](ware,field)
+    end
+    function C.GetAmountOfWareAvailable(ware,uid)
+        if ware=="chips" then assert(uid=="51"); return 0 end
+        if ware=="energy" then error("unknown") end
+        return 3
+    end
+    local function site(key,offset)
+        local result = request("sample",{ships={ship},stations={station},token="t",world="m123_456",
+            inspect="stations",read={addressed=true,stations={key},module_offset=offset}})
+        assert(result.ok and result.data.details[1].station_id==key)
+        return result.data
+    end
+    local factory=site("30")
+    assert(factory.details[3].inputs[1].shortfall==6 and factory.issues[1]=="production")
+    assert(factory.issues[2]=="more_modules" and site("30",4).details[3].module_id=="44")
+    assert(site("31").issues[1]=="production")
+    local hq=site(station)
+    assert(hq.details[3].module_id=="51" and hq.details[3].inputs[1].shortfall==15)
+    assert(hq.issues[1]=="availability" and not hq.details[3].inputs[2].shortfall)
+    function C.GetNumOrders(uid) return uid=="77" and 30 or 0 end
+    local partial=request("sample",{ships={ship},stations={station},token="t",world="m123_456",
+        inspect="fleet",read={addressed=true,ships={"77"}}})
+    assert(partial.data.details[1].ship_id=="77" and partial.data.issues[1]=="orders")
+    local blocked=request("sample",{ships={ship},stations={station},token="t",world="m123_456",
+        inspect="control",target={addressed=true,ships={"77"}}})
+    assert(not blocked.data.targeted and not blocked.data.details)
+    GetProductionModules,GetProductionModuleData,GetLibraryEntry,GetMacroData,
+        GetWareData,C.GetAmountOfWareAvailable,C.GetNumOrders=unpack(saved)
+    C.GetNumResearchModules=zero
+end
 local evidence
 local function run(key,action,args,delay,before,after)
     local actionargs={token="t",campaign="m123_456", operation_id="op",

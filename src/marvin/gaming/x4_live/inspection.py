@@ -44,7 +44,8 @@ def validate(detail, stream, rows):
                      and row.ware_id == detail.ware_id)
         if not valid:
             raise ValueError("x4_incomplete")
-    if detail.module_id and not any(isinstance(r, Production) and r.module_id == detail.module_id for r in rows):
+    if detail.module_id and not any(isinstance(r, Production) and r.module_id == detail.module_id
+                                    and r.station_id == detail.station_id for r in rows):
         raise ValueError("x4_incomplete")
     if stream != "economy" and seen != ships | stations:
         raise ValueError("x4_incomplete")
@@ -137,4 +138,4 @@ def query(manager, item, query, generation, anchor):
     validate(query.x4, stream, hello.x4_details)
     rows = [r for r in hello.x4_details if not query.schema_id or r.schema_id == query.schema_id]
     return StatePage(view="state.v1", origin=origin(reg,item,point), items=[], next_cursor=None,
-                     x4_details=rows)
+                     x4_details=rows, x4_issues=hello.x4_issues)

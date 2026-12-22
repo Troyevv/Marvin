@@ -77,7 +77,7 @@ class Dispatch:
             raise ValueError("x4_session")
         parts = [part for row in page.x4_details if isinstance(row, Production)
                  and row.station_id == goal.destination_station_id and row.module_id == goal.module_id
-                 and not row.paused and row.cause not in ("hacked", "damaged", "storage")
+                 and not row.paused and row.cause not in ("hacked", "damaged", "storage", "mission")
                  for part in row.inputs if part.ware_id == goal.ware_id and part.available is not None]
         if len(parts) != 1:
             raise ValueError("x4_demand")
@@ -109,14 +109,18 @@ class Dispatch:
     def command(self, cmd):
         fields = dict(cmd.condition or {})
         action = fields.pop("verb", None)
-        item = self.control()
-        if self.failure or not item or not self.readable():
+        self.change(self.control(), action, cmd.snapshot_id, cmd.view_id, fields)
+        return {}
+
+    def change(self, item, action, session, job_id, fields, *, creation_key=None):
+        """One queue mutation path for local commands and authorized Gateway calls."""
+        if self.failure or not item or item is not self.control() or not self.readable():
             raise ValueError("permission_denied")
         with self.lock:
             if action == "create":
                 stamp = self.authorized(item)
                 point = self.manager.check_world(item)
-                if point.session != cmd.snapshot_id or not point.complete:
+                if point.session != session or not point.complete:
                     raise ValueError("x4_session")
                 ships = fields.pop("ships", "")
                 if not isinstance(ships, str):
@@ -124,13 +128,23 @@ class Dispatch:
                 priority = fields.pop("priority", 1)
                 route = Route(ship_ids=ships.split(","), **fields)
                 if route.module_id:
+                    DetailQuery(kind="detail", station_id=route.destination_station_id,
+                                module_id=route.module_id).selection("stations")
+                    if route.module_id in (route.station_id, *route.ship_ids):
+                        raise ValueError("invalid_argument")
                     self.station_stream(item, point, stamp[0])
                 if len(set(route.ship_ids)) != len(route.ship_ids):
                     raise ValueError("invalid_argument")
                 for ship in route.ship_ids:
                     route.detail(ship).selection("control")
                 for old in self.jobs:
-                    if old.closed or old.source != item.source or old.campaign != point.campaign:
+                    if old.source != item.source or old.campaign != point.campaign:
+                        continue
+                    if creation_key and old.creation_key == creation_key:
+                        if old.route != route or old.initial_priority != priority:
+                            raise ValueError("conflict")
+                        return old
+                    if old.closed:
                         continue
                     if (old.route.destination_station_id, old.route.ware_id) == (route.destination_station_id, route.ware_id):
                         raise ValueError("x4_duplicate")
@@ -138,13 +152,14 @@ class Dispatch:
                         raise ValueError("x4_floor")
                 job = Delivery(route=route, source=item.source, permit=item.epoch, session=point.session,
                                branch=point.branch, campaign=point.campaign, epoch=point.stream_epoch,
-                               priority=priority, names=self.names(route, point))
+                               priority=priority, names=self.names(route, point),
+                               creation_key=creation_key, initial_priority=priority)
                 job.record("Задание добавлено в очередь.")
                 self.grants[job.id] = stamp
                 self.jobs.append(job)
             else:
-                job = next((j for j in self.jobs if j.id == cmd.view_id and j.source == item.source), None)
-                if not job or job.closed or cmd.snapshot_id != job.session:
+                job = next((j for j in self.jobs if j.id == job_id and j.source == item.source), None)
+                if not job or job.closed or session != job.session:
                     raise ValueError("x4_session")
                 if action == "priority" and type(fields.get("priority")) is int and fields["priority"] in range(3):
                     job.priority = fields["priority"]
@@ -176,7 +191,7 @@ class Dispatch:
                     self.scans.pop(job.id, None)
             self.changed += 1
             self.save()
-        return {}
+        return job
 
     async def run(self):
         while self.manager.service.state == "running":

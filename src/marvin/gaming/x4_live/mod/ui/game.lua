@@ -12,6 +12,10 @@ if ffi_ok then
 	pcall(ffi.cdef, [[ uint32_t GetNumAllFactionStations(const char* factionid); ]])
 	pcall(ffi.cdef, [[ uint32_t GetAllFactionStations(UniverseID* result, uint32_t resultlen, const char* factionid); ]])
 	pcall(ffi.cdef, [[ bool IsKnownToPlayer(UniverseID componentid); ]])
+    pcall(ffi.cdef, [[ bool HasResearched(const char* wareid); ]])
+    pcall(ffi.cdef, [[ uint32_t GetAmountOfWareAvailable(const char* wareid, UniverseID productionmoduleid); ]])
+    pcall(ffi.cdef, [[ uint32_t GetNumResearchModules(UniverseID containerid); ]])
+    pcall(ffi.cdef, [[ uint32_t GetResearchModules(UniverseID* result, uint32_t resultlen, UniverseID containerid); ]])
 end
 
 --------------------------------------------------------------------------------
@@ -177,7 +181,7 @@ local function property(key, ship)
     local lid = ConvertStringToLuaID(key)
     local d = comp_data(lid, {"name", "idcode", "sector", "sectorid", "isplayerowned",
                              "fleetname", "assignment", "assignedpilot", "isdocked", "classid", "primarypurpose", "subordinategroup"})
-    assert(d.isplayerowned == true and d.name)
+    assert((d.isplayerowned == true or d.isplayerowned == 1) and d.name)
     local row = {name=d.name, code=d.idcode, owned=true, sector=d.sector, sector_id=id(d.sectorid)}
     if ship then
         row.schema_id, row.ship_id = "x4.ship.v1", key
@@ -196,12 +200,15 @@ end
 local function selection(args)
     local ships, stations = {}, {}
     local function choose(out, provided, count, list, class)
-        if args.addressed and not provided then return end
+        if args.addressed and (not provided or #provided == 0) then return end
         if provided and #provided > 0 then
             for i=1, math.min(#provided, 2) do
                 local key = assert(id(provided[i]))
-                assert(C.IsComponentClass(ConvertStringTo64Bit(key), class))
-                out[i] = key
+                if C.IsComponentClass(ConvertStringTo64Bit(key), class) then
+                    out[#out+1] = key
+                elseif args.addressed then
+                    error("wrong object class")
+                end
             end
         else
             local ids = enum(count, list, "player")
@@ -262,7 +269,7 @@ local function limited_offers(offers, station64, station_name, sector64, distanc
     return result, count
 end
 
-local function inventory(row, out, requested)
+local function inventory(row, out, requested, issue)
     local container = ConvertStringTo64Bit(row.ship_id or row.station_id)
     local n = C.GetNumCargoTransportTypes(container, true)
     assert(n <= 8)
@@ -291,6 +298,7 @@ local function inventory(row, out, requested)
         local ware = ffi.string(buf[i].ware)
         reserved[ware] = (reserved[ware] or 0) + tonumber(buf[i].amount)
     end
+    if #keys > 6 then issue("more_stock") end
     table.sort(keys)
     local count = 0
     for _, ware in ipairs(keys) do
@@ -309,50 +317,107 @@ local function inventory(row, out, requested)
     end
 end
 
-local function production(station, out, requested)
-    local modules = GetProductionModules(ConvertStringTo64Bit(station)) or {}
-    for i, module in ipairs(modules) do
-        if i > 512 then break end
-        if i <= 4 or id(module) == requested then
-            local d = GetProductionModuleData(module)
-            local name, macro, hacked, works, paused = GetComponentData(module, "name", "macro",
-                "ishacked", "isfunctional", "ispausedmanually")
-            local function ingredient(r)
-                local ok, count = pcall(function() return tonumber(C.GetAmountOfWareAvailable(r.ware,module)) end)
-                return {ware_id=r.ware, ware_name=GetWareData(r.ware,"name"), quantity=r.amount,
-                        available=ok and count or nil,
-                        shortfall=ok and count and r.amount and math.max(0,r.amount-count) or nil}
-            end
-            local reason = hacked and "hacked" or paused and "manual" or not works and "damaged"
-                or d.state == "waitingforresources" and "resources"
-                or d.state == "waitingforstorage" and "storage" or "unknown"
-            local row = {schema_id="x4.production_module.v1", station_id=station, module_id=assert(id(module)),
-                name=name or macro, paused=paused, state=d.state, cause=reason, products=Json.array({}),
-                inputs=Json.array({}), remaining_s=d.remainingcycletime}
-            row.ordinal = i
-            if d.blueprintware and d.blueprintware ~= "" then
-                local resources = GetWareData(d.blueprintware,"resources")
-                for _, r in ipairs(resources or {}) do
-                    if #row.inputs < 12 then table.insert(row.inputs, ingredient(r)) else row.truncated=true end
-                end
-            else
-            local spec = GetLibraryEntry(GetMacroData(macro, "infolibrary"), macro)
-            for _, p in ipairs((spec or {}).products or {}) do
-                for _, current in ipairs(d.products or {}) do
-                    if p.ware == current.ware then
-                        if #row.products < 8 then
-                            table.insert(row.products, {ware_id=p.ware,ware_name=GetWareData(p.ware,"name"),quantity=p.amount})
-                        else row.truncated=true end
-                        row.cycle_s = p.cycle
-                        for _, r in ipairs(p.resources or {}) do
-                            if #row.inputs < 12 then table.insert(row.inputs, ingredient(r)) else row.truncated=true end
-                        end
-                    end
-                end
-            end
-            end
-            table.insert(out, row)
+-- Research uses a separate enumeration in Egosoft's station overview. Fetch
+-- requirements for the active blueprint, never infer them from station cargo.
+local function research_modules(container)
+    local n = tonumber(C.GetNumResearchModules(container))
+    if n == 0 then return {} end
+    assert(n <= 512)
+    local buf, result = ffi.new("UniverseID[?]",n), {}
+    local got = tonumber(C.GetResearchModules(buf,n,container))
+    assert(got == n)
+    for i=0,got-1 do result[#result+1] = buf[i] end
+    return result
+end
+
+local function recipe(row, d, macro, uid, research, requested, issue)
+    local function resources(list)
+        for _, r in ipairs(list or {}) do
+            if #row.inputs < 12 or r.ware == requested then
+                local ok, count = pcall(function() return tonumber(C.GetAmountOfWareAvailable(r.ware,uid)) end)
+                if not ok or not count then issue("availability") end
+                local amount = assert(tonumber(r.amount))
+                local index = math.min(12,#row.inputs+1)
+                if #row.inputs == 12 then row.truncated = true end
+                row.inputs[index] = {ware_id=r.ware,ware_name=GetWareData(r.ware,"name"),quantity=amount,
+                    available=ok and count or nil,shortfall=ok and count and math.max(0,amount-count) or nil}
+            else row.truncated = true end
         end
+    end
+    if type(d.blueprintware) == "string" and d.blueprintware ~= "" then
+        local list, precursors = GetWareData(d.blueprintware,"resources","researchprecursors")
+        resources(list)
+        if d.state == "waitingforresources" and type(precursors) == "table" then
+            for _, ware in ipairs(precursors) do
+                if GetWareData(ware,"ismissiononly") and not C.HasResearched(ware) then
+                    row.cause = "mission"
+                    break
+                end
+            end
+        end
+    elseif not research and d.state ~= "empty" then
+        local spec = GetLibraryEntry(GetMacroData(macro,"infolibrary"),macro)
+        for _, p in ipairs((spec or {}).products or {}) do
+            for _, current in ipairs(d.products or {}) do
+                if p.ware == current.ware then
+                    if #row.products < 8 then
+                        table.insert(row.products,{ware_id=p.ware,ware_name=GetWareData(p.ware,"name"),quantity=p.amount})
+                    else row.truncated = true end
+                    row.cycle_s = p.cycle
+                    resources(p.resources)
+                    break
+                end
+            end
+        end
+    end
+    if row.cause == "resources" and #row.inputs == 0 then issue("recipe") end
+    if row.truncated then issue("recipe_limit") end
+end
+
+local function production(station, out, args, issue)
+    local container = ConvertStringTo64Bit(station)
+    local ok, modules = pcall(GetProductionModules,container)
+    if not ok or type(modules) ~= "table" then modules = {}; issue("production") end
+    local found, research = pcall(research_modules,container)
+    if not found then research = {}; issue("research") end
+    local seen, offset = {}, args.module_offset or 0
+    local function read(module, ordinal, isresearch)
+        local key = assert(id(module))
+        if seen[key] then return end
+        seen[key] = true
+        local uid = ConvertStringTo64Bit(key)
+        local d = assert(GetProductionModuleData(uid))
+        local name, macro, hacked, works, paused = GetComponentData(uid,"name","macro",
+            "ishacked","isfunctional","ispausedmanually")
+        assert(type(paused) == "boolean" and type(d.state) == "string" and (name or macro))
+        local reason = hacked and "hacked" or paused and "manual" or not works and "damaged"
+            or d.state == "waitingforresources" and "resources"
+            or d.state == "waitingforstorage" and "storage" or "unknown"
+        local row = {schema_id="x4.production_module.v1",station_id=station,module_id=key,ordinal=ordinal,
+            name=name or macro,paused=paused,state=d.state,cause=reason,products=Json.array({}),
+            inputs=Json.array({}),remaining_s=d.remainingcycletime}
+        if not pcall(recipe,row,d,macro,uid,isresearch,args.ware,issue) then
+            row.truncated = true
+            issue("recipe")
+        end
+        table.insert(out,row)
+    end
+    -- Preserve normal production ordinals for Operations. Research may already
+    -- occur in the production list, so deduplicate by exact 64-bit component ID.
+    local all = modules or {}
+    for i=offset+1,math.min(offset+4,#all) do
+        if not pcall(read,all[i],i,false) then issue("production") end
+    end
+    if #all > offset+4 then issue("more_modules") end
+    if args.module then
+        for i=1,math.min(#all,512) do
+            if id(all[i]) == args.module and not pcall(read,all[i],i,false) then issue("production") end
+        end
+    end
+    for i,module in ipairs(research) do
+        if i <= 4 or id(module) == args.module then
+            if not pcall(read,module,nil,true) then issue("research") end
+        else issue("research_limit") end
     end
 end
 
@@ -430,29 +495,43 @@ local function slice(args)
         assert(transport and volume)
     end
     local fleet, sites = Json.array({}), Json.array({})
+    local issues, noted = Json.array({}), {}
+    local function issue(section)
+        if not noted[section] then table.insert(issues,section); noted[section] = true end
+    end
+    local incomplete = false
     for _, key in ipairs(ships) do
         table.insert(fleet, property(key, true))
-        for _, order in ipairs(orders(key)) do table.insert(fleet, order) end
+        local ok, queue = pcall(orders,key)
+        if ok then
+            for _, order in ipairs(queue) do table.insert(fleet, order) end
+        else issue("orders"); incomplete = true end
     end
     for _, key in ipairs(stations) do table.insert(sites, property(key, false)) end
     local economy, control = Json.array({}), Json.array({})
-    local incomplete = false
     local function read(fn, ...)
-        if not pcall(fn, ...) then incomplete = true end
+        if not pcall(fn, ...) then
+            issue(fn == inventory and "inventory" or fn == production and "production" or "offers")
+            incomplete = true
+        end
     end
     for i=1,#fleet do
-        if fleet[i].schema_id == "x4.ship.v1" then read(inventory, fleet[i], fleet, args.ware) end
+        if fleet[i].schema_id == "x4.ship.v1" then read(inventory, fleet[i], fleet, args.ware, issue) end
     end
     for i=1,#sites do
         local station = sites[i]
-        read(inventory, station, sites, args.ware)
-        read(production, station.station_id, sites, args.module)
+        read(inventory, station, sites, args.ware, issue)
+        read(production, station.station_id, sites, args, issue)
     end
-    for i, rule in ipairs(Helper.traderuleOptions or {}) do
+    for i, rule in ipairs(Helper and Helper.traderuleOptions or {}) do
         if i > 8 then break end
         if tonumber(rule.id) and tonumber(rule.id) > 0 then
             table.insert(sites,{schema_id="x4.rule.v1", rule_id=tonumber(rule.id), name=rule.text or tostring(rule.id)})
         end
+    end
+    if args.read_stream == "stations" or args.read_stream == "fleet" then
+        -- These projections need no trade lookup, docking checks or control merge.
+        return {fleet=fleet, stations=sites, issues=issues}
     end
     if not args.addressed or args.ware and ships[1] and stations[1] then
         read(offers, ships[1], stations, economy, args.ware, args.addressed)
@@ -485,7 +564,7 @@ local function slice(args)
     table.insert(economy, {balance_text=ok and balance or nil, schema_id="x4.ambient.v1", game_seconds=st.game_time,
         frame_ms=M.native.ticks(), paused=st.paused, incomplete=incomplete, balance=GetPlayerMoney(),
         ships=tonumber(C.GetNumAllFactionShips("player")), stations=tonumber(C.GetNumAllFactionStations("player"))})
-    return {campaign=world, fleet=fleet, stations=sites, economy=economy, control=control, incomplete=incomplete}
+    return {issues=issues,campaign=world, fleet=fleet, stations=sites, economy=economy, control=control, incomplete=incomplete}
 end
 
 -- Retain the owner's view. Only control gets a temporary additional target.
@@ -523,7 +602,13 @@ local function merge(base, extra)
 end
 
 local function sample(args)
-    local data = slice(args)
+    local good, data = pcall(slice,args)
+    if not good then
+        -- A sold or invalid overview target must not suppress an independent read.
+        data = {campaign=world, incomplete=true, fleet=Json.array({}), stations=Json.array({}),
+                economy=Json.array({}), control=Json.array({})}
+    end
+    data.issues = nil
     if args.target and args.world == world then
         local ok, extra = pcall(slice,args.target)
         if ok and not extra.incomplete then
@@ -536,8 +621,11 @@ local function sample(args)
         end
     end
     if args.inspect and args.inspect ~= "control" and args.world == world then
+        args.read.read_stream = args.inspect
         local ok, extra = pcall(slice,args.read)
-        if ok and not extra.incomplete then data.details = extra[args.inspect] end
+        -- A missing optional section must not erase a verified owned object.
+        -- Never grant the same relaxation to a control snapshot.
+        if ok then data.details, data.issues = extra[args.inspect], extra.issues end
     end
     return data
 end

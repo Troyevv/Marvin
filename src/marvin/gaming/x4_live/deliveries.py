@@ -58,6 +58,8 @@ class Entry(Model):
 class Delivery(Model):
     id: Key = Field(default_factory=lambda: uuid4().hex)
     route: Route
+    creation_key: Key | None = None
+    initial_priority: int | None = None
     source: Key
     permit: Key
     campaign: Key

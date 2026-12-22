@@ -97,7 +97,7 @@ class IntegratedProfile(unittest.TestCase):
                       "gaming_list_views", "gaming_query_view", "gaming_request_refresh"}
             self.assertEqual({name for name in catalogue if name.startswith("gaming_")}, gaming)
             live = {"marvin_gaming_" + suffix for suffix in ("list_sources", "query_state", "query_history", "request_refresh",
-                    "list_actions", "prepare_action", "get_action")}
+                    "list_actions", "prepare_action", "get_action", "x4_deliveries", "x4_create_delivery", "x4_manage_delivery")}
             self.assertEqual({name for name in catalogue if name.startswith("marvin_gaming_")}, live)
             gaming |= live
             self.assertIn("codex_analyze_screenshot", catalogue)

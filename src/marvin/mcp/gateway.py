@@ -268,6 +268,19 @@ class Gateway(FastMCP):
         tool = self._tool_manager.get_tool(name)
         if tool is None or not tool.annotations or not tool.annotations.readOnlyHint:
             return None
+        return self._assistant_spec(name, tool)
+
+    def x4_dispatch_spec(self, name):
+        """Only queue commands. No arbitrary writes, operations decisions or game effects."""
+        if (name not in ("marvin_gaming_x4_create_delivery", "marvin_gaming_x4_manage_delivery")
+                or self.grants.get(name) != "gaming_read"):
+            return None
+        tool = self._tool_manager.get_tool(name)
+        if not tool:
+            return None
+        return self._assistant_spec(name, tool)
+
+    def _assistant_spec(self, name, tool):
         from mcp.types import Tool
         schema = self.input_schema(Tool(name=name, inputSchema=tool.parameters))
         return dict(type="function", name=name, description=tool.description, inputSchema=schema)

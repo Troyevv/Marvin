@@ -207,7 +207,7 @@ class Producer:
             for row in details:
                 if row["schema_id"] == "x4.trade_offer.v1":
                     row.setdefault("unit_price", None)
-            return dict(x4_details=details)
+            return dict(x4_details=details, x4_issues=data.get("issues", []))
 
     def track(self):
         # A queue entry disappearing does not prove that cargo arrived.

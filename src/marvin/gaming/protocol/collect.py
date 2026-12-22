@@ -28,7 +28,7 @@ from . import xcom2
 from .models import Id, Key
 from .stream import Batch, Position, current, ingest
 from .domain import Effect, Fact
-from .x4 import DetailQuery, DetailRow
+from .x4 import DetailIssue, DetailQuery, DetailRow
 
 LIMIT = 256 * 1024
 
@@ -207,6 +207,7 @@ class X4Probe(Request):
 
 
 class X4Hello(Hello):
+    x4_issues: list[DetailIssue] = Field(default_factory=list, max_length=12)
     x4_details: list[DetailRow] | None = Field(None, max_length=128)
     x4_error: Literal["x4_world", "x4_incomplete", "resource_limit"] | None = None
 

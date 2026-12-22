@@ -860,6 +860,198 @@ class X4Gateway(WireHarness):
                                 destination_station_id="11", ware_id="ore", ships="41", target_stock=8, keep=2))
         return game, configure, reg, selector, catalog, command
 
+    async def test_x4_supply_turn_tools(self):
+        import asyncio
+        import json
+        from unittest.mock import Mock, patch
+        from marvin.desktop.assistant import Turn
+        from marvin.mcp.gateway import Gateway
+        from marvin.mcp.probe import Probe
+        from marvin.gaming.tools import register_live
+        game, configure, reg, selector, catalog, command = await self.hauler()
+        manager = reg.x4
+        manager.service.dispatcher.cancel()
+        await asyncio.gather(manager.service.dispatcher, return_exceptions=True)
+        self.enterContext(patch.object(manager,"child",Mock(poll=lambda:None)))
+        self.enterContext(patch.object(manager,"pid",4321))
+        for stream in ("fleet","stations","economy"):
+            configure("permit",source_id=selector["source_id"],stream=stream,right="external",enabled=True)
+        async with asyncio.timeout(8):
+            while any(reg.health.get(item.id) != "ready" for item in manager.bindings()):
+                await asyncio.sleep(.05)
+        gateway = Gateway("Test",probe=Probe(self.fixture,self.window,self.access))
+        register_live(gateway, manager.service)
+        self.assertIsNone(gateway.x4_dispatch_spec("marvin_gaming_prepare_action"))
+        self.assertIsNone(gateway.read_tool_spec("marvin_gaming_x4_create_delivery","gaming_read"))
+        catalog()
+        for route in ("codex","dot"):
+            turn = Mock(game_id="x4",route=route,sent=True,answered=False,tool_calls=0,details="")
+            turn.bound.window.process, turn.bound.window.pid = "X4.exe", 4321
+            turn.owner.modules = {"gaming":manager.service}
+            turn.owner.gateway = gateway
+            _,turn.source,turn.tools = Turn.read_source(turn)
+            self.assertEqual(set(turn.tools), {"marvin_gaming_query_state","marvin_gaming_query_history",
+                "marvin_gaming_x4_deliveries","marvin_gaming_x4_create_delivery","marvin_gaming_x4_manage_delivery"})
+            info = turn.source[1]
+            if route == "codex":
+                with self.assertRaisesRegex(ValueError,"permission_denied"):
+                    await Turn.query(turn,"marvin_gaming_x4_deliveries",{"source_id":"alien"})
+                response = await Turn.query(turn,"marvin_gaming_x4_create_delivery",dict(idempotency_key="sol",
+                    route=dict(station_id="10",destination_station_id="11",ship_ids=["41"],ware_id="ore",target_stock=8)))
+                job_id = json.loads(response)["data"]["items"][0]["delivery_id"]
+            async with self.connect() as peer:
+                query = dict(source_id=info["source_id"],scope=info["scope"],delivery_id=job_id)
+                result = await peer.call_tool("marvin_gaming_x4_deliveries",query)
+                self.assertFalse(result.isError, result.content)
+                row = result.structuredContent["data"]["items"][0]
+                self.assertEqual(row["delivery_id"],job_id)
+                if route == "dot":
+                    result = await peer.call_tool("marvin_gaming_x4_manage_delivery",dict(**query,
+                        action="pause",session=info["session"],version=row["version"]))
+                    self.assertFalse(result.isError,result.content)
+                turn.answered = True
+                self.assertTrue((await peer.call_tool("marvin_gaming_x4_deliveries",query)).isError)
+        self.assertEqual((manager.dispatch.jobs[0].state,game.writes),("paused",0))
+
+    async def test_addressed_factory_pages_and_partial_sections(self):
+        import asyncio
+        class Factories(Peer):
+            def call(self,op,args,session):
+                data = super().call(op,args,session)
+                if args.get("inspect") == "stations":
+                    selection = args["read"]
+                    assert "ships" not in selection
+                    key, = selection["stations"]
+                    if key not in ("20","30"):
+                        return data
+                    data["details"] = [dict(schema_id="x4.station.v1",name="Factory",owned=True,
+                                              station_id=key,code="TOS-444" if key=="20" else "BZY-999")]
+                    if not selection.get("module_offset"):
+                        data["issues"] = ["more_modules","recipe"]
+                    else:
+                        data["details"].append(dict(schema_id="x4.production_module.v1", station_id=key,
+                            module_id="52", ordinal=5, name="Lab", paused=False, state="waitingforresources",
+                            cause="resources", products=[],inputs=[dict(ware_id="chips",quantity=20,available=0,shortfall=20)]))
+                return data
+        game = Factories()
+        configure, reg, selector = await self.setup_peer(game,"x4_queue_transfer",["control","stations"])
+        selector["stream"]="stations"
+        configure("permit",**selector,right="external",enabled=True)
+        async with asyncio.timeout(8):
+            while reg.health.get(reg.resolve(selector["source_id"],"stations").id) != "ready":
+                await asyncio.sleep(.05)
+        async with self.connect() as peer:
+            for key in ("20","30"):
+                for offset in (0,4):
+                    result = await peer.call_tool("marvin_gaming_query_state",dict(**selector,
+                        x4=dict(kind="detail",station_id=key,module_offset=offset)))
+                    self.assertFalse(result.isError,result.content)
+                    data = result.structuredContent["data"]
+                    self.assertEqual(data["x4_details"][0]["station_id"],key)
+                    if offset:
+                        self.assertEqual(data["x4_details"][1]["inputs"][0]["shortfall"],20)
+                    else:
+                        self.assertIn("recipe",result.structuredContent["meta"]["limitations"])
+                        self.assertIn("more_modules",data["x4_issues"])
+        self.assertEqual(game.writes,0)
+
+    async def test_mcp_delivery_lifecycle(self):
+        import asyncio
+        from marvin.gaming.x4_live.dispatch import Dispatch
+        game, configure, reg, selector, catalog, command = await self.hauler()
+        service = reg.x4.service
+        service.dispatcher.cancel()
+        await asyncio.gather(service.dispatcher, return_exceptions=True)
+        worker = reg.x4.dispatch
+        sid = selector["source_id"]
+        route = dict(station_id="10", destination_station_id="11", ship_ids=["41"],
+                     ware_id="ore", target_stock=8, keep=2)
+        create = dict(session=command.snapshot_id, route=route, idempotency_key="test_ore", priority=2)
+        def share(name, value):
+            configure("permit",source_id=sid,stream=name,right="external",enabled=value)
+
+        async with self.connect() as peer:
+            async def call(name="deliveries", fail=False, **kw):
+                result = await peer.call_tool("marvin_gaming_x4_"+name,dict(source_id=sid,**kw))
+                self.assertEqual(result.isError, fail, result.content)
+                if not fail:
+                    return result.structuredContent["data"]
+
+            tools = {t.name.removeprefix("marvin_gaming_x4_"):t for t in (await peer.list_tools()).tools
+                     if t.name.startswith("marvin_gaming_x4_")}
+            self.assertEqual({name:tool.annotations.readOnlyHint for name,tool in tools.items()},
+                             dict(deliveries=True,create_delivery=False,manage_delivery=False))
+            await call("create_delivery",True,**create)
+            self.assertFalse(worker.jobs)
+            for stream in ("stations","fleet","economy"):
+                share(stream,True)
+            async with asyncio.timeout(8):
+                while any(reg.health.get(item.id) != "ready" for item in reg.x4.bindings()):
+                    await asyncio.sleep(.05)
+            catalog()
+            await call("create_delivery",True,**dict(create,session="wrong"))
+            await call("create_delivery",True,**dict(create,scope="expired"))
+            await call("create_delivery",True,**dict(create,approve=True))
+            self.assertFalse(worker.jobs)
+            job, = (await call("create_delivery",**create))["items"]
+            key = job["delivery_id"]
+            self.assertEqual(job["priority"], 2)
+            self.assertEqual((await call("create_delivery",**create))["items"], [job])
+            await call("create_delivery",True,**dict(create,priority=0))
+            self.assertEqual(len(worker.jobs), 1)
+            self.assertEqual((await call())["items"],[job])
+            self.assertEqual(game.writes,0)
+
+            async def change(action, item, fail=False):
+                return await call("manage_delivery",fail,delivery_id=key,version=item["version"],
+                                  session=command.snapshot_id,action=action)
+
+            await asyncio.to_thread(worker.step)
+            view = await call(delivery_id=key)
+            self.assertEqual(view["stages"][0]["phase"],"approval")
+            self.assertEqual(view["stages"][0]["transfer"]["arguments"]["quantity"],8)
+            oid = view["stages"][0]["operation_id"]
+            self.assertEqual(self.ops.get(oid).state, "awaiting_approval")
+            await change("stop",job,True)
+            worker.jobs[0].current = 1  # Unrelated stock updates must not prevent withdrawal.
+            paused, = (await change("pause",view["items"][0]))["items"]
+            self.assertEqual((self.ops.get(oid).state,paused["state"],game.writes),("cancelled","paused",0))
+            await change("resume",view["items"][0],True)
+            await change("resume",paused)
+            await asyncio.to_thread(worker.step)
+            view = await call(delivery_id=key)
+            new = view["stages"][0]["operation_id"]
+            self.assertNotEqual(new,oid)
+            self.assertEqual(view["history"][0]["operation_id"],new)
+            self.assertEqual(reg.x4.dispatch.jobs[0].id,key)
+            # Only a local decision, never the queue API, may authorize a game write.
+            self.ops.decide(new,self.ops.get(new).digest,True)
+            self.jobs.wake.set()
+            async with asyncio.timeout(8):
+                while self.ops.get(new).state in ("approved","running"):
+                    await asyncio.sleep(.05)
+            await asyncio.to_thread(worker.step)
+            view = await call(delivery_id=key)
+            self.assertEqual((view["stages"][0]["phase"],game.writes),("loading",1))
+            self.assertEqual(view["history"][0]["order_id"],"301")
+            game.loaded, game.waiting = True, False
+            await asyncio.to_thread(worker.step)
+            self.assertEqual((await call(delivery_id=key))["stages"][0]["phase"],"aboard")
+            worker.due.clear()
+            await asyncio.to_thread(worker.step)
+            view = await call(delivery_id=key)
+            self.assertEqual(view["stages"][0]["transfer"]["arguments"]["to_id"],"11")
+            await change("stop",view["items"][0])
+            self.assertEqual(game.writes,1)
+            self.assertFalse((await call())["items"])
+            reg.x4.dispatch = Dispatch(reg.x4)
+            self.assertEqual((await call(status="closed"))["items"][0]["delivery_id"],key)
+            self.assertEqual((await call("create_delivery",**create))["items"][0]["state"],"stopped")
+            self.assertEqual(len(reg.x4.dispatch.jobs),1)
+            share("stations",False)
+            await call(fail=True,delivery_id=key)
+            await call("create_delivery",True,**create)
+
     async def test_dispatch_restart_rebind_and_withdraw(self):
         import asyncio
         from marvin.gaming.x4_live.dispatch import Dispatch

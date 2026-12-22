@@ -177,6 +177,10 @@ class OwnershipQuery(Model):
     fleet_id: ObjectID | None = None
 
 
+DetailIssue = Literal["inventory", "production", "research", "recipe", "availability", "orders", "offers",
+                      "more_stock", "more_modules", "recipe_limit", "research_limit"]
+
+
 class DetailQuery(Model):
     kind: Literal["detail"]
     ship_id: ObjectID | None = None
@@ -185,11 +189,13 @@ class DetailQuery(Model):
     commander_ship_id: ObjectID | None = None
     ware_id: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")] | None = None
     module_id: ObjectID | None = None
+    module_offset: int = Field(0, ge=0, le=508, description="stations only. Skip this many production modules, four per page.")
 
     def selection(self, stream):
         ids = [v for v in (self.ship_id, self.commander_ship_id, self.station_id, self.destination_station_id, self.module_id) if v]
         if (not ids or len(ids) != len(set(ids)) or any(int(v) >= 2**64 for v in ids)
                 or self.module_id and not self.station_id
+                or self.module_offset and (stream != "stations" or self.module_id or not self.station_id)
                 or self.destination_station_id and not (self.ship_id and self.station_id and self.ware_id)
                 or self.commander_ship_id and (not self.ship_id or self.station_id)
                 or stream == "fleet" and (self.station_id or self.commander_ship_id)
@@ -198,7 +204,7 @@ class DetailQuery(Model):
             raise ValueError("invalid_argument")
         return {k:v for k,v in dict(addressed=True, ships=[i for i in (self.ship_id, self.commander_ship_id) if i],
                 stations=[i for i in (self.station_id, self.destination_station_id) if i],
-                ware=self.ware_id, module=self.module_id).items() if v}
+                ware=self.ware_id, module=self.module_id, module_offset=self.module_offset).items() if v}
 
 
 class PropertyEntry(Model):

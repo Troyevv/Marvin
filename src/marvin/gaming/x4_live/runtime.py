@@ -375,8 +375,17 @@ class Manager:
                     raise ValueError("permission_denied")
 
         guard()
+        tools = TOOLS.copy()
+        if set(streams) == set(STREAMS):
+            tools.append("marvin_gaming_x4_deliveries")
+            try:
+                self.dispatch.authorized(streams["control"])
+            except ValueError:
+                pass
+            else:
+                tools.extend(("marvin_gaming_x4_create_delivery","marvin_gaming_x4_manage_delivery"))
         info = dict(game_id="x4", available=True, source_type="live", source_id=first.source, scope=token,
                     streams=list(streams), source_time=point.observed, observed_at=point.observed,
                     campaign=point.campaign, branch=point.branch, session=point.session,
-                    freshness="live", completeness="partial", views=["state.v1", "history.v1"], tools=TOOLS)
+                    freshness="live", completeness="partial", views=["state.v1", "history.v1"], tools=tools)
         return (generation, first.source, world, tuple(streams)), info, guard
