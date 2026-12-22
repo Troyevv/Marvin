@@ -5,10 +5,13 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
 unset SEQUOIA_CRYPTO_POLICY TAR_OPTIONS GZIP
 umask 077
 source=$(dirname "$(realpath "$0")")
-work=$(mktemp -d /var/tmp/marvin.XXXXXXXX)
+work=$(mktemp -d /tmp/marvin.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-cp -- "$source"/{marvin.pgp,SHA256SUMS,SHA256SUMS.sig} .
+key=/opt/marvin-server/.installer/release.pgp
+if [[ ! -e $key ]]; then key=$source/marvin.pgp; fi
+cp -- "$key" marvin.pgp
+cp -- "$source"/{SHA256SUMS,SHA256SUMS.sig} .
 sqv --keyring marvin.pgp --signature-file SHA256SUMS.sig SHA256SUMS >&2
 mapfile -t lines < SHA256SUMS
 [[ ${#lines[@]} == 4 && ${lines[1]} =~ ^[0-9a-f]{64}\ \ (marvin-server-[0-9a-f]{40}\.tar\.gz)$ ]]

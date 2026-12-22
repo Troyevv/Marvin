@@ -1,0 +1,89 @@
+name: Marvin Server Linux
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Версия Linux X.Y.Z из kit/history.json
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency: marvin-linux-release
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: '0.13.9'
+      - env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          bash packaging/server/deploy/build.sh bundle
+          jq -e --arg v "$VERSION" --arg s "$GITHUB_SHA" '.revision==$s and .version==$v' bundle/release.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-${{ github.sha }}
+          path: bundle/
+          compression-level: 0
+  verify:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: linux-${{ github.sha }}
+          path: bundle
+      - run: |
+          bash packaging/server/deploy/verify.sh bundle
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils acl
+          if test -c /dev/kvm; then sudo setfacl -m u:"$USER":rw /dev/kvm; fi
+          bash packaging/server/deploy/vm.sh bundle
+  publish:
+    needs: verify
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    environment: linux-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: linux-${{ github.sha }}
+          path: bundle
+      - name: Sign verified bytes
+        working-directory: bundle
+        env:
+          SIGNING_KEY: ${{ secrets.SERVER_SIGNING_KEY }}
+          FINGERPRINT: ${{ vars.SERVER_SIGNING_FINGERPRINT }}
+        run: |
+          sha256sum --strict -c SHA256SUMS
+          jq -e --arg s "$GITHUB_SHA" '.revision==$s' release.json
+          export GNUPGHOME=$(mktemp -d)
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          test -n "$FINGERPRINT"
+          printf '%s' "$SIGNING_KEY" | gpg --batch --import
+          unset SIGNING_KEY
+          gpg --batch -u "$FINGERPRINT" --detach-sign SHA256SUMS
+          gpg --verify SHA256SUMS.sig SHA256SUMS
+      - name: Publish only server-v tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          jq -r '.history[0].changes[]' bundle/release.json > notes
+          gh release create "server-v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --latest=false --title "Marvin Server $VERSION · Debian 13 amd64" --notes-file notes bundle/*

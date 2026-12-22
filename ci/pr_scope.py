@@ -83,7 +83,7 @@ def plan(paths, protected=()):
         # Author-owned fragments are validated on Linux for every PR.
         if path.parts[:1] == ("changes",) and len(path.parts) == 3 and path.suffix == ".json":
             continue
-        if name.startswith("packaging/server/deploy/"):
+        if name.startswith(("packaging/server/deploy/", "packaging/server/n8n/")):
             domains.add("server")
             continue
         if name in {"tests/plan_replay.py", "tests/fixtures/edgpt/plan-visits.json"}:
