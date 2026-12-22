@@ -50,9 +50,13 @@ function Refresh()
         B.Hide();
         return;
     }
-    if(Screen.IsA('UIStrategyMap') && (W==none || W.Sectors.Length==0) &&
+    // A loaded game can be several ticks behind even when time is paused.
+    // Use the same due-time check and bounded transaction as XGGeoscape.
+    if(Screen.IsA('UIStrategyMap') && (W==none || W.Sectors.Length==0 ||
+        class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.IsDue(W.NextStepTime,
+            class'XComGameState_GeoscapeEntity'.static.GetCurrentTime())) &&
         (W!=none || class'X2DownloadableContentInfo_MarvinGlobalResistance'.default.bEnableExistingCampaign) &&
-        class'CHHelpers'.static.GeoscapeReadyForUpdate() && class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.CanStart())
+        class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.SafeToStart())
     {
         class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.UpdateDLC();
         W=class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();

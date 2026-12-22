@@ -91,13 +91,20 @@ static function bool IsDue(TDateTime Due, TDateTime Now)
     return !class'X2StrategyGameRulesetDataStructures'.static.LessThan(Now, Due);
 }
 
-static function bool SafeToStart()
+// The return flag can survive Gatecrasher for days. Never clear a stock
+// flag. Check actual flight and the active screen when entering strategy.
+static function bool AircraftReady()
 {
     local XComGameState_Skyranger Transport;
-    if(`XCOMHQ==none || `XCOMHQ.IsCurrentlyInFlight() || `XCOMHQ.bReturningFromMission ||
-        !class'CHHelpers'.static.GeoscapeReadyForUpdate() || !CanStart()) return false;
+    if(`XCOMHQ==none || `XCOMHQ.IsCurrentlyInFlight()) return false;
     Transport=`XCOMHQ.GetSkyranger();
-    return Transport==none || !Transport.IsCurrentlyInFlight();
+    return Transport!=none && !Transport.IsCurrentlyInFlight();
+}
+
+static function bool SafeToStart()
+{
+    return `HQPRES!=none && class'CHHelpers'.static.GeoscapeReadyForUpdate() &&
+        AircraftReady() && CanStart();
 }
 
 static event UpdateDLC()
@@ -106,7 +113,8 @@ static event UpdateDLC()
     local XComGameState Pending;
     local TDateTime Now;
     local int Steps;
-    if (default.MigrationFailed || `XCOMHQ == none || `XCOMHQ.bReturningFromMission) return;
+    if (default.MigrationFailed || `XCOMHQ == none || `HQPRES == none) return;
+    if (`XCOMHQ.bReturningFromMission && !SafeToStart()) return;
     War = FindWar();
     if (War == none && default.bEnableExistingCampaign && SafeToStart() && !class'GRFronts'.static.Locked())
     {
@@ -149,7 +157,11 @@ static event UpdateDLC()
         ++Steps;
     }
 
-    class'GRMissionSite'.static.SyncSites(Pending, War);
+    // Never generate expired mission sites while catching up an older save.
+    if (!IsDue(War.NextStepTime, Now))
+        class'GRMissionSite'.static.SyncSites(Pending, War);
+    if (Steps>1 || War.Step==1)
+        CHReleaseLog("MARVIN_GR_ADVANCE " $ War.ObjectID @ War.Step @ Steps @ War.NextConflictId, 'MarvinGlobalResistance');
     `GAMERULES.SubmitGameState(Pending);
     Publish();
 }

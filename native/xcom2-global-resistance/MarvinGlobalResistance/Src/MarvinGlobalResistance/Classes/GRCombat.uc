@@ -39,7 +39,7 @@ static function GRDeployment Active()
     if (Deployment == none || !Deployment.bBound || !Deployment.bNativeContact || Deployment.SiteId <= 0)
         return none;
     Battle = XComGameState_BattleData(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_BattleData', true));
-    if (Battle == none || Battle.m_iMissionID != Deployment.SiteId)
+    if (!Deployment.OwnsBattle(Battle))
         return none;
     return Deployment;
 }

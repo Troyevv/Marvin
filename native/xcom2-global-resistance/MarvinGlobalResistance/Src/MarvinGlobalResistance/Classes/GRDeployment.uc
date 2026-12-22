@@ -18,6 +18,16 @@ var bool bBound;
 // Only newly bound deployments opt in. Loaded A4 battles retain their AI state.
 var bool bNativeContact;
 
+// A deployment object alone is not authority to change a tactical battle.
+// Match the current battle, the real GR source and the same conflict.
+function bool OwnsBattle(XComGameState_BattleData Battle)
+{
+    local GRMissionSite Site;
+    if(Battle==none || SiteId<=0 || ConflictId<=0 || Battle.m_iMissionID!=SiteId) return false;
+    Site=GRMissionSite(`XCOMHISTORY.GetGameStateForObjectID(SiteId));
+    return Site!=none && Site.Source=='GRIntervention' && Site.ConflictId==ConflictId;
+}
+
 static function Prepare(XComGameState StartState, GRMissionSite Site, GRWarState War)
 {
     local GRDeployment Deployment;
@@ -26,7 +36,7 @@ static function Prepare(XComGameState StartState, GRMissionSite Site, GRWarState
     local GRSlot Slot;
     local int i;
 
-    if (Site == none || War == none)
+    if (StartState == none || Site == none || Site.Source != 'GRIntervention' || Site.ConflictId <= 0 || War == none)
         return;
     i = War.Regions.Find('ConflictId', Site.ConflictId);
     if (i == INDEX_NONE || War.Regions[i].Site.ObjectID != Site.ObjectID)
@@ -123,14 +133,16 @@ function Bind(XComGameState StartState)
     local StateObjectReference Ref;
     local int Count;
     local bool bValid;
+    local XComGameState_BattleData Battle;
 
-    if (bBound)
-        return;
+    if (StartState==none || bBound) return;
+    foreach StartState.IterateByClassType(class'XComGameState_BattleData', Battle) break;
+    if (!OwnsBattle(Battle)) return;
     bValid = true;
     foreach StartState.IterateByClassType(class'XComGameState_AIGroup', Group)
     {
-        if (Group.TeamName != eTeam_Resistance && Group.TeamName != eTeam_Alien)
-            continue;
+        if (!((Group.TeamName == eTeam_Resistance && Group.EncounterID == 'GRMilitia') ||
+              (Group.TeamName == eTeam_Alien && Group.EncounterID == 'GRAdvent'))) continue;
         foreach Group.m_arrMembers(Ref)
         {
             Unit = XComGameState_Unit(StartState.GetGameStateForObjectID(Ref.ObjectID));
@@ -301,7 +313,7 @@ static function Settle(XComGameState Pending)
         return;
     }
     CHReleaseLog("MARVIN_GR_SETTLE " $ Deployment.ConflictId @ Deployment.SiteId @ Battle.m_iMissionID @ int(Deployment.bBound) @ Deployment.Slots.Length, 'MarvinGlobalResistance');
-    if (Battle.m_iMissionID != Deployment.SiteId)
+    if (!Deployment.OwnsBattle(Battle))
         return;
 
     War = GRWarState(History.GetSingleGameStateObjectForClass(class'GRWarState', true));

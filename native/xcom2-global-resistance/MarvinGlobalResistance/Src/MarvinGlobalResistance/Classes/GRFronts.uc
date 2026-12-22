@@ -497,11 +497,11 @@ static function int Signal(int Control)
     return Clamp(Abs(Control)-25,0,45)*1000/45*(Control<0 ? -1 : 1);
 }
 
-static function Day(GRWarState W)
+// The globe can report activity outside the contact network without revealing
+// an encounter ID, the attacker, exact strengths or an intervention site.
+static function RefreshIntel(GRWarState W)
 {
-    local GRWarState.GRDay D;
-    local XComGameState_WorldRegion World;
-    local int I,Weight,Sum,Total;
+    local int I;
     for(I=0;I<W.Regions.Length;++I)
     {
         W.Sectors[I].ReportControl=Clamp(W.Regions[I].Control/25,-1,1);
@@ -509,6 +509,16 @@ static function Day(GRWarState W)
         W.Sectors[I].ReportA=W.Regions[I].Advent.Strength+W.Sectors[I].Garrison.Reserve.Strength;
         W.Sectors[I].ReportBattle=W.Regions[I].ConflictId>0;
         W.Sectors[I].IntelStep=W.Step;
+    }
+}
+
+static function Day(GRWarState W)
+{
+    local GRWarState.GRDay D;
+    local XComGameState_WorldRegion World;
+    local int I,Weight,Sum,Total;
+    for(I=0;I<W.Regions.Length;++I)
+    {
         if(!W.Contact(I)) continue;
         World=XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(W.Regions[I].WorldRegion.ObjectID));
         Weight=Clamp(World.GetSupplyDropReward(),0,30000);
@@ -584,12 +594,12 @@ static function Advance(GRWarState W)
         S=W.Sectors[I];
         if (W.bOccupiedStart)
         {
-            // A cell may raid a garrison after defending, but cannot chain
+            // A cell may initiate its first raid, but cannot chain
             // offensives or take the fight outside occupied territory.
             D = Clamp(A-B,-2,2) + Clamp(Weapon+Armor-2*Enemy,-1,1) -
                 R.Control/40 + class'GRWarRules'.static.Roll(S.Seed,7)-3;
             if (A < 6)
-                R.bResistanceInitiated = R.Control <= -25 && S.LastAttacker < 0 && D >= 0;
+                R.bResistanceInitiated = R.Control <= -25 && S.LastAttacker <= 0 && D >= 0;
             else
                 R.bResistanceInitiated = D==0 ? S.LastAttacker<=0 : D>0;
         }
@@ -609,5 +619,6 @@ static function Advance(GRWarState W)
         W.Sectors[I]=S;
         ++Busy;
     }
+    RefreshIntel(W);
     if((W.Step-W.MigrationStep)%4==0) Day(W);
 }

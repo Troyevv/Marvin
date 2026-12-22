@@ -36,10 +36,7 @@ static function Present(GRMissionSite Selected)
 
 static function bool AircraftReady()
 {
-    local XComGameState_Skyranger Transport;
-    if(`XCOMHQ==none || `XCOMHQ.bReturningFromMission || `XCOMHQ.IsCurrentlyInFlight()) return false;
-    Transport=`XCOMHQ.GetSkyranger();
-    return Transport==none || !Transport.IsCurrentlyInFlight();
+    return class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.AircraftReady();
 }
 
 simulated function Describe(GRWarState War,GRWarState.GRRegion Front)

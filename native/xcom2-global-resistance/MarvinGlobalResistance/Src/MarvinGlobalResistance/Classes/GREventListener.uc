@@ -94,7 +94,7 @@ static function EventListenerReturn AlignInterventionMap(Object EventData, Objec
     if (Parcels == none)
         return ELR_NoInterrupt;
     Generated = Parcels.BattleDataState;
-    if (Generated == none || Generated.m_iMissionID != Deployment.SiteId)
+    if (!Deployment.OwnsBattle(Generated))
         return ELR_NoInterrupt;
     Current = XComGameState_BattleData(StartState.GetGameStateForObjectID(Generated.ObjectID));
     if (Current == none || Current == Generated || Current.m_iMissionID != Deployment.SiteId ||
@@ -114,6 +114,7 @@ static function EventListenerReturn BindDeployment(Object EventData, Object Even
 {
     local GRDeployment Deployment;
 
+    if (StartState == none) return ELR_NoInterrupt;
     foreach StartState.IterateByClassType(class'GRDeployment', Deployment)
         Deployment.Bind(StartState);
     return ELR_NoInterrupt;

@@ -68,7 +68,7 @@ simulated function ProjectGR()
     local bool DrawGR;
     if(bIsRemoved || !bIsVisible || Screen==none || Screen.bIsRemoved) return;
     if(`HQPRES==none || `SCREENSTACK.GetCurrentScreen()!=Screen || `XCOMHQ==none ||
-        `XCOMHQ.IsCurrentlyInFlight() || `XCOMHQ.bReturningFromMission)
+        `XCOMHQ.IsCurrentlyInFlight() || UIStrategyMap(Screen).m_eUIState==eSMS_Flight)
     {
         Hide();
         return;
