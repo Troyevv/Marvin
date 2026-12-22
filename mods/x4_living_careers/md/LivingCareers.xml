@@ -145,7 +145,8 @@
               </do_if>
               <do_elseif value="event.param.{3} == 'board' and $Lease.$State == 'ready' and not @$Lease.$Withdrawn
                 and @$Lease.$Hull.isoperational and $Lease.$Hull.trueowner == $Employer
-                and player.container.isclass.station and @$Lease.$Hull.dock.container == player.container">
+                and player.container.isclass.station and @$Lease.$Hull.dock.container == player.container
+                and player.container.isoperational and player.container.trueowner == $Employer">
                 <remove_value name="$Lease.$Boarded"/>
                 <set_value name="$Lease.$BoardRequest" exact="player.container"/>
                 <set_value name="$Lease.$BoardAfter" exact="player.age + 5s"/>
@@ -266,6 +267,7 @@
             <do_if value="$Releasing?">
               <do_for_each name="this.$Unit" in="$Releasing.$Ships">
                 <remove_value name="this.$Unit.$SeenBack"/>
+                <remove_value name="this.$Unit.$Resumed"/>
               </do_for_each>
             </do_if>
             <do_if value="$Command?">
@@ -274,9 +276,13 @@
               <set_value name="$Command.$Confirmed" exact="false"/>
               <set_value name="$Command.$Strikers" exact="[]"/>
               <set_value name="$Command.$Guns" exact="[]"/>
+              <!-- A previously observed plan needs fresh samples. Loading an
+                   unconfirmed plan again must not restart its grace period. -->
+              <do_if value="$Command.$LastProof? or not $Command.$Start?">
+                <set_value name="$Command.$Start" exact="player.age"/>
+              </do_if>
               <remove_value name="$Command.$LastProof"/>
               <set_value name="$Post" exact="[2,$Post].min"/>
-              <set_value name="$Command.$Start" exact="player.age"/>
               <do_for_each name="this.$Unit" in="$Command.$Ships">
                 <do_if value="this.$Unit.$Edges?">
                   <do_for_each name="this.$Link" in="this.$Unit.$Edges">
@@ -415,7 +421,8 @@
             <check_value value="@$Schema == 3 and $Active and @$Lease.$State == 'ready' and not @$Lease.$Withdrawn
               and $Lease.$Contract == $Contract and $Lease.$Employer == $Employer and typeof event.object == datatype.component
               and event.object == @$Lease.$Hull.assignedpilot and event.object.owner == $Employer
-              and @$Lease.$Hull.dock.container == player.container and player.container.isclass.station"/>
+              and @$Lease.$Hull.dock.container == player.container and player.container.isclass.station
+              and player.container.isoperational and player.container.trueowner == $Employer"/>
           </conditions>
           <actions>
             <add_player_choice_sub section="LC311Pickup" text="{1950311,326}.[$Lease.$Code]" tooltip="{1950311,327}"
@@ -431,7 +438,8 @@
               and $Lease.$Contract == $Contract and $Lease.$Employer == $Employer and $Lease.$Hull.owner == $Employer
               and $Lease.$Hull.trueowner == $Employer and $Lease.$Hull.idcode == $Lease.$Code and not $Lease.$BoardRequest?
               and event.object == @$Lease.$Hull.assignedpilot and event.object.owner == $Employer
-              and player.container == @event.param2.{4} and player.container.isclass.station and @$Lease.$Hull.dock.container == player.container">
+              and player.container == @event.param2.{4} and player.container.isclass.station and @$Lease.$Hull.dock.container == player.container
+              and player.container.isoperational and player.container.trueowner == $Employer">
               <remove_value name="$Lease.$Boarded"/>
               <set_value name="$Lease.$BoardRequest" exact="player.container"/>
               <set_value name="$Lease.$BoardAfter" exact="player.age + 5s"/>
@@ -2014,7 +2022,7 @@
           and faction.player.relation.{$L.$Employer.relationto.{faction.player}}.uivalue ge 10
           and faction.player.relation.{$L.$Employer.relationto.{faction.player}}.uivalue ge Service.$Reputations.{$L.$Post}
           and (player.ship == $S or (@$L.$BoardRequest == player.container and player.container.isclass.station
-            and $S.sector == player.sector and $S.distanceto.{player.container} le 15km)) and not $S.dock and not $S.assigneddock and not $S.commander and not $S.allsubordinates.count
+            and player.container.isoperational and player.container.trueowner == $L.$Employer and $S.sector == player.sector and $S.distanceto.{player.container} le 15km)) and not $S.dock and not $S.assigneddock and not $S.commander and not $S.allsubordinates.count
           and $S.isoperational and $S.trueowner == $L.$Employer and (not @$S.job or @$S.job == '')
           and $S.idcode == $L.$Code and not $S.iscommandeered and $S.assignedpilot == $L.$Pilot
           and not $S.people.count and not $S.cargo.count and $S.owner == $L.$Employer and @$S.assignedpilot.owner == $L.$Employer">
@@ -2150,8 +2158,12 @@
           and not $L.$Hull.commander and not $L.$Hull.iscommandeered and (not @$L.$Hull.job or @$L.$Hull.job == '')
           and $L.$Hull.owner == $L.$Hull.trueowner">
           <set_value name="$S" exact="$L.$Hull"/>
-          <do_if value="$S.trueowner == $L.$Employer and @$S.assignedpilot.owner == $L.$Employer">
-            <set_value name="$L.$State" exact="if @$L.$Resume == 'repair' then 'repair' else (if $S.dock then 'parked' else 'delivery')"/>
+          <do_if value="$S.trueowner == $L.$Employer and (@$S.assignedpilot.owner == $L.$Employer
+            or (not $S.assignedpilot and not $L.$Staffed? and not $S.isnpcassignmentrestricted))">
+            <!-- A docked delivery may still be at the construction yard.
+                 Leave staffing to Ferry, using its original one-shot guard. -->
+            <set_value name="$L.$State" exact="if @$L.$Resume == 'repair' then 'repair'
+              else (if $S.dock and @$L.$Resume != 'delivery' and not @$L.$Travel.exists then 'parked' else 'delivery')"/>
             <remove_value name="$L.$BoardRequest"/>
           </do_if>
           <do_elseif value="$S.isplayerowned and $S.isnpcassignmentrestricted
@@ -2261,7 +2273,7 @@
               <run_actions ref="Land"/>
             </do_if>
             <do_elseif value="$L.$State == 'handoff' and $L.$SeatAfter? and player.ship != $S">
-              <do_if value="not @$L.$BoardRequest.isoperational or player.container != $L.$BoardRequest
+              <do_if value="not @$L.$BoardRequest.isoperational or $L.$BoardRequest.trueowner != $L.$Employer or player.container != $L.$BoardRequest
                 or player.sector != $S.sector or $S.distanceto.{player.container} gt 15km or player.age ge $L.$Until">
                 <run_actions ref="Land"/>
               </do_if>
@@ -2377,7 +2389,9 @@
           <do_if value="$L.$BoardRequest? and ($L.$BoardRequest != $Dock or player.container != $Dock)">
             <remove_value name="$L.$BoardRequest"/>
           </do_if>
-          <do_if value="$L.$State == 'delivery' and ($Dock != $L.$Home or not $Dock.isoperational or $Dock.trueowner != $L.$Employer)">
+          <do_if value="not $Dock.isoperational or $Dock.trueowner != $L.$Employer
+            or ($L.$State == 'delivery' and $Dock != $L.$Home)">
+            <remove_value name="$L.$BoardRequest"/>
             <run_actions ref="Homebound"/>
           </do_if>
           <do_elseif value="not Service.$FerryClear or not Service.$BerthClear or $S.people.count or $S.cargo.count or $S.allsubordinates.count">
@@ -2471,12 +2485,17 @@
     <library name="Homebound" purpose="run_actions">
       <actions>
         <set_value name="$L" exact="Service.$Lease"/>
+        <do_if value="@$L.$Departure.exists and not $L.$Hull.dock and not @$L.$Withdrawn">
+          <run_actions ref="ClearFerryOrders"/>
+        </do_if>
         <do_if value="not @$L.$Home.isoperational or $L.$Home.trueowner != $L.$Employer or $L.$Hull.gatedistance.{$L.$Home} lt 0
           or not $L.$Home.dock.{$L.$Hull.docksize}">
           <do_if value="@$L.$Travel.exists and $L.$Travel.object == $L.$Hull and $L.$Travel.id == 'DockAndWait' and $L.$Travel.state != orderstate.critical">
             <cancel_order order="$L.$Travel"/>
           </do_if>
-          <do_if value="not $L.$DepotCheck? or player.age ge $L.$DepotCheck">
+          <!-- Keep the old destination until X4 retires the old order. Otherwise
+               a critical DockAndWait can outlive its base and block the ferry. -->
+          <do_if value="not @$L.$Travel.exists and (not $L.$DepotCheck? or player.age ge $L.$DepotCheck)">
             <set_value name="$L.$DepotCheck" exact="player.age + 2min"/>
             <run_actions ref="LocateWharf"/>
             <do_if value="@$L.$Depot">
@@ -2492,7 +2511,9 @@
           or not $L.$Home.dock.{$L.$Hull.docksize}">
           <set_value name="$L.$Status" exact="{1950311,243}"/>
         </do_if>
-        <do_elseif value="not @$L.$Travel.exists and not @$L.$Repair.exists and (not $L.$Retry? or player.age ge $L.$Retry)">
+        <do_elseif value="not @$L.$Travel.exists and not @$L.$Repair.exists and not @$L.$Departure.exists
+          and player.ship != $L.$Hull and player.occupiedship != $L.$Hull and player.controlled != $L.$Hull
+          and (not $L.$Retry? or player.age ge $L.$Retry)">
           <set_value name="$L.$Retry" exact="player.age + 2min"/>
           <set_value name="$L.$State" exact="'delivery'"/>
           <set_value name="$L.$Status" exact="{1950311,152}.[$L.$Code,$L.$Home.idcode]"/>
@@ -2944,7 +2965,8 @@
               </do_if>
               <set_value name="$Wait" exact="true"/>
             </do_if>
-            <do_elseif value="$E.$Replace and (not @$U.order.exists or $U.order != $E.$Base or $U.order.state == orderstate.critical)">
+            <do_elseif value="$E.$Replace and (not @$U.order.exists or $U.order != $E.$Base
+              or not $U.order.isrunning or $U.order.state == orderstate.critical)">
               <set_value name="$Wait" exact="true"/>
             </do_elseif>
           </do_for_each>
@@ -3223,17 +3245,19 @@
             </do_if>
             <do_if value="$E.$Released?">
               <run_actions ref="CheckEdges"><param name="Entry" value="$E"/><param name="Employer" value="$D.$Employer"/></run_actions>
+              <!-- No cached success while another leader is still returning. -->
+              <remove_value name="$E.$Resumed"/>
               <do_if value="not $U.iscommandeered and Service.$Linked and $U.assignedpilot == $E.$Pilot and not @$E.$Order.exists
-                and $U.defaultorder == $E.$Base and $U.order == $E.$Base and @$E.$Base.isrunning">
+                and @$E.$Base.exists and $E.$Base.object == $U and $U.defaultorder == $E.$Base
+                and $U.order == $E.$Base and @$E.$Base.isrunning">
                 <do_if value="not $E.$SeenBack?"><set_value name="$E.$SeenBack" exact="player.age"/></do_if>
                 <do_if value="player.age ge $E.$SeenBack + 3s"><set_value name="$E.$Resumed" exact="true"/></do_if>
               </do_if>
-              <do_elseif value="not @$E.$Resumed"><remove_value name="$E.$SeenBack"/></do_elseif>
+              <do_else><remove_value name="$E.$SeenBack"/></do_else>
               <do_if value="not @$E.$Resumed and player.age lt $E.$Released + 60s">
                 <set_value name="$Wait" exact="true"/>
               </do_if>
-              <do_if value="@$E.$Resumed and Service.$Linked and not $U.iscommandeered and $U.assignedpilot == $E.$Pilot
-                and $U.defaultorder == $E.$Base and not @$E.$Order.exists">
+              <do_if value="@$E.$Resumed">
                 <set_value name="$Back" operation="add" exact="1"/>
                 <do_for_each name="$Child" in="$E.$Children">
                   <do_if value="@$Child.isoperational and $Child.trueowner == $D.$Employer and $U.allsubordinates.indexof.{$Child}">
@@ -3243,6 +3267,10 @@
               </do_if>
             </do_if>
           </do_if>
+          <do_else>
+            <remove_value name="$E.$SeenBack"/>
+            <remove_value name="$E.$Resumed"/>
+          </do_else>
         </do_for_each>
         <do_if value="not $Wait">
           <remove_value name="Service.$Releasing"/>

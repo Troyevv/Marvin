@@ -962,3 +962,54 @@ class LivingCareersTests(unittest.TestCase):
         self.assertIsNotNone(monitor.find(".//do_if[@value='not $E.$Proof?']/set_value[@name='$Waiting.{$E.$Group}']"))
         self.assertIsNotNone(self.md.find(".//cue[@name='Restore']//remove_value[@name='this.$Unit.$Proof']"))
         self.assertIsNotNone(self.md.find(".//cue[@name='RadioOrders']//do_elseif[@value='$Releasing?']/add_player_choice_sub[@section='LC311_List']"))
+
+    def test_return_needs_consecutive_live_samples_even_after_reload(self):
+        restore = self.md.find(".//cue[@name='Restore']//do_for_each[@in='$Releasing.$Ships']")
+        self.assertEqual({n.get("name") for n in restore.iter("remove_value")},
+                         {"this.$Unit.$SeenBack", "this.$Unit.$Resumed"})
+        returned = self.library("ReturnDetail").find(".//do_if[@value='$E.$Released?']")
+        reset = returned.find("remove_value[@name='$E.$Resumed']")
+        check = returned.find("do_if")
+        self.assertLess(list(returned).index(reset), list(returned).index(check))
+        self.assertIsNotNone(check.find(".//set_value[@name='$E.$Resumed']"))
+        self.assertIsNotNone(returned.find("do_else/remove_value[@name='$E.$SeenBack']"))
+        self.assertIsNotNone(returned.find("do_if[@value='@$E.$Resumed']/set_value[@name='$Back']"))
+        facts = {"$U.iscommandeered": False, "Service.$Linked": True, "$U.assignedpilot": 4,
+                 "$E.$Pilot": 4, "@$E.$Order.exists": False, "@$E.$Base.exists": True,
+                 "$E.$Base.object": 2, "$U": 2, "$U.defaultorder": 7, "$E.$Base": 7,
+                 "$U.order": 7, "@$E.$Base.isrunning": True}
+        self.assertTrue(self.guard(check.get("value"), facts))
+        for key in facts:
+            value = not facts[key] if isinstance(facts[key], bool) else 99
+            self.assertFalse(self.guard(check.get("value"), {**facts, key: value}), key)
+
+    def test_reload_does_not_restart_the_pending_plan_or_overwrite_its_orders(self):
+        restore = self.md.find(".//cue[@name='Restore']//do_if[@value='$Command?']")
+        start = next(n for n in restore if n.find("set_value[@name='$Command.$Start']") is not None)
+        self.assertFalse(self.guard(start.get("value"), {"$Command.$LastProof?": False, "$Command.$Start?": True}))
+        for name in ("$Command.$Until", "$Command.$SwitchBy", "$Command.$Next", "this.$Unit.$Order",
+                     "this.$Unit.$CancelAt", "this.$Unit.$Base", "$Command.$Checkpoint"):
+            self.assertIsNone(restore.find(f".//*[@name='{name}']"))
+        phase = self.library("AdvancePlan")
+        wait = next(n for n in phase.iter("do_elseif") if "$U.order != $E.$Base" in n.get("value"))
+        self.assertIsNotNone(wait.find("set_value[@name='$Wait'][@exact='true']"))
+        self.assertIn("not $U.order.isrunning", wait.get("value"))
+
+    def test_ferry_keeps_old_destination_until_confirmed_cancellation(self):
+        home = self.library("Homebound")
+        locate = next(n for n in home.iter("do_if") if n.find("run_actions[@ref='LocateWharf']") is not None)
+        self.assertIsNotNone(locate.find(".//set_value[@name='$L.$Home']"))
+        facts = {"@$L.$Travel.exists": True, "$L.$DepotCheck?": False, "player.age": 30, "$L.$DepotCheck": 10}
+        self.assertFalse(self.guard(locate.get("value"), facts))
+        self.assertTrue(self.guard(locate.get("value"), {**facts, "@$L.$Travel.exists": False}))
+        depart = next(n for n in home if n.find("create_order") is not None)
+        for term in ("not @$L.$Travel.exists", "not @$L.$Departure.exists", "not @$L.$Repair.exists",
+                     "player.ship != $L.$Hull", "player.occupiedship != $L.$Hull", "player.controlled != $L.$Hull"):
+            self.assertIn(term, depart.get("value"))
+        recovery = ET.tostring(self.library("RecoverLease"), encoding="unicode")
+        self.assertIn("@$L.$Resume != 'delivery' and not @$L.$Travel.exists", recovery)
+        self.assertIn("not $S.assignedpilot and not $L.$Staffed?", recovery)
+        self.assertIn("$L.$BoardRequest.trueowner != $L.$Employer", ET.tostring(self.library("HangarTick"), encoding="unicode"))
+        for cue in ("FerryPickup", "FerryContact"):
+            self.assertIn("player.container.trueowner == $Employer",
+                          ET.tostring(self.md.find(f".//cue[@name='{cue}']"), encoding="unicode"))
