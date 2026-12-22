@@ -839,13 +839,13 @@ simulated function OperationGR(GRWarState.GREntry E)
 // One panel per region, reusing the existing HQ rail and pooled primitives.
 simulated function CampaignPage()
 {
-    local int I,J,N,P,Bonus,WaitSteps,Sum,SponsorID,Base,NetGR;
+    local int I,J,N,P,Bonus,WaitSteps,Sum,SponsorID,ScanBase,NetGR;
     local GRWarState.GRRegion R;
     local GRWarState.GRSector S;
     local GRWarState.GRDistrict D;
     local XComGameState_WorldRegion Reg;
     local string Hue,Note,Cause;
-    local bool Connected,ReadyGR;
+    local bool Connected,ReadyGR,EligibleGR;
     I=RegionIndex;
     SelectedGR=I;
     HeadingGR=CampaignGR;
@@ -877,10 +877,10 @@ simulated function CampaignPage()
         if(D.ContactSaved>0) PairGR(337,TimeSavedGR,D.ContactSaved @ Hours,Forest);
         else if(SponsorID>=0 && Reg!=none)
         {
-            Base=Reg.GetNumScanHoursRemaining();
+            ScanBase=Reg.GetNumScanHoursRemaining();
             PairGR(337,SourceGR,LocationGR(SponsorID),Forest);
-            if(Base>=4 && Base==Reg.TotalScanHours)
-                PairGR(402,ForecastGR,Base @ ">" @ class'GRInfluence'.static.ContactHours(Base) @ Hours,AquaGR);
+            if(ScanBase>=4 && ScanBase==Reg.TotalScanHours)
+                PairGR(402,ForecastGR,ScanBase @ ">" @ class'GRInfluence'.static.ContactHours(ScanBase) @ Hours,AquaGR);
             else PairGR(402,ForecastGR,Unknown);
         }
         else PairGR(337,SourceGR,UnreadyGR,GrayGR);
@@ -896,7 +896,9 @@ simulated function CampaignPage()
     else if(Bonus<0) { Cause=PenaltyGR; Hue=AlienRed; }
     else if(!ReadyGR && R.Control>=25 && D.HeldSteps<4) Cause=StandingGR @ ClockGR(4-D.HeldSteps);
     BandGR(60,SituationGR @ "/" @ Cause,Hue);
-    PairGR(109,ChannelGR,ReadyGR && class'GRInfluence'.default.bLocalChannels ? "+2" @ TurnGR : UnreadyGR,Hue);
+    EligibleGR=ReadyGR && class'GRInfluence'.default.bLocalChannels &&
+        !`SecondWaveEnabled('ExtendedMissionTimers') && !`SecondWaveEnabled('BetaStrike');
+    PairGR(109,ChannelGR,EligibleGR ? "+2" @ TurnGR : UnreadyGR,Hue);
     PageGR.PrintGR(0,148,867,MissionHint,20,GrayGR);
     PairGR(186,FieldHint,SignGR(Clamp(P+Bonus,-30,50)) $ "%  /  " $ SignGR(class'GRInfluence'.static.ControlRate(-R.Control)) $ "%");
     PageGR.Meter(0,226,425,Clamp(100+P+Bonus,70,150),150,Forest,9);
