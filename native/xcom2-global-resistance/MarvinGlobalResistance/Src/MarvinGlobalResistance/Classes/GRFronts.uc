@@ -464,6 +464,7 @@ static function Intervention(GRWarState W,int I,out GRWarState.GRRegion R,int Ou
     if(Outcome>0 && E.Saved>0 && (W.Debrief.BySquad>0 || W.Debrief.Completed>0))
     {
         W.EnsureDistricts();
+        W.Districts[I].PressureUntil=0;
         if(S.SupportedUntil<W.Step+4) W.Districts[I].SupportKind=1;
         S.SupportedUntil=Max(S.SupportedUntil,W.Step+4);
     }

@@ -96,6 +96,7 @@ static function int IntelValue(int Pct)
 static function Deliver(XComGameState G,GRWarState W)
 {
     local XComGameState_HeadquartersXCom HQ;
+    local XComGameState_Item Stock,Updated;
     local GRWarState.GREntry E;
     local int I;
     if(W.ReportBattle<=0) return;
@@ -107,6 +108,8 @@ static function Deliver(XComGameState G,GRWarState W)
     }
     if(W.Step<W.IntelReady || W.Step<W.Districts[I].NextIntel || Offensive(W,I) ||
         class'GRFronts'.static.Locked() || `XCOMHQ==none || G.GetGameStateForObjectID(`XCOMHQ.ObjectID)!=none) return;
+    Stock=`XCOMHQ.GetItemByName('Intel');
+    if(Stock==none || G.GetGameStateForObjectID(Stock.ObjectID)!=none) return;
     E.RegionIndex=I;
     E.Kind=8;
     E.Battle=W.ReportBattle;
@@ -120,6 +123,10 @@ static function Deliver(XComGameState G,GRWarState W)
     W.IntelReady=W.Step+Clamp(default.IntelGlobalSteps,28,112);
     W.Districts[I].NextIntel=W.Step+Clamp(default.IntelLocalSteps,56,224);
     HQ.AddResource(G,'Intel',E.Earned);
+    // Record the actual committed delta if a resource listener adjusted it.
+    Updated=XComGameState_Item(G.GetGameStateForObjectID(Stock.ObjectID));
+    if(Updated==none || Updated.Quantity<=Stock.Quantity) return;
+    E.Earned=Updated.Quantity-Stock.Quantity;
     W.LogEntry(E);
 }
 

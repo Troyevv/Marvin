@@ -911,7 +911,8 @@ simulated function CampaignPage()
     WaitSteps=Max(W.IntelReady,D.NextIntel)-W.Step;
     P=class'GRInfluence'.static.Share(W,I);
     PairGR(377,ForecastGR,SignGR(class'GRInfluence'.static.IntelValue(P)) @ GrantGR @ "/" @ P $ "%",AquaGR);
-    if(W.ReportBattle>0) PairGR(415,WindowGR @ LocationGR(W.ReportRegion),ClockGR(W.ReportUntil-W.Step),AmberGR);
+    if(W.ReportBattle>0 && W.Contact(W.ReportRegion))
+        PairGR(415,WindowGR @ LocationGR(W.ReportRegion),ClockGR(W.ReportUntil-W.Step),AmberGR);
     else PairGR(415,CoolGR,ClockGR(WaitSteps),WaitSteps>0 ? AmberGR : Forest);
     N=W.SampleDays(Sum);
     P=class'GRFronts'.static.Signal(R.Control);

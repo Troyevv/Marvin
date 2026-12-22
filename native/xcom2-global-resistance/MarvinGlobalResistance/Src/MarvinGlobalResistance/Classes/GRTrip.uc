@@ -15,7 +15,7 @@ static function GRTrip Current()
 static function int ForSite(XComGameState_MissionSite M)
 {
     local string Kind;
-    if(M==none || GRMissionSite(M)!=none) return 0;
+    if(M==none || M.Class!=class'XComGameState_MissionSite') return 0;
     Kind=string(M.GeneratedMission.Mission.MissionName);
     if(M.Source=='MissionSource_AlienNetwork' && Kind=="SabotageAlienFacility") return 2;
     if(M.Source=='MissionSource_GuerillaOp' && Kind=="DestroyRelay") return 3;
