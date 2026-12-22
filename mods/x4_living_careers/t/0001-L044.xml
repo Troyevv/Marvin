@@ -18,7 +18,7 @@
     <t id="15">Military service pay</t>
     <t id="16">Assignment cancelled.</t>
     <t id="17">Fly manually within 20 km of your commander. Reach two zones at least 5 km apart together.</t>
-    <t id="18">Fly manually within 20 km of the escort target before and after a sector crossing.</t>
+    <t id="18">Escort manually within 20 km. Meet the ship across a gate or cover at least 5 km through arrival at its confirmed berth.</t>
     <t id="21">Pilot</t>
     <t id="22">Senior pilot</t>
     <t id="23">Lieutenant</t>
@@ -38,7 +38,7 @@
     <t id="69">Unit defence</t>
     <t id="70">Fire support</t>
     <t id="71">Engage only the designated hostile while the order stands. A finishing shot alone does not count.</t>
-    <t id="72">%s Commander %s. Bonus up to %s. Flight clearance required from the representative.</t>
+    <t id="72">%s Commander %s. Bonus up to %s. Fly a service fighter or approved personal ship.</t>
     <t id="73">Participation confirmed — %s.</t>
     <t id="74">Two patrol points verified.</t>
     <t id="75">Convoy met in the next sector.</t>
@@ -83,7 +83,7 @@
     <t id="114">Complete escort or defence, then pass the senior pilot trial. Lead two crewed S ships assigned to defence and interception through a mission.</t>
     <t id="115">Higher posts require verified command. Employer unit transfer is unavailable.</t>
     <t id="116">Accept senior pilot post</t>
-    <t id="117">Unlocks interception, heavy S and personal M ships. Return the old fighter before requesting another.</t>
+    <t id="117">Unlock recon, interception, transfer requests, heavy S and personal M. Return your previous fighter first.</t>
     <t id="118">Personal ship cleared</t>
     <t id="119">Use personal ship</t>
     <t id="120">S and M ships</t>
@@ -104,7 +104,7 @@
     <t id="141">Intercept attacker</t>
     <t id="142">Protect the unit. Intercept the marked attacker and sustain fire alongside your unit.</t>
     <t id="143">Replacement available at %s. Personal flight remains optional.</t>
-    <t id="144">Awaiting commander and wharf</t>
+    <t id="144">Waiting for an available wharf</t>
     <t id="145">%s · queued</t>
     <t id="146">Request %s. Wharf %s. Delivery to %s. Check Ships and forces for progress.</t>
     <t id="147">Asset mismatch. Further issues suspended until the hull or order is verified.</t>
@@ -122,7 +122,7 @@
     <t id="159">Repair unconfirmed. Hull damage, a working wharf and 30 minutes since the last request are required.</t>
     <t id="160">%s ready at %s. Launch via the representative or board the fighter.</t>
     <t id="161">%s sent to %s for repair</t>
-    <t id="162">Launching. Close the conversation and remain at the station until handover.</t>
+    <t id="162">Close the conversation and remain on the station until the pilot leaves the seat. Do not board another ship.</t>
     <t id="163">Launch in service fighter</t>
     <t id="164">Send for repairs</t>
     <t id="165">Return or cancel</t>
@@ -135,5 +135,37 @@
     <t id="172">Keep the fighter empty and do not change assignments. At base, step onto the station to return control to the faction.</t>
     <t id="173">%s en route · %s</t>
     <t id="174">%s. To return the fighter, clear cargo and assignments and step onto the station. In space you can retake the controls.</t>
+    <t id="175">Reconnaissance · %s</t>
+    <t id="176">Follow the scout within 20 km inside the assigned area. Observe two points on its route at least 5 km apart. Your report is sent automatically.</t>
+    <t id="177">Recon complete. Command received both route observations.</t>
+    <t id="178">Convoy %s docked at %s. Escort confirmed.</t>
+    <t id="179">Return · %s</t>
+    <t id="180">%s Return to %s in %s. Dock to complete the withdrawal.</t>
+    <t id="181">Service fighter hull critically damaged.</t>
+    <t id="182">Return confirmed. Check your fighter with the representative.</t>
+    <t id="183">Return order closed. Await reassignment.</t>
+    <t id="184">No matching assignment available. Your previous posting is unchanged.</t>
+    <t id="185">Command approved your transfer.</t>
+    <t id="186">Request a transfer</t>
+    <t id="187">Senior pilots can request a transfer before starting work. If no matching order is available, your current posting stands.</t>
+    <t id="188">Nearby · within one gate</t>
+    <t id="189">Combat support</t>
+    <t id="190">Convoy escort</t>
+    <t id="191">Route reconnaissance</t>
+    <t id="192">Live orders only</t>
+    <t id="193">Convoy contact verified. Cover the crossing or remain until arrival at the confirmed berth.</t>
+    <t id="194">First checkpoint verified. Follow the commander to the next point.</t>
+    <t id="195">Fire on assigned target confirmed. Check your orders before continuing the engagement.</t>
+    <t id="196">Service summary</t>
+    <t id="197">Convoys %s · recon %s</t>
+    <t id="198">Assists %s · front-line ops %s</t>
+    <t id="199">Repairs %s · losses %s</t>
+    <t id="200">Returns %s · flight ops %s</t>
+    <t id="201">Sector · %s</t>
+    <t id="202">Known wingmates · %s</t>
+    <t id="203">Faction operation</t>
+    <t id="204">Local assignment</t>
+    <t id="205">Finish the wing duty first</t>
+    <t id="206">Flight craft unavailable. Assignment closed.</t>
   </page>
 </language>

@@ -103,11 +103,16 @@ class LivingCareersTests(unittest.TestCase):
         read = ET.tostring(self.library("ReadOrder"), encoding="unicode")
         for guard in ("$primarytarget", "$station", "lastattacker", "mayattack", "ishostileto", "isknown"):
             self.assertIn(guard, read)
-        self.assertEqual(len(self.md.findall(".//create_mission")), 1)
         duty = self.library("ObserveDuty")
-        guard = next(n for n in duty.iter() if n.find("create_mission") is not None)
-        self.assertIn("not Service.hasmission", guard.get("value"))
-        self.assertIn("$DutyOpen", guard.get("value"))
+        recall = self.library("CheckRecall")
+        self.assertEqual(set(self.md.iter("create_mission")),
+                         {duty.find(".//create_mission"), recall.find(".//create_mission")})
+        for owner, required, excluded in ((duty, "@Service.$DutyOpen", "Service.$Recall?"),
+                                           (recall, "Service.$Recall?", "@Service.$DutyOpen")):
+            guard = next(n for n in owner.iter() if n.find("create_mission") is not None)
+            self.assertEqual(guard.find("create_mission").get("cue"), "Service")
+            self.assertEqual(set(guard.get("value").split(" and ")),
+                             {required, "not " + excluded, "not Service.hasmission"})
         self.assertIn("Service.$Ledger", self.exact(duty, "Service.$DutyOpen"))
         self.assertNotIn("player.age", self.exact(self.library("ReadOrder"), "$Key"))
         pause = duty.find("./do_if[@value='not $R.$Family']")
@@ -349,6 +354,104 @@ class LivingCareersTests(unittest.TestCase):
         kill = self.md.find(".//cue[@name='CombatOutcome']//check_value").get("value")
         for term in ("event.object == $SeenTarget", "@event.param.trueowner == $Employer", "$Gunner == player.controlled"):
             self.assertIn(term, kill)
+
+    def test_no_ship_start_and_senior_airframe_limits(self):
+        dispatch = self.library("Dispatch").find("./do_if").get("value")
+        for token in ("Service.$Active", "$L.$Contract == Service.$Contract", "$L.$Employer == Service.$Employer",
+                      "not $L.$Task?", "uivalue ge 10"):
+            self.assertIn(token, dispatch)
+        for token in ("$Commander", "player.ship", "player.controlled"):
+            self.assertNotIn(token, dispatch)
+        request = self.library("RequestFighter").find("do_if")
+        self.assertIn("Service.$Post le 2", request.get("value"))
+        self.assertIn("$Light or Service.$Post le Service.$File.$LastPost", request.find("do_elseif").get("value"))
+        self.assertIn("$Post=(if $Light then 1 else Service.$Post)", self.exact(request, "Service.$Lease"))
+        self.assertIsNone(self.library("Dispatch").find(".//set_owner"))
+
+    def test_posting_uses_live_orders_and_keeps_old_billet_on_refusal(self):
+        personnel = self.md.find(".//cue[@name='Personnel']/actions")
+        change = next(n for n in personnel if n.find("run_actions[@ref='ChoosePosting']") is not None)
+        for term in ("$Post ge 2", "@event.param.{4} == $Revision", "not $Recall?", "not $Mandate?",
+                     "not @$Milestone", "not @$Useful", "not $Gunner?"):
+            self.assertIn(term, change.get("value"))
+        for preference in ("near", "front", "route", "recon"):
+            self.assertIn(f"@event.param.{{5}} == '{preference}'", change.get("value"))
+        decision = self.library("ChoosePosting")
+        self.assertIn("@$Old == @Service.$Commander", decision.find("do_if").get("value"))
+        self.assertIsNone(decision.find("do_if//run_actions[@ref='Conclude']"))
+        self.assertIsNotNone(decision.find("do_else/run_actions[@ref='Conclude']"))
+        assign = self.library("Assign")
+        fleet = assign.find("find_ship_by_true_owner")
+        self.assertEqual(fleet.get("faction"), "Service.$Employer")
+        self.assertEqual(fleet.get("jobtags"), "tag.military")
+        self.assertIn("$Hops lt 0", self.exact(assign, "$Score"))
+        self.assertIsNone(assign.find(".//remove_value[@name='Service.$Commander']"))
+        self.assertIsNone(assign.find(".//create_order"))
+
+    def test_route_changes_and_dock_need_recent_manual_evidence(self):
+        duty = self.library("ObserveDuty")
+        self.assertLess(list(duty).index(next(n for n in duty if n.find("run_actions[@ref='CheckArrival']") is not None)),
+                        list(duty).index(duty.find("run_actions[@ref='ReadOrder']")))
+        change = next(n for n in duty.findall("./do_elseif") if "20s" in n.get("value"))
+        self.assertIn("$R.$Family le 2", change.get("value"))
+        self.assertIsNone(change.find(".//run_actions"))
+        self.assertIsNotNone(change.find("remove_value[@name='Service.$SampleShip']"))
+        proof = self.library("Participation")
+        self.assertEqual(self.exact(proof, "Service.$Destination"), "$T.assigneddock.container")
+        self.assertIn("$Ship == @Service.$Actor", self.exact(proof, "$Valid"))
+        arrival = self.library("CheckArrival").find("do_if")
+        for token in ("@$Convoy.dock.container == Service.$Destination", "Service.$Useful", "Service.$Milestone",
+                      "@Service.$SampleShip == player.controlled", "not @player.autopilottarget",
+                      "Service.$OriginSector == player.sector", "90s", "not Service.$PendingChange?",
+                      "not Service.$MissingSince?", "le 20km"):
+            self.assertIn(token, arrival.get("value"))
+        self.assertIsNotNone(arrival.find("./do_if[@value='Service.$Cleared']/run_actions[@ref='Conclude']"))
+        for key in ("Destination", "PendingChange", "Actor"):
+            self.assertIsNotNone(self.library("Conclude").find(f".//remove_value[@name='Service.${key}']"))
+
+    def test_recon_is_a_real_senior_route_and_stations_need_an_attack(self):
+        reader = self.library("ReadOrder")
+        recon = next(n for n in reader if n.find("set_value[@exact='@$O.$targetspace']") is not None)
+        self.assertIn("$Kind == 'Recon' and Service.$Post ge 2", recon.get("value"))
+        self.assertIn("$T.isknown", recon.find("do_if").get("value"))
+        self.assertEqual(self.exact(recon, "$Family"), "1")
+        self.assertIn("recon:%1:%2", self.exact(reader, "$Key"))
+        self.assertIn("$Kind == 'Attack' and @$T.isclass.station", ET.tostring(reader, encoding="unicode"))
+        self.assertIn("player.zone == $T", self.exact(self.library("Participation"), "$Valid"))
+        hit = self.md.find(".//cue[@name='Hit']//check_value").get("value")
+        for test in ("@event.param.container == $SeenTarget", "@event.param.trueowner == $Opponent"):
+            self.assertIn(test, hit)
+
+    def test_recall_is_exclusive_has_no_bonus_and_cannot_pay_for_backtracking(self):
+        start = self.library("RecallPilot").find("do_if")
+        self.assertIn("$Base.trueowner == Service.$Employer", start.get("value"))
+        self.assertIn("$Craft.gatedistance.{$Base} ge 0", start.get("value"))
+        self.assertLess(list(start).index(start.find("run_actions[@ref='Conclude']")),
+                        list(start).index(start.find("set_value[@name='Service.$Recall']")))
+        recall = self.library("CheckRecall")
+        self.assertIn("$Back.$Contract != Service.$Contract", recall.find("do_if").get("value"))
+        evidence = next(n for n in recall.iter("do_if") if n.find("run_actions[@ref='CountInterval']") is not None)
+        for token in ("$Gates lt $Back.$BestGates", "$Range + 100m lt $Back.$BestRange", "le 11s"):
+            self.assertIn(token, evidence.get("value"))
+        guard = next(n for n in recall.iter("do_if") if evidence in list(n))
+        for token in ("Service.$Cleared", "player.controlled == $Returning", "not @player.autopilottarget"):
+            self.assertIn(token, guard.get("value"))
+        self.assertIsNotNone(self.md.find(".//cue[@name='Restore']//remove_value[@name='$Recall.$Sample']"))
+        self.assertIsNotNone(self.library("Release").find(".//run_actions[@ref='EndRecall']"))
+        self.assertIsNotNone(self.md.find(".//cue[@name='Loss']//run_actions[@ref='EndRecall']"))
+        for node in (recall, self.library("EndRecall")):
+            for ref in ("Credit", "Review", "Conclude"):
+                self.assertIsNone(node.find(f".//run_actions[@ref='{ref}']"))
+            self.assertIsNone(node.find(".//reward_player"))
+
+    def test_interval_cannot_cross_pay_window_twice(self):
+        step = self.library("CountInterval").find("do_if")
+        self.assertIn("Service.$Active", step.get("value"))
+        self.assertIn("player.age - $Since le 11s", step.get("value"))
+        self.assertIn("10s", self.exact(step, "$Span"))
+        self.assertIn("Service.$PayDue", self.exact(step, "$End"))
+        self.assertEqual([n.get("ref") for n in step.iter("run_actions")], ["Accrue", "Settle", "Accrue"])
+        self.assertEqual([n.get("value") for n in step.iter("param")], ["$First", "$Span - $First"])
 
     def test_research_probe_operates_only_on_a_new_hull(self):
         game = ET.parse(CAREERS / "LivingCareers.xml")
