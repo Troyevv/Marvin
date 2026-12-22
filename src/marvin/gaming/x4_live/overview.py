@@ -54,7 +54,7 @@ REASONS = {
 
 def supply_cards(rows, controls, assess):
     # Module availability is not station inventory. Do not sum possibly shared deficits.
-    needs, labels, stations = {}, {}, {}
+    needs, labels, stations, modules = {}, {}, {}, {}
     for row in rows:
         if row["schema_id"] == "x4.station.v1" and row.get("owned"):
             stations[row["station_id"]] = row.get("code") or row["name"]
@@ -65,8 +65,9 @@ def supply_cards(rows, controls, assess):
                 continue
             key = row["station_id"], part["ware_id"]
             missing = part["quantity"] - part["available"]
-            if missing > 0:
-                needs[key] = max(needs.get(key, 0), missing)
+            if missing > needs.get(key, 0):
+                needs[key] = missing
+                modules[key] = row
                 labels[key] = part.get("ware_name") or part["ware_id"]
     cards = {}
     allocation = Allocation()
@@ -76,7 +77,10 @@ def supply_cards(rows, controls, assess):
     for (dest, ware), missing in needs.items():
         if dest not in stations:
             continue
+        module = modules[dest, ware]
         card = dict(title=f"{labels[dest, ware]} → {stations[dest]}", detail=f"Не хватает {missing} ед. на партию",
+                    destination=dest, station=stations[dest], ware=ware, product=labels[dest, ware],
+                    module=module["module_id"], facility=module["name"], missing=missing,
                     note="Для расчёта нужны свежие данные кораблей, станций, экономики и управления.")
         cards[dest, ware] = card
         if not assess:

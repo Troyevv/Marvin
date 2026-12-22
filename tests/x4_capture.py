@@ -35,6 +35,19 @@ def capture(directory, profile):
         {"1":dict(ship, owned=True, occupied=False, storage=[hold],
                   docking=[dict(station_id="2", possible=True),dict(station_id="3", possible=False)])}, True)
     game = dict(game_id="x4", title="X4: Foundations", profile_state="available", running=True, installed=True)
+    from marvin.gaming.x4_live.deliveries import Delivery, Journey, Route
+    from marvin.gaming.x4_live.delivery_view import board
+    from marvin.gaming.protocol.x4 import Transfer, TransferArgs
+    job = Delivery(route=Route(station_id="3", destination_station_id="2", ship_ids=["1","4"], ware_id="ore",
+                               target_stock=120, keep=10), source="fixture", permit="permit", session="fixture",
+                   branch="test", campaign="test", epoch=1, priority=2, current=45, delivered=25,
+                   names={"1":"Меркурий · RBT-251","4":"Меркурий · VCA-203","2":"Штаб-квартира · KBM-359",
+                          "3":"Склад · KBE-402","ore":"Руда"})
+    job.trips["1"] = Journey(stage="transit", cargo=75, station=45, volume=2, transport="solid",
+        operation="a"*32, order="125", leg=Transfer(subject="1", effect="x4_queue_transfer",
+        arguments=TransferArgs(from_id="1", to_id="2", ware_id="ore", quantity=75)))
+    job.record("Меркурий · RBT-251 · приказ принят X4.", job.trips["1"])
+    state["deliveries"] = board([job], {}, "", "") | {"session":"fixture"}
     info = dict(**state, live=True, verified=True, enabled=True, testing=True, observed=datetime.now(UTC).isoformat(),
                 headline="На связи", root="D:/SteamLibrary/steamapps/common/X4 Foundations", version="1.1.3",
                 source="fixture", rights=dict(collect=4, local=4, external=4), sources=[
@@ -51,7 +64,12 @@ def capture(directory, profile):
         query = fields.get("search","")
         rows = [dict(key=str(1 if i == 0 else i+5),name="Меркурий",code=c,sector="Край еретиков",fleet="Снабжение")
                 for i,c in enumerate(["RBT-251","RXY-205","RCS-029"])]
-        page = dict(items=rows, kind="ships",session="fixture",query=query,count=3,loaded=24,total=24)
+        picker = (fields.get("condition") or {}).get("picker", "ships")
+        if picker == "stations":
+            rows = [dict(key="3",name="Склад"),dict(key="2",name="Штаб-квартира")]
+        if picker == "ware":
+            rows = [dict(key="ore",name="Руда")]
+        page = dict(items=rows, kind=picker,session="fixture",query=query,count=len(rows),loaded=24,total=24)
         QTimer.singleShot(1, lambda: callback(data | dict(x4=info | dict(directory=page))))
     with patch.object(RuntimePanel, "request", request):
         access = LocalAccess()
@@ -127,7 +145,39 @@ def capture(directory, profile):
             center.setProperty("section",1)
             frame("docking",window)
             center.setProperty("section",3)
+            scroll = window.findChild(QObject, "pageScroll")
+            QTest.qWait(120)
+            scroll.setProperty("contentY", min(310,max(0,scroll.property("contentHeight")-scroll.height())))
             frame("supply",window)
+            click(visual(center, "x4NewDelivery"))
+            QTest.qWait(100)
+            click(visual(center, "x4Slot-3-0"))
+            click(visual(center, "x4Slot-2-1"))
+            center.pick("ware")
+            QTest.qWait(100)
+            click(visual(center, "x4Slot-ore--1"))
+            center.pick("ships")
+            QTest.qWait(100)
+            click(visual(center, "x4Slot-1-0"))
+            click(visual(center, "x4Slot-7-0"))
+            visual(center, "x4DeliveryAmount").setProperty("text", "120")
+            QTest.qWait(100)
+            frame("delivery",window)
+            creation = click_command(visual(center, "x4CreateDelivery"), "x4_delivery")
+            assert creation["condition"] == dict(verb="create", station_id="3", destination_station_id="2",
+                ships="1,7", ware_id="ore", target_stock=120, keep=0, priority=1), creation
+            evaluate("mainLoader.item.deliveryGroup = 0")
+            click(visual(center, "x4SupplyModule"))
+            QTest.qWait(120)
+            click(visual(center, "x4Slot-3-0"))
+            center.pick("ships")
+            QTest.qWait(100)
+            click(visual(center, "x4Slot-1-0"))
+            QTest.qWait(80)
+            creation = click_command(visual(center, "x4CreateDelivery"), "x4_delivery")
+            assert creation["condition"] == dict(verb="create", station_id="3", destination_station_id="2",
+                ships="1", ware_id="ore", module_id="11", target_stock=75, keep=0, priority=2), creation
+            evaluate("mainLoader.item.deliveryGroup = 0")
             center.setProperty("section",0)
             observe = visual(window.contentItem(), "x4Observe")
             click(observe)

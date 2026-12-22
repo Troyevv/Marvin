@@ -28,6 +28,9 @@ ColumnLayout {
     property string pickKind: ""
     property string pickQuery: ""
     property int pickPage: 0
+    property int deliveryGroup: 0
+    property int deliveryPage: 0
+    property string deliveryId: ""
     property string sourceId: ""
     property string viewId: ""
     property string pinned: ""
@@ -107,7 +110,8 @@ ColumnLayout {
         if (!shown || !allowed) return
         if (x4 && tab !== 1) {
             issue("read", {catalog_revision:catalogRevision, tab:tab, page:pickPage, search:pickQuery,
-                           condition:pickKind ? {picker:pickKind} : null})
+                           condition:pickKind ? {picker:pickKind} :
+                                {deliveries:deliveryGroup, delivery_page:deliveryPage, delivery_id:deliveryId}})
             return
         }
         issue("read", {catalog_revision:catalogRevision, tab:tab, view_id:viewId, page:currentPage, search:search.text,
@@ -218,6 +222,12 @@ ColumnLayout {
             }
             if (page.action === "x4_install") page.tab = 2
             if (page.action === "x4_focus") page.pickKind = ""
+            if (page.action === "x4_delivery" && page.pickKind) {
+                page.pickKind = ""
+                page.deliveryGroup = 1
+                page.deliveryPage = 0
+                page.deliveryId = ""
+            }
             if (page.action === "connect") {
                 page.addingStream = false
                 page.expandedStream = result.source_id

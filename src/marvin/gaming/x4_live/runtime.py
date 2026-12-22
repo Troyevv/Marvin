@@ -92,6 +92,8 @@ class Manager:
         self.directory = Directory()
         self.paths = []
         self.root = None
+        from .dispatch import Dispatch
+        self.dispatch = Dispatch(self)
 
     def check_world(self, item, anchor=None):
         reg = self.service.connections
@@ -271,6 +273,8 @@ class Manager:
                                 break
         from .overview import overview
         info = overview(self, state, cmd) if cmd else {}
+        if cmd:
+            info["deliveries"] = self.dispatch.view(cmd.condition or {})
         if problem:
             status = "Запущена другая копия X4" if other and other != "?" else "Установка не подтверждена"
             info.update(live=False, headline=status, hint=problem, observed=None)
@@ -288,6 +292,8 @@ class Manager:
         authorize = lambda: self.service.authorize(generation=generation)
         if cmd.game_id != "x4":
             raise ValueError("invalid_argument")
+        if verb == "delivery":
+            return self.dispatch.command(cmd)
         if verb == "access":
             if cmd.right not in ("collect", "local", "external") or type(cmd.enabled) is not bool:
                 raise ValueError("invalid_argument")

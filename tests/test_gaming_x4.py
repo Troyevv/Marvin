@@ -124,6 +124,123 @@ class X4Peer(unittest.TestCase):
         self.assertFalse(self.peer.writes)
 
 
+class ManagedRoutes(unittest.TestCase):
+    def setUp(self):
+        from marvin.gaming.x4_live.deliveries import Delivery, Route
+        self.jobs = [
+            Delivery(route=Route(station_id="10", destination_station_id=str(i), ship_ids=["41","42"],
+                                 ware_id="ore", target_stock=12, keep=2),
+                     source="fixture", permit="permit", session="game", branch="run", campaign="c", epoch=1,
+                     priority=0, names={"41":"A","42":"B","10":"Donor",str(i):"HQ","ore":"Ore"})
+            for i in range(11, 20)]
+        self.job = self.jobs[0]
+
+    def rows(self, ship="41", cargo=0, inventory=20, target=0):
+        hold = dict(transport="solid", free_m3=16)
+        rows = [dict(schema_id="x4.ship.v1", ship_id=ship, owned=True, pilot=True, occupied=False,
+                     docking=[dict(station_id=i, possible=True) for i in ("10","11")], storage=[hold])]
+        for key, quantity in ((ship,cargo), ("10",inventory), ("11",target)):
+            if key != ship:
+                rows.append(dict(schema_id="x4.station.v1", station_id=key, owned=True, storage=[hold]))
+            rows.append(dict(schema_id="x4.cargo.v1" if key == ship else "x4.station_stock.v1", container_id=key,
+                             ware_id="ore", quantity=quantity, reserved=0, transport="solid", volume_m3=2))
+        rows.append(dict(schema_id="x4.trade_offer.v1", exchange=True, available=True, ship_id=ship,
+                         station_id="11" if cargo else "10", side="sell" if cargo else "buy",
+                         ware_id="ore", quantity=20, transport="solid", volume_m3=2))
+        return rows
+
+    def pickup(self):
+        from marvin.gaming.x4_live.deliveries import Journey, propose
+        leg = propose(self.jobs, self.job, "41", self.rows())
+        self.job.trips["41"] = Journey(leg=leg, stage="loading", operation="a"*32, order="111",
+                                       cargo=0, station=20, volume=2, transport="solid")
+        return leg.arguments.quantity
+
+    def test_priority_queue_paging_and_restart(self):
+        from types import SimpleNamespace
+        from marvin.gaming.x4_live.delivery_view import board
+        from marvin.gaming.x4_live.dispatch import Dispatch
+        with tempfile.TemporaryDirectory() as folder:
+            manager = SimpleNamespace(deploy=SimpleNamespace(path=Path(folder)/"test.json"))
+            worker = Dispatch(manager)
+            worker.jobs = self.jobs
+            self.jobs[-1].priority = 2
+            self.assertIs(worker.select(10)[0], self.jobs[-1])
+            self.assertEqual(board(self.jobs, {"deliveries":1}, "", "")["counts"], [0,9,0,0])
+            self.assertEqual(len(board(self.jobs, {"deliveries":1,"delivery_page":1}, "", "")["items"]), 3)
+            self.jobs[-1].state = "paused"
+            self.assertIs(worker.select(11)[0], self.job)
+            worker.save()
+            restored = Dispatch(manager)
+            self.assertEqual(len(restored.jobs),9)
+            self.assertIsNone(restored.select(15))
+            self.assertTrue(all(j.state == "interrupted" for j in restored.jobs))
+
+    def test_shared_hold_and_changing_need(self):
+        from marvin.gaming.x4_live.deliveries import propose
+        self.assertEqual(self.pickup(), 8)
+        self.assertIsNone(propose(self.jobs, self.job, "42", self.rows("42")))
+        self.assertEqual(self.job.problems["42"], "warehouse")
+        self.job.observe("41", self.rows(cargo=8,inventory=12))
+        self.assertEqual(self.job.trips["41"].stage, "aboard")
+        self.assertIsNone(propose(self.jobs, self.job, "42", self.rows("42",inventory=12)))
+        self.assertEqual(self.job.problems["42"], "capacity")
+        rows = self.rows("42", inventory=12)
+        for row in rows:
+            if row.get("station_id") == "11" and "storage" in row:
+                row["storage"] = [dict(transport="solid",free_m3=50)]
+        self.assertEqual(propose(self.jobs, self.job, "42", rows).arguments.quantity, 4)
+        self.assertEqual(propose(self.jobs, self.job, "41", self.rows(cargo=8, inventory=12, target=10)).arguments.quantity, 2)
+        self.assertIsNone(propose(self.jobs, self.job, "41", self.rows(cargo=8, inventory=12, target=12)))
+        self.assertEqual(self.job.state,"completed")
+        self.assertEqual(self.job.delivered,0)
+
+    def test_unknown_delta_stops_without_retry(self):
+        from marvin.gaming.x4_live.dispatch import Dispatch
+        from types import SimpleNamespace
+        self.pickup()
+        for _ in range(3):
+            self.job.observe("41", self.rows(cargo=8,inventory=20))
+        self.assertEqual(self.job.state,"review")
+        self.assertIsNone(Dispatch.select(SimpleNamespace(jobs=[self.job]), 100))
+        self.assertEqual(self.job.delivered,0)
+
+    def test_receipt_recovery_is_read_only(self):
+        from threading import RLock
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from marvin.gaming.protocol.actions import Lookup
+        from marvin.gaming.x4_live.dispatch import Dispatch
+        self.pickup()
+        trip = self.job.trips["41"]
+        trip.order, trip.stage = None, "sending"
+        worker = Dispatch.__new__(Dispatch)
+        worker.lock, worker.manager, worker.save, worker.due = RLock(), Mock(), Mock(), {}
+        actions = worker.manager.service.connections.actions
+        actions.ops.get.return_value.state = "succeeded"
+        actions.request.side_effect = [SimpleNamespace(receipt=None), SimpleNamespace(
+            receipt=SimpleNamespace(status="applied", evidence="115"), effect=trip.leg)]
+        for expected in ("sending", "loading"):
+            worker.reconcile(SimpleNamespace(source=self.job.source), self.job, "41", trip)
+            self.assertEqual(trip.stage, expected)
+        self.assertEqual((trip.order, trip.missing), ("115", 0))
+        for call in actions.request.call_args_list:
+            self.assertIsInstance(call.args[1], Lookup)
+
+    def test_native_transit_and_unloading(self):
+        from marvin.gaming.x4_live.deliveries import Journey, propose
+        leg = propose(self.jobs, self.job, "41", self.rows(cargo=8))
+        self.job.trips["41"] = Journey(leg=leg, stage="transit", operation="a"*32, order="111",
+                                       cargo=8, station=0, volume=2, transport="solid")
+        for docked, stage in ((True, "transit"), (False, "transit"), (True, "unloading")):
+            rows = self.rows(cargo=8)
+            rows[0]["docked"] = docked
+            rows.append(dict(schema_id="x4.ship_order.v1", ship_id="41", order_id="111", index=1))
+            self.job.observe("41", rows)
+            self.assertEqual(self.job.trips["41"].stage,stage)
+            self.assertEqual(self.job.delivered,0)
+
+
 class Telemetry(unittest.TestCase):
     def test_supply_prefers_onboard_and_shares_space_between_wares(self):
         from marvin.gaming.protocol.x4 import SupplyGoal
@@ -603,6 +720,118 @@ class X4Gateway(WireHarness):
             while registry.health.get(sid) != "ready":
                 await asyncio.sleep(.05)
         return command, registry, selector
+
+    async def test_managed_delivery_confirm_each_leg(self):
+        import asyncio
+        from marvin.core.ipc import GamingRequest
+
+        class Hauler(Peer):
+            delivered = False
+            loaded = False
+            waiting = False
+
+            def call(self, op, args, session):
+                if op == "action":
+                    assert args["effect"]["arguments"] == dict(from_id="41" if self.loaded else "10",
+                        to_id="11" if self.loaded else "41", ware_id="ore", quantity=8)
+                    self.waiting = True
+                    return super().call(op, args, session)
+                if op == "verify":
+                    return dict(status="applied", evidence=str(300+self.writes))
+                data = super().call(op, args, session)
+                if args.get("inspect") == "stations":
+                    data["details"] = [
+                        dict(schema_id="x4.station.v1", station_id="11", name="S", owned=True),
+                        dict(schema_id="x4.production_module.v1", station_id="11", module_id="99",
+                             name="Forge", paused=False, state="waitingforresources", cause="resources",
+                             inputs=[dict(ware_id="ore", quantity=12, available=9)], products=[])]
+                if not args.get("target"):
+                    return data
+                hold = dict(transport="solid", capacity_m3=100, free_m3=50)
+                rows = [dict(schema_id="x4.ship.v1", ship_id="41", name="M", pilot=True, owned=True, occupied=False,
+                             storage=[hold], docking=[dict(station_id=i, possible=True) for i in ("10","11")])]
+                for key, amount in (("10", 2 if self.loaded else 10), ("11", 8 if self.delivered else 0),
+                                    ("41", 8 if self.loaded and not self.delivered else 0)):
+                    if key != "41":
+                        rows.append(dict(schema_id="x4.station.v1", station_id=key, name="S", owned=True, storage=[hold]))
+                    rows.append(dict(schema_id="x4.cargo.v1" if key == "41" else "x4.station_stock.v1",
+                        container_id=key, ware_id="ore", quantity=amount, reserved=0, volume_m3=2, transport="solid"))
+                rows.append(dict(schema_id="x4.trade_offer.v1", offer_id="400", exchange=True, available=True,
+                                 station_id="11" if self.loaded else "10", ship_id="41", name="S",
+                                 side="sell" if self.loaded else "buy", ware_id="ore",
+                                 quantity=30, transport="solid", volume_m3=2, unit_price=None))
+                if self.waiting:
+                    rows.append(dict(schema_id="x4.ship_order.v1", ship_id="41", order_id=str(300+self.writes),
+                                     order="Trade", state="running", index=1, marvin=True))
+                data["control"].extend(rows)
+                data["targeted"] = True
+                if args.get("inspect") == "control":
+                    data["details"] = rows
+                return data
+
+        game = Hauler()
+        configure, reg, selector = await self.setup_peer(game, "x4_queue_transfer", ["control","fleet","stations","economy"])
+        dispatch = reg.x4.dispatch
+        point = reg.x4_points[selector["source_id"]]
+        def catalog():
+            for kind, keys in (("ships", ["41"]), ("stations", ["10","11"]), ("ware", ["ore"])):
+                reg.x4.directory.accept(dict(session=point.session,epoch=point.stream_epoch,
+                    directory=dict(kind=kind,items=[dict(key=k,name="X"+k) for k in keys],start=0,total=len(keys))))
+        catalog()
+        command = GamingRequest(op="gaming", panel_token="1"*64, game_id="x4", action="x4_delivery",
+                                snapshot_id=point.session, condition=dict(verb="create", station_id="10",
+                                destination_station_id="11", ware_id="ore", ships="41", target_stock=8, keep=2))
+        reg.x4.command(command)
+        job, = dispatch.jobs
+        with self.assertRaisesRegex(ValueError, "x4_duplicate"):
+            reg.x4.command(command)
+
+        async def until(predicate):
+            async with asyncio.timeout(18):
+                while not predicate():
+                    self.assertEqual((dispatch.failure, job.state), ("","active"), job)
+                    await asyncio.sleep(.05)
+
+        seen = []
+        for i, stage in enumerate(("loading","transit")):
+            await until(lambda: "41" in job.trips and job.trips["41"].stage == "approval")
+            trip = job.trips["41"]
+            self.assertNotIn(trip.operation, seen)
+            seen.append(trip.operation)
+            self.assertEqual(game.writes, i)
+            op = self.ops.get(trip.operation)
+            self.assertEqual(op.state, "awaiting_approval")
+            self.ops.decide(trip.operation, op.digest, True)
+            self.jobs.wake.set()
+            await until(lambda: trip.stage == stage)
+            self.assertEqual(trip.order, str(301+i))
+            self.assertEqual(job.delivered, 0)
+            game.loaded = True
+            game.delivered = bool(i)
+            game.waiting = False
+        await until(lambda: job.state == "completed")
+        self.assertEqual((job.delivered, job.current, game.writes), (8, 8, 2))
+        self.assertTrue(dispatch.path.exists())
+        batch = command.model_copy(update={"condition":dict(command.condition, module_id="99")})
+        with self.assertRaisesRegex(ValueError, "x4_station_access"):
+            reg.x4.command(batch)
+        configure("permit",source_id=selector["source_id"],stream="stations",right="external",enabled=True)
+        async with asyncio.timeout(8):
+            while reg.resolve(selector["source_id"],"stations").id not in reg.x4_points:
+                await asyncio.sleep(.05)
+        game.loaded = game.delivered = False
+        catalog()
+        reg.x4.command(batch)
+        job = dispatch.jobs[-1]
+        await until(lambda: bool(job.trips))
+        trip = job.trips["41"]
+        self.assertEqual(trip.amount, 3)
+        op = self.ops.get(trip.operation)
+        self.ops.decide(trip.operation, op.digest, False)
+        await until(lambda: job.state == "blocked")
+        self.assertEqual(job.reason, "denied")
+        self.assertFalse(job.trips)
+        self.assertEqual(game.writes, 2)
 
     async def test_supply_priority_over_signed_probes(self):
         class Network(Peer):
