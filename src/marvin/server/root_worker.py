@@ -15,11 +15,11 @@ import unicodedata
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec, utils
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, utils
 from pydantic import Field, field_validator, model_validator
 
 from marvin.core.config import Model
-from marvin.core.operations import Digest, canonical, sha
+from marvin.core.operations import Digest, Id, canonical, sha
 from . import root_recovery as recovery
 from .maintenance import Standard
 from .operations import RootPlan
@@ -103,10 +103,57 @@ class Proof(Model, frozen=True):
     signature: Annotated[str, Field(pattern=r"^[a-f0-9]{128}$")]
 
 
+SESSION_SECONDS = 2 * 60 * 60
+SESSION_PREFIX = b"session-v1 "
+
+
+class RootGrant(Model, frozen=True):
+    """The owner delegates to one in-memory key, never to an MCP argument."""
+    device_id: str
+    instance_id: str
+    session: Id
+    public_key: Digest
+    issued: int
+    nonce: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{43}$")]
+    pending: Id | None = None
+
+    @property
+    def expires(self):
+        return self.issued + SESSION_SECONDS
+
+    def message(self):
+        return b"marvin-root-session-7200-v1\n" + canonical(self.model_dump(mode="json")).encode()
+
+
+class SignedGrant(Model, frozen=True):
+    grant: RootGrant
+    owner: Proof
+
+    def verify(self, opening=False):
+        verify_owner(self.owner, self.grant.message())
+        age = time.time() - self.grant.issued
+        if not 0 <= age < (WINDOW if opening else SESSION_SECONDS):
+            raise ValueError("expired_plan")
+
+
+class Delegated(Model, frozen=True):
+    permit: SignedGrant
+    signature: Annotated[str, Field(pattern=r"^[a-f0-9]{128}$")]
+
+    def verify(self, plan):
+        grant = self.permit.grant
+        if ((plan.device_id, plan.instance_id, plan.session) != (grant.device_id, grant.instance_id, grant.session)
+                or plan.grants != ("server_command",)):
+            raise ValueError("permission_denied")
+        self.permit.verify()
+        public = ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(grant.public_key))
+        public.verify(bytes.fromhex(self.signature), signing_bytes(plan))
+
+
 class SignedScript(Model, frozen=True):
     plan: RootPlan
     command: Script
-    proof: Proof
+    proof: Proof | Delegated
 
 
 def signing_bytes(plan):
@@ -119,6 +166,15 @@ def verify(request, challenge, deadline):
     now = time.time()
     if plan.challenge != challenge or not now < plan.approve_by <= now + WINDOW:
         raise ValueError("permission_denied")
+    if isinstance(proof, Delegated):
+        proof.verify(plan)
+    else:
+        verify_owner(proof, signing_bytes(plan))
+    if time.monotonic() >= deadline or time.time() >= plan.approve_by:
+        raise ValueError("expired_plan")
+
+
+def verify_owner(proof, message):
     # Open a fresh pin at use, never accept a public key supplied by Marvin.
     owner = os.geteuid()
     try:
@@ -139,9 +195,7 @@ def verify(request, challenge, deadline):
     public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(pin.decode()))
     signature = bytes.fromhex(proof.signature)
     der = utils.encode_dss_signature(int.from_bytes(signature[:32]), int.from_bytes(signature[32:]))
-    public.verify(der, signing_bytes(plan), ec.ECDSA(hashes.SHA256()))
-    if time.monotonic() >= deadline or time.time() >= plan.approve_by:
-        raise ValueError("expired_plan")
+    public.verify(der, message, ec.ECDSA(hashes.SHA256()))
 
 
 def run_script(control, command):
@@ -249,6 +303,10 @@ def serve(control, group):
             control.sendall(protected.reply(line[len(protected.PREFIX):]) + b"\n")
             return
         try:
+            if line.startswith(SESSION_PREFIX):
+                SignedGrant.model_validate_json(line[len(SESSION_PREFIX):]).verify(opening=True)
+                control.sendall(b"verified\n")
+                return
             if line.startswith(b"admin-v1 "):
                 request = Standard.model_validate_json(line[9:])
                 result = standard(control, request, challenge, deadline)

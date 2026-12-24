@@ -22,7 +22,7 @@ from . import root_recovery as recovery
 from .linux import Linux
 from .maintenance import AdminRequest, Batch, Standard
 from .operations import AdminPlan, OwnerDecision, RootPlan, ShellPlan
-from .root_worker import ROOT_SOCKET, Script, SignedScript
+from .root_worker import Delegated, ROOT_SOCKET, SESSION_PREFIX, WINDOW, Script, SignedScript, signing_bytes
 from .shell_worker import Command, Output, SOCKET
 
 
@@ -111,6 +111,16 @@ def root_connection():
         raise ValueError("source_unavailable") from None
 
 
+def verify_grant(permit):
+    # Only the privileged worker can check the current owner pins. No command
+    # or persistent state is sent during this exchange. Keep Core unlocked.
+    control, _, _ = root_connection()
+    with control, control.makefile("rb") as stream:
+        control.sendall(SESSION_PREFIX + permit.model_dump_json().encode() + b"\n")
+        if stream.readline(16) != b"verified\n":
+            raise ValueError("permission_denied")
+
+
 def dispatch(command, check, connection=None, access=None):
     payload = command.model_dump_json().encode() + b"\n"
     if isinstance(command, Standard):
@@ -193,6 +203,9 @@ class Shell(Linux):
         self.mobile_origin = None
         self.connections = {}
         self.proofs = {}
+        self.root_access = None
+        self.root_deadline = 0
+        self.delegated = {}
         self.awaiting_access = {}
         self.finished = {}
         self.outputs = OrderedDict()
@@ -228,9 +241,9 @@ class Shell(Linux):
                 self.admin_generation = generation
             return self.session
 
-    def _bind(self, mode, epoch, deadline):
+    def _bind(self, mode, epoch, deadline, session=None):
         self.epoch, self.mode, self.deadline = epoch, mode, deadline
-        self.revision, self.session = uuid4().hex, uuid4().hex
+        self.revision, self.session = uuid4().hex, session or uuid4().hex
         self.consumed = None
         self.ops.core.run(audit, "shell.permission." + mode, self.session)
         self.loop.call_soon_threadsafe(self.schedule)
@@ -256,15 +269,76 @@ class Shell(Linux):
             deadline = float("inf") if choice == "always" else time.monotonic() + minutes * 60
             self._bind(choice, self.access.require("server_command"), deadline)
 
+    def root_active(self):
+        return bool(self.root_access and self.session == self.root_access[0].grant.session
+                    and time.monotonic() < self.root_deadline and time.time() < self.root_access[0].grant.expires)
+
+    def end_root(self, reason):
+        if self.root_access:
+            self.root_access = None
+            self.revision = uuid4().hex
+            self.ops.core.run(audit, "shell.root_session." + reason, self.session)
+            for oid in list(self.delegated):
+                self.ops.cancel(oid)
+
+    def open_root(self, permit, key, revision):
+        # The owner form was consumed before contacting the worker. Recheck
+        # all mutable state after that round trip, including concurrent revoke.
+        grant = permit.grant
+        with self.access.lock:
+            self.current_permission()
+            if (not self.unified or self.root_access or self.mode == "once" or self.revision != revision
+                    or self.state != "running" or self.core.jobs.stopping or not self.admin_valid()
+                    or grant.device_id != self.core.device_id or grant.instance_id != self.core.instance_id
+                    or self.session and self.session != grant.session
+                    or grant.public_key != key.public_key().public_bytes_raw().hex()
+                    or not 0 <= time.time() - grant.issued < WINDOW):
+                raise ValueError("permission_denied")
+            if not grant.pending and any(self.ops.get(oid).state == "awaiting_approval"
+                                         for oid in list(self.connections)):
+                raise ValueError("conflict")
+            op = self.root_review(grant.pending)[0] if grant.pending else None
+            deadline = time.monotonic() + grant.expires - time.time()
+            if not self.session:
+                self.core.set_policy("server_command", "session")
+                self._bind("open", self.access.require("server_command"), deadline, grant.session)
+            self.check()
+            self.ops.core.run(audit, "shell.root_session.open", self.session)
+            self.deadline = max(self.deadline, deadline)
+            self.root_deadline = deadline
+            self.root_access = (permit, key)
+            self.revision = uuid4().hex
+            self.loop.call_soon_threadsafe(self.schedule)
+            if op:
+                try:
+                    self.delegate_root(op)
+                except Exception:
+                    self.end_root("failed")
+                    raise
+
+    def delegate_root(self, op):
+        if not self.root_active():
+            raise ValueError("permission_denied")
+        permit, key = self.root_access
+        oid = op.plan.operation_id
+        self.delegated[oid] = permit.grant.nonce
+        self.proofs[oid] = Delegated(permit=permit, signature=key.sign(signing_bytes(op.plan)).hex())
+        self.ops.core.run(audit, "shell.root_session.authorized", oid)
+        self.ops._decide(OwnerDecision(**op.binding(), allow=True))
+
     def expire(self):
         with self.access.lock:
             if self.session and time.monotonic() >= self.deadline:
                 self.close("expired")
+            elif self.root_access and not self.root_active():
+                self.end_root("expired")
+                self.loop.call_soon_threadsafe(self.schedule)
 
     def close(self, reason="closed"):
         with self.access.lock:
             if not self.session:
                 return
+            self.end_root(reason)
             old, self.session = self.session, None
             if (self.unified and self.mode in ("open", "once")
                     and not self.access.permanent["server_command"].value
@@ -298,8 +372,9 @@ class Shell(Linux):
     def schedule(self):
         if self.timer:
             self.timer.cancel()
-        if self.session and self.deadline != float("inf"):
-            self.timer = self.loop.call_later(max(0, self.deadline - time.monotonic()), self.expire)
+        deadline = min(self.root_deadline, self.deadline) if self.root_access else self.deadline
+        if self.session and deadline != float("inf"):
+            self.timer = self.loop.call_later(max(0, deadline - time.monotonic()), self.expire)
 
     def change_session(self, action, minutes):
         if self.unified:
@@ -359,6 +434,9 @@ class Shell(Linux):
     def authorize(self, plan, epoch):
         self.check()
         grants = self.grants
+        if plan.operation_id in self.delegated and (
+                not self.root_active() or self.delegated[plan.operation_id] != self.root_access[0].grant.nonce):
+            raise ValueError("permission_denied")
         if isinstance(plan, AdminPlan):
             self.require_permanent()
             grants = ("server_command", "server_admin")
@@ -374,6 +452,7 @@ class Shell(Linux):
     def discard(self, oid):
         self.pending.pop(oid, None)
         self.proofs.pop(oid, None)
+        self.delegated.pop(oid, None)
         self.awaiting_access.pop(oid, None)
         connection = self.connections.pop(oid, None)
         if connection:
@@ -429,6 +508,12 @@ class Shell(Linux):
         except Exception:
             output = Output(status="needs_review")
         with self.access.lock:
+            if (oid in self.delegated and output.status == "approval_invalid" and self.root_access
+                    and self.delegated[oid] == self.root_access[0].grant.nonce):
+                self.root_access = None
+                self.revision = uuid4().hex
+                self.ops.core.run(audit, "shell.root_session.invalid", self.session)
+                self.loop.call_soon_threadsafe(self.schedule)
             self.finished[oid] = output
             if self.session == plan.session and time.monotonic() < self.deadline:
                 self.outputs[oid] = (time.monotonic() + 600, output)
@@ -472,6 +557,8 @@ class Shell(Linux):
                     self.pending[oid] = command
                     self.connections[oid] = connection
                     connection = None
+                    if self.root_active():
+                        self.delegate_root(op)
                 return self.result(oid)
         finally:
             if connection:
@@ -636,7 +723,9 @@ class Shell(Linux):
                     if self.mode == "once" and name not in ("run_command", "get_shell_operation", "cancel_shell_operation"):
                         continue
                     help_text = help_text.replace("marvin_server_get_operation", "marvin_server_get_shell_operation")
-                    help_text = help_text.replace("sign in P2-G", "sign on the independent owner page")
+                    help_text = help_text.replace("Owner must sign in P2-G within 5 minutes.",
+                        "Runs automatically during an owner-signed two-hour root session. Otherwise show "
+                        "approval_url if awaiting_approval and wait for owner signature within 5 minutes.")
                     help_text += " Requires owner permission server_command on this server."
                 else:
                     help_text += " Requires active owner session on admin route, server_command and server_operations."

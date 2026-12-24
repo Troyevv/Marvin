@@ -55,14 +55,20 @@ class ShellFixture(unittest.IsolatedAsyncioTestCase):
         listener.listen()
         listener.setblocking(False)
 
+        async def serve(conn):
+            with conn:
+                try:
+                    await asyncio.to_thread(module.serve, conn, group)
+                except OSError:
+                    pass
+
         async def worker():
-            while True:
-                conn, _ = await asyncio.get_running_loop().sock_accept(listener)
-                with conn:
-                    try:
-                        await asyncio.to_thread(module.serve, conn, group)
-                    except OSError:
-                        pass
+            # Match systemd Accept=yes: an owner may authorize a session while
+            # another worker holds the one-time challenge for the first script.
+            async with asyncio.TaskGroup() as workers:
+                while True:
+                    conn, _ = await asyncio.get_running_loop().sock_accept(listener)
+                    workers.create_task(serve(conn))
 
         task = asyncio.create_task(worker())
         self.addAsyncCleanup(self.stop_worker, task)

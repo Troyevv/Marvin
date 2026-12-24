@@ -149,7 +149,7 @@ def update(network, device, progress):
         from common import STATE, atomic, read, run, save
         from releases import metadata
         info = metadata(ROOT, ROOT / "marvin.pgp", complete=False)
-        check(info["version"] == "0.1.4" and info["digest"] == plan["digest"])
+        check(info["version"] == "0.1.5" and info["digest"] == plan["digest"])
         progress.step("installed")
         record = read("installed")
         check(record["digest"] == ORIGINAL and record["version"] == "0.1.3"
