@@ -14,7 +14,7 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, ValidationError
 
 from marvin.core.models import now
-from .dependencies import PublicationGuard, bind_publication, track_grants
+from .dependencies import PublicationGuard, bind_publication, server_command, track_grants
 from .groups import ProviderTool, compile_tool
 from .results import call_id as call_id
 
@@ -91,6 +91,8 @@ class Gateway(FastMCP):
         return app
 
     def command_generation(self):
+        if generation := server_command.get():
+            return generation
         tunnel = getattr(self.probe.window, "tunnel", None)
         try:
             request = self.get_context().request_context.request

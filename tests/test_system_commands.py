@@ -194,6 +194,73 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(hidden.isError)
                     self.access.set_grant(admin, True)
 
+    async def test_server_commands_require_one_local_decision_per_live_link(self):
+        from uuid import uuid4
+        from marvin.core.link import revision
+        from marvin.desktop.catalogue import Catalogue
+        from marvin.desktop.link import Link
+
+        self.access.set_grant("system_command_admin", True)
+        module = self.system.commands
+        client = Catalogue(self.folder)
+        client.gateway = self.gateway
+        client.connected_mode = True
+        invite = SimpleNamespace(device_id=str(uuid4()), client=SimpleNamespace(device_id=str(uuid4())),
+                                 link_token="test")
+        link = Link(None, invite, None, client.instance, self.gateway)
+        link.session = str(uuid4())
+        child = SimpleNamespace(poll=lambda: None)
+
+        async def call(args, name="system_prepare_command"):
+            request = dict(name=name, request_id=uuid4().hex, device_id=link.device, arguments=args,
+                           revision=revision(await link.catalogue(), link.session))
+            reply = await link.execute(request, lambda: True)
+            self.assertFalse(reply["reply"]["isError"], reply)
+            return reply["reply"]["structuredContent"]["data"]
+
+        async def exchange(action, **kw):
+            if action == "poll":
+                first = await call(self.args)
+                self.assertEqual(first["state"], "awaiting_approval")
+                self.assertRegex(first["verification_code"], r"^[0-9]{6}$")
+                oid = first["operation_id"]
+                self.ops.decide(oid, self.ops.get(oid).digest, True, start_session=True, minutes=120)
+                self.jobs.wake.set()
+                active = module.session_state()
+                self.assertTrue(active["via_server"])
+                self.assertTrue(7195 <= active["seconds"] <= 7200)
+                self.assertIsNone(module.screenshot_check(link.command_generation))
+                follow = self.args | dict(idempotency_key="next", command="echo next")
+                next_op = await call(follow)
+                self.assertTrue(next_op["task_id"])
+                self.assertEqual(self.ops.get(next_op["operation_id"]).plan.session_id, oid)
+                async with asyncio.timeout(5):
+                    while self.ops.get(next_op["operation_id"]).state in ("approved", "running"):
+                        await asyncio.sleep(.02)
+                result = await call(dict(operation_id=next_op["operation_id"]), "system_get_command_result")
+                self.assertEqual(result["output"]["stdout"].strip(), "next")
+                self.assertIsNone(self.gateway.command_generation())
+                with self.assertRaisesRegex(ValueError, "permission_denied"):
+                    module.read(oid, self.generation)
+                admin = await call(self.args | dict(idempotency_key="admin", elevated=True))
+                self.assertIsNone(admin.get("verification_code"))
+                self.assertEqual(admin["state"], "awaiting_approval")
+                client.connected_mode = False
+                self.assertFalse(module._current(link.command_generation))
+            return dict(devices=[], addressed=True)
+
+        link.exchange = exchange
+        await self.jobs.start()
+        self.addAsyncCleanup(self.jobs.stop)
+        with patch.object(client, "roster"), patch.object(link, "check", return_value=True):
+            if os.name != "nt":
+                self.enterContext(patch.object(command_windows, "run", return_value=CommandOutput(
+                    status="exited", exit_code=0, stdout="next")))
+            await client.link_session(link, child, None)
+        self.assertIsNone(module.session)
+        self.assertIsNone(module.server_link)
+        self.assertNotEqual(link.command_generation, Link(None, invite, None, client.instance, self.gateway).command_generation)
+
     async def test_tunnel_session_over_http(self):
         module = self.system.commands
         self.access.set_grant("system_command_admin", True)

@@ -46,7 +46,8 @@ class CommandPlan(Model, frozen=True):
     session_id: Identifier | None = Field(None, exclude_if=lambda v: v is None)
 
     # Public scope only. A request cannot present this value to establish its origin.
-    tunnel_generation: Identifier | None = Field(None, exclude_if=lambda v: v is None)
+    tunnel_generation: str | None = Field(None, pattern=r"^(server:)?[0-9a-f]{32}$",
+                                          exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def match_privilege(self):

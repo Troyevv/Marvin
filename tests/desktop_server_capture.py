@@ -102,6 +102,7 @@ def capture(output):
 
     def press(name):
         target = item(name)
+        wait(target.isEnabled)
         assert target.isEnabled(), name
         target.forceActiveFocus()
         QTest.keyClick(window, Qt.Key_Space)
@@ -142,10 +143,20 @@ def capture(output):
             panel.preference("assistant", "marvin")
             press("switch")
             press("switch")
+            panel.snapshot.update(server_connected=True, server_state="connected",
+                                  tunnel={"phase": "connecting", "channel": "connecting"})
+            panel.changed.emit()
             window.resize(1330, 980)
             for theme in ("marvin", "covas"):
                 panel.preference("assistant", theme)
                 shot(theme + "-connected")
+                indicator = visual_item(window, "activeConnectionStatus")
+                assert indicator.property("text") == "Подключён"
+                for state, label in (("offline", "Нет связи"), ("reconnecting", "Повторная попытка"),
+                                     ("degraded", "Ограничено"), ("connected", "Подключён")):
+                    panel.snapshot["server_state"] = state
+                    panel.changed.emit()
+                    wait(lambda: indicator.property("text") == label)
                 assert item("this-device").property("text") == "Это устройство"
                 check_modes()
                 window.resize(470, 350)
@@ -163,7 +174,10 @@ def capture(output):
             press("switch")
             press("switch")
             press("mode-tab-1")
+            panel.snapshot["server_connected"] = False
+            panel.changed.emit()
             shot("connected")
+            assert visual_item(window, "activeConnectionStatus").property("text") == "Подключение…"
             assert item("state").property("text") == "Подключён"
             item("search").setProperty("text", "журналы")
             wait(paused.is_set)

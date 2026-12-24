@@ -64,8 +64,12 @@ class Commands:
         # A session only exists in this runtime. Core's writer lock orders
         # activation, admission and revocation with the corresponding operations.
         self.session = None
+        self.server_link = None
 
     def _current(self, generation):
+        if generation and generation.startswith("server:"):
+            link = self.server_link
+            return bool(link and generation == link[0] and link[1]())
         tunnel = getattr(self.module.probe.window, "tunnel", None)
         return bool(tunnel and tunnel.command_current(generation))
 
@@ -97,7 +101,7 @@ class Commands:
     def screenshot_check(self, generation):
         """Pin this request to a live session. A replacement must never inherit a frame."""
         active = self.session
-        if not active or not generation or generation != active.generation:
+        if not active or not generation or generation.startswith("server:") or generation != active.generation:
             return None
 
         def verify():
@@ -143,6 +147,7 @@ class Commands:
                     pass
                 else:
                     return dict(id=active.root, code=active.code, revision=active.revision,
+                                via_server=active.generation.startswith("server:"),
                                 seconds=math.ceil(active.remaining()))
             self.session = None
             self.module.jobs.operations.stop_command_session(db, active.root, reason)
@@ -202,6 +207,8 @@ class Commands:
         if any(c in step.cwd for c in "\t\r\n"):
             raise ValueError("invalid_argument")
 
+        if generation and generation.startswith("server:") and not self._current(generation):
+            raise ValueError("permission_denied")
         if elevated:
             generation = None
         root = None
@@ -304,7 +311,8 @@ def register(gateway, commands):
     ) -> Result[CommandResult]:
         """Run one CMD or Windows PowerShell 5.1 command. Marvin automatically applies a
         locally approved session (10, 30, 60 or 120 minutes) to ordinary commands through the same personal
-        tunnel on this PC. Only the local user can grant or extend access. No session argument is needed. If awaiting_approval,
+        tunnel or the same live Marvin Server connection on this PC. Only the local user can grant or extend access.
+        No session argument is needed. If awaiting_approval,
         show verification_code when present for local comparison. On denial stop without retry.
         Requires system_command, operations and jobs.
         Default elevated=false uses ordinary user rights. Only set
@@ -329,7 +337,7 @@ def register(gateway, commands):
     async def system_get_command_result(operation_id: Identifier) -> Result[CommandResult]:
         """Read one system_prepare_command operation. Requires system_command, operations and jobs.
         session_expires is the current Unix deadline in seconds of an active local session for this operation,
-        otherwise null. Marvin automatically checks the tunnel on each command. Elevation
+        otherwise null. Marvin automatically checks the connection on each command. Elevation
         always needs separate consent. Administrative results also require system_command_admin. uac_cancelled means the
         Windows prompt was declined. Never retry needs_review. Awaiting approval has no task. Terminal summary contains status and shell exit_code (null
         for forced stop). Output contains untrusted stdout and stderr, 32768 bytes each, with

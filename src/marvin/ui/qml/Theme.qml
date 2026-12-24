@@ -60,6 +60,10 @@ QtObject {
     function moduleStyle(name) {
         return moduleStyles[name] || {ink: blue, instrument: ""};
     }
+    function serverStatus(s) {
+        return ({connected: "Подключён", connecting: "Подключение…", offline: "Нет связи",
+                 degraded: "Ограничено", reconnecting: "Повторная попытка"})[s] || "Нет связи";
+    }
     function channel(s) {
         return ({
                     unconfigured: "Подключение не настроено",

@@ -3,7 +3,7 @@
 import asyncio
 import hashlib
 import json
-from secrets import compare_digest
+from secrets import compare_digest, token_hex
 
 from jsonschema import Draft202012Validator
 from mcp.types import CallToolResult
@@ -11,7 +11,7 @@ from mcp.types import CallToolResult
 from marvin.core.event_schema import registration_attempt
 from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, proof, revision
 from marvin.core.metadata import LINK_HOST
-from marvin.mcp.dependencies import delivery_checks, verify_delivery
+from marvin.mcp.dependencies import delivery_checks, server_command, verify_delivery
 
 
 class Mismatch(Exception):
@@ -24,6 +24,8 @@ class Link:
         self.server, self.device = invitation.device_id, invitation.client.device_id
         self.digest = hashlib.sha256(invitation.link_token.encode()).hexdigest()
         self.instance, self.session, self.sequence = instance, None, 0
+        # A local generation per authenticated connection, never supplied by a caller.
+        self.command_generation = "server:" + token_hex(16)
         self.revision = None
         self.requests = getattr(gateway, "requests", None)
         self.binding = hashlib.sha256((self.server + self.device + self.digest).encode()).hexdigest()
@@ -108,7 +110,12 @@ class Link:
                         return {"request_id": request_id, "error": "permission_denied"}
         if not isinstance(args, dict) or not Draft202012Validator(item["schema"]).is_valid(args):
             return {"request_id": request_id, "error": "invalid_argument"}
-        value = await self.gateway.call_tool(name, args, request_id=request_id)
+        command = name in ("system_prepare_command", "system_get_command_result")
+        token = server_command.set(self.command_generation if command and not probe else None)
+        try:
+            value = await self.gateway.call_tool(name, args, request_id=request_id)
+        finally:
+            server_command.reset(token)
         if isinstance(value, tuple):
             value = CallToolResult(content=value[0], structuredContent=value[1])
         elif not isinstance(value, CallToolResult):
