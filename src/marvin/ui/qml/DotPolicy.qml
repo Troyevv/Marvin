@@ -8,8 +8,15 @@ ColumnLayout {
     required property bool accessPage
     readonly property var prefs: controller.p
     readonly property string key: accessPage ? "allowed" : "categories"
-    readonly property var chosen: (prefs[key] || []).concat(!accessPage && prefs.steam_briefing ? ["steam"] : [])
-    readonly property var catalog: Object.keys(Categories.labels).concat(accessPage ? [] : ["steam"])
+    readonly property var chosen: (prefs[key] || []).concat(!accessPage && prefs.steam_briefing ? ["steam"] : [], !accessPage && prefs.server_briefing ? ["server"] : [])
+    readonly property var catalog: {
+        const choices = Object.keys(Categories.labels)
+        if (!accessPage) {
+            choices.splice(choices.indexOf("system")+1,0,"server")
+            choices.push("steam")
+        }
+        return choices
+    }
     readonly property var modes: ["daily", "always", "new"]
     readonly property var frequencies: ["Раз в день", "Каждый полный запуск", "Только новый брифинг"]
     spacing: 16
@@ -71,10 +78,18 @@ ColumnLayout {
                             checked: page.chosen.includes(modelData)
                             onClicked: if (modelData === "steam")
                                 page.controller.save("steam_briefing", !page.prefs.steam_briefing)
+                            else if (modelData === "server")
+                                page.controller.save("server_briefing", !page.prefs.server_briefing)
                             else page.controller.save(page.key, page.chosen.includes(modelData) ? page.prefs[page.key].filter(c => c !== modelData) : page.prefs[page.key].concat([modelData]))
                         }
                     }
                 }
+            }
+            Txt {
+                Layout.fillWidth: true
+                visible: !page.accessPage && !!page.prefs.server_briefing
+                text: "Dot получит показатели сервера и служб для одной карточки в обычном выпуске. Разрешите сводку для этого ПК на странице владельца сервера."
+                color: Theme.muted
             }
             DotSteamAccess {
                 Layout.fillWidth: true

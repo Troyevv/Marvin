@@ -28,7 +28,7 @@ class PrivateLease(SubscriptionFile):
 
 
 def initial():
-    return dict(policy=None, facts=None, events=[], episodes={}, budget=[], planned={}, report=None)
+    return dict(policy=None, facts=None, events=[], episodes={}, budget=[], planned={})
 
 
 def stamp(at):
@@ -133,15 +133,20 @@ class Watch(EventSubscription):
             self.save()
             self.wake.set()
 
+    @staticmethod
+    def incident(event):
+        return Incident.model_validate({k: event[k] for k in Incident.model_fields if k in event})
+
     def summary(self):
         self.reconcile()
         now = time.time()
         return ServerWatch(generation=self.policy["generation"], paused=self.policy["paused"],
                            subscribed=self.sub is not None, facts=self.state["facts"],
                            remaining=8 - sum(now - at < 86400 for at in self.state["budget"]),
-                           quiet=quiet(now, self.policy["zone"]), report=self.state["report"],
-                           history=[Incident(target=e["target"], observed=e["observed"], phase=e["phase"])
-                                    for e in self.state["events"][:-9:-1]])
+                           quiet=quiet(now, self.policy["zone"]),
+                           findings=[dict(incident=self.incident(e), **e["report"], received=e["received"])
+                                     for e in reversed(self.state["events"]) if e.get("report")][:8],
+                           history=[self.incident(e) for e in self.state["events"][:-9:-1]])
 
     def share(self, row):
         if self.enabled() and self.policy["share"].get(row.device_id) == row.digest:
@@ -165,6 +170,7 @@ class Watch(EventSubscription):
                 if len(stamps) >= 8 or stamps and now - stamps[-1] < 300:
                     continue
                 stamps.append(now)
+                ev["first_attempt_at"] = now
             ev.update(phase="retry", attempts=ev["attempts"] + 1, due=now + min(600, 60 * 2 ** min(4, ev["attempts"])))
             self.save()
             return ev
@@ -188,8 +194,10 @@ class Watch(EventSubscription):
             status, _ = await asyncio.to_thread(self.sender, sub, body, ev["id"], check)
         except (OSError, ValueError, HTTPException):
             return
-        if 200 <= status < 300 and ev["phase"] == "retry":
-            ev["phase"] = "delivered"
+        if 200 <= status < 300 and ev["phase"] in {"retry", "investigating", "reported"}:
+            ev["delivered_at"] = time.time()
+            if ev["phase"] == "retry":
+                ev["phase"] = "delivered"
             self.save()
 
     async def tick(self):

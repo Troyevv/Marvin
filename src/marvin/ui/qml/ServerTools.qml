@@ -83,12 +83,31 @@ GridLayout {
             variant: "link"
             onClicked: shell.settingsTab = 1
         }
-        ServerWatch {
-            objectName: "server-watch"
+        ColumnLayout {
             Layout.fillWidth: true
             visible: bridge.viaServer
-            connected: tools.connected
-            snapshot: tools.view.server_watch || ({})
+            readonly property var summary: tools.view.server_watch
+            id: dotServer
+            StatusLabel {
+                Layout.fillWidth: true
+                glyph: "pulse"
+                label: !dotServer.summary ? "Dot · нет доступа к серверной сводке"
+                    : dotServer.summary.paused ? "Dot · пауза на обслуживание"
+                    : !tools.connected ? "Dot · данные устарели"
+                    : dotServer.summary.subscribed ? "Dot · сервер подключён" : "Dot · ожидаем подписку сервера"
+            }
+            Txt {
+                Layout.fillWidth: true
+                visible: !!dotServer.summary?.facts
+                text: dotServer.summary?.facts ? "Наблюдение · " + Theme.observationTime(dotServer.summary.facts.observed * 1000) : ""
+                color: Theme.muted
+                size: 14
+            }
+            MarvinButton {
+                text: "Инициатива Dot"
+                variant: "link"
+                onClicked: shell.go("modules", "dot", 4)
+            }
         }
         Repeater {
             model: tools.view.devices || []

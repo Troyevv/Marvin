@@ -154,7 +154,7 @@ class Channel(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(reply.isError, reply)
         self.assertTrue((await call("marvin_show_message", dict(report, title="other"))).isError)
         restored = Watch(devices)
-        self.assertEqual(restored.summary().report.title, "n8n")
+        self.assertEqual(restored.summary().findings[0].title, "n8n")
         restored.reset(forget=False)
         form("pause")
         self.assertTrue(watch.summary().paused)

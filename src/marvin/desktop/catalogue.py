@@ -1,6 +1,7 @@
 """One outbound SSH connection for the catalogue and authorized Desktop calls."""
 
 import asyncio
+import hashlib
 import os
 import socket
 import time
@@ -215,6 +216,7 @@ async def fetch(http, invitation, key, previous):
 class Catalogue:
     def __init__(self, profile):
         self.isolated = is_test_profile(profile)
+        self.watch_changed = lambda: None
         self.path = profile / ("server-lab" if self.isolated else "server-catalogue")
         self.instance = str(uuid4())
         self.observed = 0
@@ -234,6 +236,13 @@ class Catalogue:
         # A PR Testing copy must never use the original profile's ID or SSH credentials.
         self.device_id = profile_device(core, isolated=self.isolated)
 
+    def dot_watch(self):
+        if self.isolated or not self.connected_mode or self.state != "connected":
+            return None
+        snapshot, connection = self.snapshot, self.connection
+        if snapshot and connection and connection.invitation.device_id == snapshot.device.device_id:
+            return snapshot.server_watch
+
     def server_edition(self):
         snapshot = self.snapshot
         connection = self.connection
@@ -244,9 +253,10 @@ class Catalogue:
         if not watch or watch.paused or not watch.facts:
             return None
         stale = self.state != "connected" or not -30 <= time.time() - watch.facts.observed <= 120
-        edition = EditionFacts(facts=watch.facts, stale=stale, incidents=watch.history,
-                               last_report_title=watch.report.title if watch.report else None)
-        return watch.generation, edition, watch.report
+        revision = hashlib.sha256((connection.invitation.device_id + watch.generation).encode()).hexdigest()
+        latest = watch.findings[0] if watch.findings else None
+        return EditionFacts(revision=revision, facts=watch.facts, stale=stale, incidents=watch.history,
+                            last_report_title=latest.title if latest else None)
 
     def view(self, query="", page=0, target=""):
         invite = self.connection.invitation if self.connection else None
@@ -265,7 +275,7 @@ class Catalogue:
         size = 8
         page = min(page, max(0, (len(matches) - 1) // size))
         return dict(state=self.state, reason=self.reason, generation=self.generation,
-                    server_watch=(self.snapshot.server_watch.model_dump(mode="json") if self.connected_mode
+                    server_watch=(self.snapshot.server_watch.model_dump(mode="json", exclude={"findings"}) if self.connected_mode
                                   and self.snapshot and self.snapshot.server_watch else None),
                     connected_mode=self.connected_mode, action=self.action, problem=self.problem,
                     link=bool(getattr(invite, "link_token", None)), isolated=self.isolated,
@@ -623,7 +633,10 @@ class Catalogue:
                 watch = None
         if (watch != self.snapshot.server_watch or summary(self.snapshot.devices) != summary(devices)
                 or time.monotonic() - self.observed >= 60):
+            changed = self.snapshot.server_watch != watch
             self.snapshot.server_watch = watch
+            if changed:
+                self.watch_changed()
             self.observed = time.monotonic()
             self.snapshot.devices = devices
             self.generation += 1

@@ -16,6 +16,7 @@ ColumnLayout {
         ["resources","Ресурсы и процессы","stack"],
         ["storage","Хранилище и файлы","folder"],
         ["network","Сеть","initiative-network"],
+        ["server","Сервер","stack"],
         ["steam","Steam","media-games"],
         ["edgpt","EDGPT","chat-text"],
         ["core","Ядро и обновления","download-simple"],
@@ -23,6 +24,7 @@ ColumnLayout {
         ["codex","Результаты Codex","cube"]
     ]
     readonly property var rights: ({
+        dot_proactive:"инициатива Dot", dot_notify:"уведомления Dot",
         steam_wishlist_read:"цены и желаемое", steam_news_read:"новости Steam",
         system_inventory:"диагностика Windows", system_app_inventory:"процессы",
         system_event_metadata:"журнал Windows", system_file_metadata:"метаданные файлов",
@@ -39,6 +41,12 @@ ColumnLayout {
     }
     function blocked(key) {
         const missing = snapshot.blocked?.[key] || []
+        if (key === "server" && picked.includes(key) && !missing.length) {
+            if (!policy.categories?.includes("system")) return "Выберите тему «Система» для сообщений"
+            if (!snapshot.server) return "Разрешите передачу сводки на этот ПК на сервере"
+            if (snapshot.server.paused) return "Пауза на обслуживание"
+            if (!snapshot.server.subscribed) return "Ожидаем подписку Dot на сервере"
+        }
         if (!picked.includes(key) || !missing.length) return ""
         if (key === "network" && missing.includes("system_network")) return "Доступ к сети закрыт"
         if (key === "steam" && missing.length === 1) return "Закрыто · " + rights[missing[0]]
@@ -94,7 +102,7 @@ ColumnLayout {
                             objectName: "initiative-blocked-" + group.key
                             Layout.fillWidth: true; visible: !!text; size: 14
                             color: editor.blocked(group.key) ? Theme.amber : Theme.muted
-                            text: editor.blocked(group.key) || (group.key === "desktop" ? "Только контекст расследования" : "")
+                            text: editor.blocked(group.key) || (group.key === "server" ? "Получать находки Dot после исследования служб и ресурсов" : group.key === "desktop" ? "Только контекст расследования" : "")
                         }
                     }
                     Switcher {

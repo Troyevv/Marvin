@@ -6,6 +6,7 @@ import "DotCategories.js" as Categories
 
 ColumnLayout {
     id: feed
+    objectName: "initiativeActivityFeed"
     required property var scope
     property int filter: 0
     property string picked: ""
@@ -43,7 +44,7 @@ ColumnLayout {
         ColumnLayout {
             id: selected
             readonly property var dataRow: feed.selection || ({})
-            readonly property var eventRow: (feed.scope.snapshot.history || []).find(e => e.id === (dataRow.event || dataRow.key))
+            readonly property var eventRow: (feed.scope.snapshot.history || []).find(e => e.id === (dataRow.event || dataRow.key) || (!!dataRow.message && e.message_id === dataRow.message))
             readonly property var messageRow: (feed.scope.snapshot.messages || []).find(m => m.id === eventRow?.message_id)
             spacing: 7
             Txt { text: [View.titles[selected.dataRow.kind], selected.dataRow.at && Theme.observationTime(selected.dataRow.at*1000)].filter(Boolean).join(" · "); size: 14; color: Theme.muted }

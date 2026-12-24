@@ -344,7 +344,7 @@ class Discoveries:
         # Pending notifications survive a crash between the Dot and Core commits.
         rows = self.store.run(
             lambda db: db.execute(
-                "SELECT * FROM discovery_queue WHERE notify=1 ORDER BY created LIMIT 20"
+                "SELECT * FROM discovery_queue WHERE notify=1 AND source='github' ORDER BY created LIMIT 20"
             ).fetchall()
         )
         for row in rows:
@@ -425,7 +425,7 @@ class Discoveries:
             return [
                 "discovery." + r["id"]
                 for r in db.execute(
-                    "SELECT * FROM discovery_queue WHERE state='new' AND grant_id=? AND created>?",
+                    "SELECT * FROM discovery_queue WHERE source='github' AND state='new' AND grant_id=? AND created>?",
                     (grant, time.time() - 900),
                 )
                 if cfg.discovery
@@ -462,7 +462,7 @@ class Discoveries:
                        FROM significant_events e WHERE e.id=discovery_queue.id AND e.provider='steam') AS app_id,
                       coalesce(json_extract(body,'$.title'),repo) AS title,
                       coalesce(json_extract(body,'$.summary'),json_extract(body,'$.hypothesis')) AS summary
-               FROM discovery_queue WHERE state!='rejected' AND (? IS NULL OR source=?)
+               FROM discovery_queue WHERE source!='server' AND state!='rejected' AND (? IS NULL OR source=?)
                   AND (?=0 OR rowid<?) ORDER BY rowid DESC LIMIT ?""",
             (source, source, before, before, limit + 1)).fetchall())
         return dict(items=[dict(r) for r in rows[:limit]],
@@ -473,9 +473,10 @@ class Discoveries:
             raise ValueError("invalid_argument")
         rows = self.store.run(
             lambda db: db.execute(
-                """SELECT rowid AS seq,id,repo,state,created,updated,
-            json_extract(body,'$.hypothesis') AS hypothesis,json_extract(body,'$.sha') AS sha,
-            delegation_id,task_id,pr_url FROM discovery_queue WHERE source='github' AND state!='rejected' AND (?=0 OR rowid<?)
+                """SELECT rowid AS seq,id,coalesce(repo,'Сервер') AS repo,source,category,state,created,updated,
+            coalesce(json_extract(body,'$.hypothesis'),json_extract(body,'$.title')) AS hypothesis,
+            json_extract(body,'$.sha') AS sha,
+            delegation_id,task_id,pr_url FROM discovery_queue WHERE source IN ('github','server') AND state!='rejected' AND (?=0 OR rowid<?)
             ORDER BY rowid DESC LIMIT ?""",
                 (before, before, limit + 1),
             ).fetchall()
@@ -488,13 +489,15 @@ class Discoveries:
     def details(self, did):
         def read(db):
             row = db.execute(
-                "SELECT * FROM discovery_queue WHERE source='github' AND id=? AND state!='rejected'", (did,)
+                "SELECT * FROM discovery_queue WHERE source IN ('github','server') AND id=? AND state!='rejected'", (did,)
             ).fetchone()
             if not row:
                 raise ValueError("source_unavailable")
             info = dict(row)
             for key in ("source", "kind", "subject_ref", "report_message_id", "observed_at"):
                 info.pop(key)
+            if row["source"] == "server":
+                info["source"] = "server"
             info.pop("grant_id")
             info.pop("evidence_key")
             info["finding"] = json.loads(info.pop("body"))

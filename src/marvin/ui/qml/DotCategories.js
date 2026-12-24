@@ -4,14 +4,14 @@ var labels = {
     edgpt: "Elite Dangerous", news: "Новости и интересы", tasks: "Задачи", recommendations: "Рекомендации"
 }
 // Steam belongs to editions, not the shared event and notification category list.
-function label(category) { return category === "steam" ? "Steam" : labels[category] }
-var icons = {steam:"media-games",calendar:"dot-calendar",system:"cpu",projects:"folder",edgpt:"planet",news:"book-open",tasks:"list-checks",recommendations:"lightning"}
+function label(category) { return category === "steam" ? "Steam" : category === "server" ? "Сервер" : labels[category] }
+var icons = {server:"stack",steam:"media-games",calendar:"dot-calendar",system:"cpu",projects:"folder",edgpt:"planet",news:"book-open",tasks:"list-checks",recommendations:"lightning"}
 var levels = {info:"Сведения",warning:"Важно",critical:"Критично"}
 function stamp(value) {
     return value ? new Date(value).toLocaleString(Qt.locale("ru_RU"), "dd MMM yyyy, HH:mm:ss") : "Время неизвестно"
 }
 var freshness = {fresh:"Свежие данные", stale:"Устарело", unknown:"Время неизвестно"}
-var colors = {calendar:"#ddb6e7",system:"#9ed2fc",projects:"#b5c5fc",edgpt:"#f5bd80",news:"#88d5cf",tasks:"#acd39b",recommendations:"#ecd196"}
+var colors = {server:"#82d3bf",calendar:"#ddb6e7",system:"#9ed2fc",projects:"#b5c5fc",edgpt:"#f5bd80",news:"#88d5cf",tasks:"#acd39b",recommendations:"#ecd196"}
 
 function deadline(card) {
     if (!card || !card.observed_at || card.source_deadline === null) return NaN

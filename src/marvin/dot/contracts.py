@@ -54,6 +54,7 @@ class Preferences(Contract):
         default_factory=lambda: list(CATEGORIES), max_length=7
     )
     briefing: bool = True
+    server_briefing: bool = Field(False, strict=True)
     steam_briefing: bool = Field(False, strict=True)
     frequency: Literal["daily", "always", "new"] = "daily"
     generation_timeout: int = Field(180, ge=30, le=900)
@@ -88,10 +89,10 @@ SourceRevision = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
 class Card(Contract):
-    category: Literal[*CATEGORIES, "steam"]
+    category: Literal[*CATEGORIES, "steam", "server"]
     source_revision: SourceRevision | None = Field(
         None, exclude_if=lambda value: value is None,
-        description="Steam only. Copy dot_get_context.steam.revision unchanged. Never display this value.",
+        description="For Steam or Server copy the corresponding dot_get_context field revision unchanged. Never display this value.",
     )
     title: str = Field(min_length=1, max_length=100)
     text: str = Field(min_length=1, max_length=650)
@@ -106,7 +107,7 @@ class Card(Contract):
 
     @model_validator(mode="after")
     def source(self):
-        if self.category == "steam":
+        if self.category in {"steam", "server"}:
             if not self.source_revision or not self.rich_response or self.event_ids:
                 raise ValueError("invalid_argument")
         elif self.source_revision is not None:
@@ -120,7 +121,7 @@ class Report(Contract):
     generated_at: AwareDatetime
     valid_until: AwareDatetime
     timezone: str = Field(max_length=64)
-    cards: list[Card] = Field(min_length=1, max_length=8)
+    cards: list[Card] = Field(min_length=1, max_length=9)
 
     @field_validator("timezone")
     @classmethod
@@ -237,6 +238,7 @@ class BriefingStatus(Contract):
 
 
 class RemoteSettings(Contract):
+    server_briefing: bool | None = Field(None, exclude_if=lambda value: value is None)
     steam_briefing: bool | None = Field(None, exclude_if=lambda value: value is None)
     allowed: list[Category]
     monitoring: bool

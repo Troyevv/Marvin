@@ -24,12 +24,18 @@ class Facts(Model):
 
 
 class Incident(Model):
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    group: Literal["services", "resources", "devices", "n8n"]
+    first_attempt_at: float | None = None
+    delivered_at: float | None = None
+    investigated_at: float | None = None
     observed: float
     target: str = Field(pattern=r"^[a-z0-9_-]{1,48}$")
     phase: Literal["queued", "retry", "delivered", "investigating", "reported", "expired", "resolved", "cancelled"]
 
 
 class Finding(Model):
+    incident: Incident
     title: str = Field(min_length=1, max_length=100)
     response: RichResponse
     received: float
@@ -43,11 +49,12 @@ class ServerWatch(Model):
     quiet: bool
     facts: Facts | None
     history: list[Incident] = Field(max_length=8)
-    report: Finding | None
+    findings: list[Finding] = Field(default_factory=list, max_length=8)
 
 
 class EditionFacts(Model):
     """Server snapshot at publication. No callback address, credentials or message content."""
+    revision: str = Field(pattern="^[a-f0-9]{64}$")
     facts: Facts
     stale: bool
     incidents: list[Incident] = Field(max_length=8)

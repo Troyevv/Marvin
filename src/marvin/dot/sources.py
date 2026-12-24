@@ -2,9 +2,10 @@
 
 from typing import Literal
 
-Source = Literal["resources", "storage", "network", "edgpt", "core", "desktop", "codex", "steam"]
+Source = Literal["resources", "storage", "network", "edgpt", "core", "desktop", "codex", "steam", "server"]
 LEGACY = ("resources", "storage", "edgpt", "codex")
 PERMISSIONS = {
+    "server": ("dot_proactive", "dot_notify"),
     "steam": ("steam_wishlist_read", "steam_news_read"),
     "resources": ("system_inventory", "system_app_inventory", "system_event_metadata"),
     "storage": ("system_inventory", "system_file_metadata"),

@@ -27,12 +27,12 @@ ColumnLayout {
             id: row
             required property var modelData
             Layout.fillWidth: true
-            glyph: "magnifying-glass"; title: modelData.repo; summary: modelData.hypothesis
+            glyph: modelData.source === "server" ? "stack" : "magnifying-glass"; title: modelData.repo; summary: modelData.hypothesis
             source: "Исследование Dot"; timestamp: modelData.updated || modelData.created || 0
             stateCode: modelData.state
             status: View.findingStates[modelData.state] || "Нет данных"
             actions: [
-                MarvinButton { objectName: "sendFinding-" + row.modelData.state; text: "Отправить Codex"; variant: "primary"; visible: ["new","deferred","failed"].includes(row.modelData.state); onClicked: panel.discoveryDecision("send",row.modelData.id) },
+                MarvinButton { objectName: "sendFinding-" + row.modelData.state; text: "Отправить Codex"; variant: "primary"; visible: row.modelData.source !== "server" && ["new","deferred","failed"].includes(row.modelData.state); onClicked: panel.discoveryDecision("send",row.modelData.id) },
                 MarvinButton { text: "Не сейчас"; visible: row.modelData.state === "new"; onClicked: panel.discoveryDecision("defer",row.modelData.id) },
                 MarvinButton { implicitHeight: 37; text: "Подробнее"; variant: "link"; onClicked: panel.dotAction("discovery_details",row.modelData.id,{}) },
                 MarvinButton {
@@ -49,7 +49,21 @@ ColumnLayout {
         }
     }
     ColumnLayout {
-        visible: !!list.selected
+        Layout.fillWidth: true
+        visible: list.selected?.source === "server"
+        Txt { Layout.fillWidth: true; text: list.selected?.finding?.title || ""; strong: true }
+        Txt { Layout.fillWidth: true; text: list.selected?.finding?.received ? "Исследование Dot · " + Theme.observationTime(list.selected.finding.received * 1000) : ""; color: Theme.muted }
+        RichBody {
+            Layout.fillWidth: true
+            Layout.preferredHeight: naturalHeight
+            rich: list.selected?.finding?.response || ({})
+            allowLinks: false
+            interactive: false
+        }
+        MarvinButton { text: "Свернуть подробности"; onClicked: list.selected = null }
+    }
+    ColumnLayout {
+        visible: !!list.selected && list.selected.source !== "server"
         Layout.fillWidth: true
         readonly property var f: list.selected?.finding || ({})
         id: detail

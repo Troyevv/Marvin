@@ -73,10 +73,11 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
 
         self.authorize()
         t = datetime.now(UTC)
-        facts = EditionFacts(facts=Facts(observed=t.timestamp(), cpu=13.0,
+        self.dot.configure({"server_briefing": True})
+        facts = EditionFacts(revision="1" * 64, facts=Facts(observed=t.timestamp(), cpu=13.0,
                              readings=[Reading(target="docker", state="active")]),
                              stale=False, incidents=[], last_report_title=None)
-        self.dot.server_source = lambda: ("first", facts, None)
+        self.dot.server_source = lambda: facts
         context = await self.call("dot_get_context")
         self.assertEqual(context["server"]["facts"]["cpu"], 13)
         report = Report(version=1, briefing_id="morning", generated_at=t, valid_until=t + timedelta(hours=2),
@@ -87,11 +88,58 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.dot.publish(report, lambda: None)
         saved = self.dot.local_snapshot()
         self.assertEqual(len(saved["history"]), 1)
-        self.assertEqual(saved["report"]["server"]["facts"]["cpu"], 13)
-        self.dot.server_source = lambda: ("second", facts, None)
-        self.assertNotIn("server", self.dot.local_snapshot()["report"])
-        self.dot.configure({"allowed": []})
+        self.assertEqual([c["category"] for c in saved["report"]["cards"]], ["system", "server"])
+        card = saved["report"]["cards"][1]
+        self.assertEqual(card["rich_response"]["blocks"][0]["items"][0]["value"], 13)
+        card["title"] = "Dot reviewed this server"
+        authored = Report.model_validate(dict(report.model_dump(), briefing_id="next", cards=[card]))
+        self.dot.publish(authored, lambda: None)
+        self.assertEqual(self.dot.local_snapshot()["report"]["cards"][0]["title"], card["title"])
+        facts.revision = "2" * 64
+        self.assertEqual(self.dot.local_snapshot()["report"]["cards"], [])
+        self.assertRaises(ValueError, self.dot.publish, authored, lambda: None)
+        self.dot.configure({"server_briefing": False})
         self.assertNotIn("server", await self.call("dot_get_context"))
+
+    def test_server_finding_uses_existing_proposals_and_outbox(self):
+        from marvin.core.server_watch import ServerWatch
+        from marvin.dot.server_findings import receive, visible
+
+        self.authorize()
+        self.access.set_grant("dot_proactive", True)
+        engine = self.requests.proactive
+        at = time.time() - 180
+        event = dict(id="a"*32, group="services", target="docker", phase="reported", observed=at,
+                     investigated_at=at+15, first_attempt_at=at+1, delivered_at=at+3)
+        finding = dict(title="Service failure", response=dict(version=1, blocks=[dict(type="markdown", text="Evidence")]),
+                       received=at+120, incident=event)
+        watch = ServerWatch(generation="b"*32, paused=False, subscribed=True, remaining=6, quiet=False,
+                            facts=None, history=[event], findings=[finding])
+        engine.server_source = lambda: watch
+        engine.configure(dict(level="active", categories=["system"], quiet_start=0, quiet_end=0))
+        receive(engine)
+        self.assertFalse(engine.discoveries.page()["items"])
+        engine.configure(dict(sources=["server"]))
+        receive(engine)
+        receive(engine)
+        findings = engine.discoveries.page()["items"]
+        self.assertEqual(len(findings), 1)
+        did = findings[0]["id"]
+        self.assertEqual(engine.discoveries.details(did)["source"], "server")
+        self.assertEqual(visible(engine), ["discovery."+did])
+        view = engine.snapshot()
+        self.assertEqual(view["stats"]["messages"], 1)
+        self.assertEqual(view["stats"]["research"], 1)
+        self.assertEqual(view["stats"]["new_findings"], 1)
+        message = History(self.core).message(notification_categories=visible(engine))
+        self.assertEqual(message["discovery_id"], did)
+        self.assertEqual(message["rich_response"]["blocks"][0]["text"], "Evidence")
+        self.assertRaises(ValueError, engine.discoveries.decide, did, "send")
+        engine.discoveries.decide(did, "defer")
+        self.assertFalse(visible(engine))
+        engine.discoveries.decide(did, "delete")
+        receive(engine)
+        self.assertFalse(engine.discoveries.page()["items"])
 
     def test_two_cursors_restart_retention_and_unknown_observation(self):
         self.authorize()

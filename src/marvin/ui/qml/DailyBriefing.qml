@@ -17,8 +17,12 @@ ColumnLayout {
     readonly property var report: snapshot.report || ({})
     readonly property string serializedCards: JSON.stringify(report.cards || [])
     readonly property var cards: JSON.parse(serializedCards)
-    readonly property var shown: (snapshot.preferences?.categories || Object.keys(Categories.labels))
-        .concat(["steam"])
+    readonly property var shown: {
+        const choices = (snapshot.preferences?.categories || Object.keys(Categories.labels)).slice();
+        if (snapshot.preferences?.server_briefing)
+            choices.splice(choices.includes("system") ? choices.indexOf("system") + 1 : choices.length, 0, "server");
+        return choices.concat(["steam"]);
+    }
     readonly property var steamStatus: panel.dotReadFailed ? {state:"unavailable"} : snapshot.steam || {state:"not_observed"}
     readonly property var steamEvent: cards.find(c => c.category === "steam")
     readonly property bool stale: !!report.valid_until && Date.parse(report.valid_until) <= clock.getTime()
@@ -306,14 +310,6 @@ ColumnLayout {
         visible: !!shell.selectedBriefing && !!daily.history.length && daily.history[0].id !== shell.selectedBriefing
         text: "Открыть последнюю публикацию"
         onClicked: shell.openBriefing()
-    }
-    ServerWatch {
-        objectName: "editionServer"
-        Layout.fillWidth: true
-        visible: !!daily.report.server
-        edition: true
-        snapshot: daily.report.server || ({})
-        opacity: daily.editionOpacity * daily.revealAt(.68,.89)
     }
     GridLayout {
         Layout.fillWidth: true

@@ -31,12 +31,14 @@ def latest(service, check, *, include_steam=True):
         allowed = allowed_categories(db)
         prune(db)
         scope = service.steam_revision(db) if include_steam else None
-        row = visible_briefing(db, allowed, scope)
+        server = service.server_revision(db)
+        row = visible_briefing(db, allowed, scope, server)
         report = None
         if row:
             data = json.loads(row["report"])
             data["cards"] = [
                 card for card in data["cards"] if card["category"] in allowed
+                or (card["category"] == "server" and server and card.get("source_revision") == server)
                 or (card["category"] == "steam" and scope and card.get("source_revision") == scope)
             ]
             report = Report.model_validate(data)
@@ -74,7 +76,7 @@ def update_for_event(engine, correlation, base_revision, cards, check, *, includ
 
         prune(db)
         scope = service.steam_revision(db) if include_steam else None
-        visible = visible_briefing(db, allowed, scope)
+        visible = visible_briefing(db, allowed, scope, service.server_revision(db))
         if revision(visible) != base_revision:
             raise ValueError("briefing_changed")
         # A newer entirely hidden publication cannot supply the reader's revision.

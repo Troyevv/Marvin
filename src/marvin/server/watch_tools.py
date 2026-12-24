@@ -45,7 +45,8 @@ def handle(watch, name, arguments):
     summary = watch.summary()
     query = TOOLS[name][0].model_validate(arguments)
     if isinstance(query, Status):
-        return dict(summary=summary.model_dump(mode="json"))
+        return dict(summary=summary.model_dump(mode="json", exclude={"findings"}),
+                    latest=summary.findings[0].model_dump(mode="json") if summary.findings else None)
     corr = query.correlation if isinstance(query, Investigate) else query.initiative
     ev = next((e for e in watch.state["events"] if e["id"] == corr.event_id), None)
     now = time.time()
@@ -64,7 +65,6 @@ def handle(watch, name, arguments):
                 raise ValueError("conflict")
         else:
             ev.update(phase="reported", report=report, received=now)
-            watch.state["report"] = dict(report, received=now)
             watch.save()
         return dict(status="accepted", received=ev["received"])
     facts = summary.facts
@@ -81,6 +81,7 @@ def handle(watch, name, arguments):
         data = dict(observed=facts.observed, readings=data["readings"])
     if ev["phase"] != "reported":
         ev["phase"] = "investigating"
+        ev.setdefault("investigated_at", now)
         watch.save()
     return dict(incident={k: ev[k] for k in ("group", "target", "since", "observed", "phase")},
                 facts=data, time_unit="UTC Unix seconds", utilization="percent used, temperature Celsius")
