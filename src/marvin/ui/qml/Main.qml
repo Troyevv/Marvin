@@ -200,7 +200,7 @@ ApplicationWindow {
         afterStartup();
     }
     property string liveSignal: {
-        const recent = shell.eventClock - Date.parse(tunnel.last_remote_request || "") < 5000;
+        const recent = !viaServer && shell.eventClock - Date.parse(tunnel.last_remote_request || "") < 5000;
         if (["degraded","disconnected"].includes(channel)) return "offline";
         if (panel.errorText || shell.modules.some(m => m.state === "degraded") || recent && tunnel.last_remote_outcome === "failed" || panel.state.pending_operation || recent && tunnel.last_remote_outcome === "permission_denied") return "alert";
         if (panel.answer.id && answerPopup.visible) return "answer";
@@ -261,9 +261,14 @@ ApplicationWindow {
     property var tunnel: panel.state.tunnel || ({})
     property int activeModules: modules.filter(m => m.state === "running").length
     property int working: panel.state.counts?.active || 0
-    readonly property string channel: tunnel.channel || "unknown"
+    readonly property bool viaServer: panel.state.server_connected === true
+    readonly property string serverState: panel.state.server_state || "offline"
+    readonly property string channel: viaServer
+        ? ({offline:"disconnected", unpaired:"disconnected", reconnecting:"retrying"})[serverState] || serverState
+        : tunnel.channel || "unknown"
+    readonly property string activePhase: viaServer ? channel : (tunnel.phase || channel)
     readonly property bool connected: ["connected", "recent_activity"].includes(channel)
-    readonly property string connectionLabel: Theme.channel(tunnel.phase || channel)
+    readonly property string connectionLabel: viaServer ? Theme.serverStatus(serverState) : Theme.channel(activePhase)
     readonly property color connectionInk: connected ? Theme.green : ["disconnected", "degraded"].includes(channel)
                                                        ? Theme.amber : Theme.muted
     property real zoom: panel.preferences.scale / 100
@@ -425,6 +430,7 @@ ApplicationWindow {
                 objectName: "commandSessionBar"
                 readonly property var session: panel.commandSession
                 readonly property int seconds: session.seconds || 0
+                readonly property string scope: session.via_server ? "Команды через сервер" : "Команды и снимки"
                 readonly property string remaining: (seconds >= 3600 ? Math.floor(seconds / 3600) + ":" : "")
                     + String(Math.floor(seconds / 60) % 60).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0")
                 readonly property string sessionId: session.id || ""
@@ -455,8 +461,8 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         strong: true
                         color: Theme.amber
-                        text: (frame.width >= 960 ? "Команды и снимки · " + (commandBar.session.code || "") :
-                               (frame.width >= 560 ? "Команды и снимки" : "Сессия")) + " · " + commandBar.remaining
+                        text: (frame.width >= 960 ? commandBar.scope + " · " + (commandBar.session.code || "") :
+                               (frame.width >= 560 ? commandBar.scope : "Сессия")) + " · " + commandBar.remaining
                     }
                     MarvinButton {
                         objectName: "commandSessionHistory"
@@ -476,7 +482,7 @@ ApplicationWindow {
                         variant: "danger"
                         glyph: "stop-circle"
                         text: frame.width >= 900 ? "Отозвать доступ" : "Отозвать"
-                        hint: "Остановить команды и отозвать автоматический доступ к снимкам"
+                        hint: commandBar.session.via_server ? "Остановить команды через сервер" : "Остановить команды и отозвать автоматический доступ к снимкам"
                         onClicked: panel.stopCommandSession()
                     }
                 }
@@ -490,7 +496,8 @@ ApplicationWindow {
                     spacing: 8
                     Txt {
                         Layout.fillWidth: true
-                        text: frame.width >= 820 ? "Команды и снимки для всех приложений и чатов туннеля" : "Команды и снимки"
+                        text: commandBar.session.via_server ? "Команды через сервер" :
+                              frame.width >= 820 ? "Команды и снимки для всех приложений и чатов туннеля" : "Команды и снимки"
                         color: Theme.muted
                         size: 14
                     }
@@ -573,7 +580,8 @@ ApplicationWindow {
                         MarvinButton {
                             visible:workspace.rail || frame.width>975
                             width:workspace.rail ? nav.width-20 : implicitWidth
-                            text:shell.tunnel.phase === "unconfigured" ? "Настроить связь" : shell.connectionLabel
+                            objectName: "activeConnectionStatus"
+                            text:shell.activePhase === "unconfigured" ? "Настроить связь" : shell.connectionLabel
                             hint:shell.connectionLabel;typeSize:13;glyph:"plug";variant:"ghost";ink:shell.connectionInk
                             onClicked:shell.go("settings")
                         }

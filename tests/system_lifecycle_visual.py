@@ -207,6 +207,12 @@ def capture(profile, dest):
                 duration.setProperty("currentIndex", index)
                 assert approve.property("text") == "Разрешить на " + label
             panel.set_dialog({})
+            panel.set_dialog(dict(op, plan=dict(plan, verification_code="073125",
+                                                tunnel_generation="server:" + "b"*32)))
+            shot(panel.consent, "server-command-session")
+            assert visual_item(panel.consent, "commandSessionDuration").property("minutes") == 120
+            assert visual_item(panel.consent, "approveCommandSession").property("text") == "Разрешить на 2 часа"
+            panel.set_dialog({})
             panel.command_session = dict(id="1"*32, code="073125", seconds=7200, revision=0)
             panel.commandSessionChanged.emit()
             window.go("history", "", 1)

@@ -9,7 +9,12 @@ ColumnLayout {
     readonly property bool admin: operation.plan?.elevation === true
     readonly property bool review: operation.kind === "plan"
     readonly property string digest: operation.digest || ""
-    onDigestChanged: duration.currentIndex = 0
+    readonly property bool viaServer: !!operation.plan?.tunnel_generation?.startsWith("server:")
+    function resetDuration() {
+        duration.currentIndex = operation.plan?.tunnel_generation?.startsWith("server:") ? 3 : 0
+    }
+    onDigestChanged: resetDuration()
+    Component.onCompleted: resetDuration()
     spacing: 12
     SectionTitle {
         Layout.fillWidth: true
@@ -49,7 +54,9 @@ ColumnLayout {
         }
         Txt {
             Layout.fillWidth: true
-            text: "Все приложения, чаты и пользователи этого туннеля смогут без повторного подтверждения выполнять обычные команды и получать снимки экрана в разрешённой области. Команды могут менять файлы и обращаться к сети. Используйте только личный туннель."
+            text: decision.viaServer
+                ? "Все клиенты Marvin Server с доступом к командам этого ПК смогут выполнять их с вашими правами Windows. Доступ к файлам и сети разрешён. Снимки экрана и повышение прав требуют отдельного согласия. Разрыв связи завершит сессию."
+                : "Все приложения, чаты и пользователи этого туннеля смогут без повторного подтверждения выполнять обычные команды и получать снимки экрана в разрешённой области. Команды могут менять файлы и обращаться к сети. Используйте только личный туннель."
         }
         RowLayout {
             Layout.fillWidth: true
