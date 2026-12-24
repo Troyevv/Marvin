@@ -16,9 +16,9 @@ from starlette.responses import HTMLResponse
 import uvicorn
 
 from marvin.core.operations import canonical, sha
-from .n8n.owner import HEADERS, ROOT, STYLE, origin
+from .n8n.owner import ADMIN, HEADERS, ROOT, STYLE, origin
 from .n8n.runtime import private
-from .root_worker import Review, signing_bytes, WINDOW
+from .root_worker import Review, RootGrant, signing_bytes, WINDOW
 
 
 def render(title, content, target, payload=""):
@@ -61,6 +61,26 @@ def protection(script):
     <p class="warn">После проверки у агента будет 90 с для подтверждения доступа извне.
     Без ответа или при сбое таймер запустит откат через {guard.delay(script.timeout_seconds)} с
     с момента постановки. Перезагрузка удалит таймер. Проверьте резервный доступ.</p>{scripts}"""
+
+
+def session_page(grant, target, registration=""):
+    if not 0 <= time() - grant.issued < WINDOW:
+        raise ValueError("expired_plan")
+    end = datetime.fromtimestamp(grant.expires, timezone.utc)
+    pending = (f"<p>После подписи запустится также ожидающий скрипт <code>{grant.pending}</code>.</p>"
+               if grant.pending else "")
+    return render("Автономная сессия на 2 часа", f"""
+    <aside>Сервер · <b>{escape(grant.device_id)}</b><br>До {end:%d.%m %H:%M:%S UTC}</aside>
+    <p class="warn">Все чаты и клиенты единого MCP с доступом к командам смогут выполнять обычные команды
+    и любые скрипты от root без повторной подписи. Это полный контроль над сервером, включая данные и сеть.</p>
+    {pending}<p>Доступ можно отозвать на странице команд. Остановка не отменяет выполненных изменений.</p>
+    <form method="post" action="{target}{ROOT}" id="decision">
+      <input type="hidden" name="challenge" value="{grant.nonce}">
+      <input type="hidden" name="session_id" value="{grant.session}">
+      <input type="hidden" name="key_id"><input type="hidden" name="signature">
+      <button type="button" class="primary danger" id="approve" disabled>Подписать доступ с root на 2 часа</button>
+    </form><a href="{target}{ADMIN}">Вернуться без подписи</a>{registration}""",
+                  target, b64encode(grant.message()).decode())
 
 
 def review_page(review, target, registration=""):
@@ -128,10 +148,13 @@ class Reviewer:
                             raise ValueError()
                         data.extend(chunk)
                 (key, value), = parse_qsl(data.decode(), strict_parsing=True, max_num_fields=1)
-                if key != "review":
+                raw = b64decode(value, altchars=b"-_", validate=True)
+                if key == "session":
+                    response = session_page(RootGrant.model_validate_json(raw), self.owner)
+                elif key == "review":
+                    response = review_page(Review.model_validate_json(raw), self.owner)
+                else:
                     raise ValueError()
-                packet = Review.model_validate_json(b64decode(value, altchars=b"-_", validate=True))
-                response = review_page(packet, self.owner)
             else:
                 raise ValueError()
         except (ValueError, TimeoutError):

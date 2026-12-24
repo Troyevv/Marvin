@@ -9,19 +9,21 @@ from html import escape
 import json
 import re
 import secrets
-from time import monotonic
+from time import monotonic, time
 from urllib.parse import parse_qsl, urlsplit
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from ..operations import OwnerDecision, RegistrationPlan, WorkflowPlan
-from ..shell import DURATIONS
-from ..root_worker import Proof, Review
+from ..shell import DURATIONS, verify_grant
+from ..root_worker import Proof, Review, RootGrant, SignedGrant
 from .management import safe_error
 
 ADMIN = "/v1/owner/shell"
 ROOT = ADMIN + "/decision"
+SESSION = ADMIN + "/session"
 PATH = "/v1/owner/registration-approvals/"
 COOKIE = "__Host-marvin-owner"
 LIFETIME = 30 * 86400
@@ -242,7 +244,47 @@ class Owner:
             <button type="submit">Проверить скрипт</button></form>"""
         return ""
 
+    def offer(self, token):
+        shell = self.shell
+        challenges = self.session(token)
+        if challenges is None or not shell.unified or not shell.review_origin:
+            raise ValueError("permission_denied")
+        shell.current_permission()
+        if shell.mode == "once" or shell.root_active():
+            return None
+        pending = next((oid for oid in list(shell.connections)
+                        if shell.ops.get(oid).state == "awaiting_approval"), None)
+        key = Ed25519PrivateKey.generate()
+        grant = RootGrant(device_id=shell.core.device_id, instance_id=shell.core.instance_id,
+                          session=shell.session or secrets.token_hex(16), nonce=secrets.token_urlsafe(32),
+                          issued=int(time()), public_key=key.public_key().public_bytes_raw().hex(), pending=pending)
+        if len(challenges) >= 8:
+            challenges.pop(next(iter(challenges)))
+        challenges[grant.nonce] = (shell.revision, grant, key)
+        return grant
+
+    def sign_session(self, token, fields):
+        if set(fields) != {"choice", "challenge", "session_id", "key_id", "signature"} or fields["choice"] != "approve":
+            raise ValueError("invalid_argument")
+        with self.reg.ops.core.lock:
+            challenges = self.session(token)
+            entry = challenges.pop(fields["challenge"], None) if challenges else None
+            if not entry or len(entry) != 3:
+                raise ValueError("permission_denied")
+            revision, grant, key = entry
+            if fields["session_id"] != grant.session or revision != self.shell.revision:
+                raise ValueError("conflict")
+            permit = SignedGrant(grant=grant, owner=Proof(key_id=fields["key_id"], signature=fields["signature"]))
+        verify_grant(permit)
+        with self.reg.ops.core.lock:
+            if self.session(token) is None:
+                raise ValueError("permission_denied")
+            self.shell.open_root(permit, key, revision)
+        return RedirectResponse(self.origin + ADMIN, 303, headers=HEADERS)
+
     def decide_root(self, token, fields):
+        if "session_id" in fields:
+            return self.sign_session(token, fields)
         with self.reg.ops.core.lock:
             if (set(fields) != {"choice", "challenge", "operation_id", "digest", "key_id", "signature"}
                     or fields["choice"] not in ("approve", "deny")):
@@ -269,7 +311,11 @@ class Owner:
                     or challenges.pop(fields["challenge"], None) != (ADMIN, shell.revision)
                     or fields["minutes"] not in {str(m) for m in DURATIONS}):
                 raise ValueError("permission_denied")
+            if fields["choice"] == "stop_root" and shell.root_access:
+                shell.end_root("revoked")
+                return RedirectResponse(self.origin + ADMIN, 303, headers=HEADERS)
             if fields["choice"] == "logout":
+                shell.end_root("logout")
                 if shell.mode != "always":
                     shell.close()
                 self.sessions.pop(token)
@@ -279,6 +325,11 @@ class Owner:
             shell.change_session(fields["choice"], int(fields["minutes"]))
             return RedirectResponse(self.origin + ADMIN, 303, headers=HEADERS)
         review = self.root_form(token)
+        if shell.unified and shell.review_origin and (grant := self.offer(token)):
+            packet = urlsafe_b64encode(grant.model_dump_json().encode()).decode()
+            review += f"""<form method="post" action="{escape(shell.review_origin)}/review">
+            <input type="hidden" name="session" value="{packet}">
+            <button type="submit">Обычные команды и root на 2 часа…</button></form>"""
         nonce = secrets.token_urlsafe(32)
         if len(challenges) >= 8:
             challenges.pop(next(iter(challenges)))
@@ -319,9 +370,13 @@ class Owner:
         warning = ("Все чаты, Codex и Dot с доступом к приватному Marvin Server смогут выполнять команды "
                    "от marvin-shell и читать результаты. Администрирование разрешает установку зависимостей, n8n, "
                    "изолированные приложения, их службы, журналы и резервные копии. Для произвольного "
-                   "скрипта root нужна ваша отдельная подпись."
+                   "скрипта root вне автономной сессии нужна отдельная подпись."
                    if shell.unified else "Все клиенты административного подключения смогут выполнять команды "
                    "с правами marvin-shell и читать результаты. Закрытие сессии остановит выполняемую команду.")
+        if shell.root_active():
+            until = datetime.fromtimestamp(shell.root_access[0].grant.expires, timezone.utc)
+            state += f"<br>Автономные команды и root до {until:%d.%m %H:%M:%S UTC}"
+            actions = '<button class="danger" name="choice" value="stop_root">Остановить только root</button>' + actions
         response = page("Команды Linux", f"""
         <aside><b>{state}</b><br>{current}</aside>{review}
         <p>{warning}</p>
@@ -397,7 +452,8 @@ class Owner:
         try:
             match = re.fullmatch(PATH + "([0-9a-f]{32})", request.url.path)
             mobile = re.fullmatch(ADMIN + "/([0-9a-f]{32})", request.url.path)
-            shell_page = (request.url.path == ADMIN or mobile and request.method == "GET") and self.shell is not None
+            session_page = request.url.path == SESSION and request.method == "GET"
+            shell_page = (request.url.path == ADMIN or session_page or mobile and request.method == "GET") and self.shell is not None
             decision = (request.url.path == ROOT and self.shell is not None
                         and self.shell.review_origin and request.method == "POST")
             if (not (decision or shell_page or (match and self.management)) or request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
@@ -420,7 +476,14 @@ class Owner:
                 if len(fields) != len(pairs):
                     raise ValueError("invalid_argument")
             token = request.cookies.get(COOKIE)
-            if mobile:
+            if session_page:
+                with self.reg.ops.core.lock:
+                    grant = self.offer(token)
+                    active = self.shell.root_access
+                    data = dict(offer=grant.model_dump() if grant else None,
+                                until=active[0].grant.expires if active else None)
+                    response = Response(json.dumps(data), media_type="application/json", headers=HEADERS)
+            elif mobile:
                 with self.reg.ops.core.lock:
                     challenges = self.session(token)
                     if challenges is None or not self.shell.unified:

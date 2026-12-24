@@ -1,6 +1,7 @@
 """Private LAN front end of the independent reviewer. No MCP, Docker or root socket."""
 import asyncio
 from collections import deque
+from datetime import datetime, timezone
 from hashlib import sha256
 from ipaddress import ip_address, ip_interface
 import os
@@ -16,9 +17,9 @@ import httpx
 from starlette.requests import Request
 from starlette.responses import RedirectResponse
 
-from .n8n.owner import ADMIN, COOKIE, HEADERS, LIFETIME, ROOT, derive, page
-from .root_review import render, review_page
-from .root_worker import Review
+from .n8n.owner import ADMIN, COOKIE, HEADERS, LIFETIME, ROOT, SESSION, derive, page
+from .root_review import render, review_page, session_page
+from .root_worker import Review, RootGrant
 
 LOCAL = "https://admin.marvin.localhost:18445"
 SIGN = "https://review.marvin.localhost:18444"
@@ -50,7 +51,7 @@ class Mobile:
             response = await http.request("GET" if data is None else "POST", "https://127.0.0.1:18445" + path,
                                           headers=headers, data=data,
                                           extensions={"sni_hostname": "admin.marvin.localhost"})
-        if response.status_code != (200 if data is None else 303):
+        if response.status_code != (200 if data is None or data.get("choice") == "logout" else 303):
             raise ValueError("denied")
         return response
 
@@ -96,7 +97,7 @@ class Mobile:
         if (request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
                 or ip_address(request.client.host) not in self.network.network
                 or request.scope["query_string"] or request.scope["raw_path"] != path.encode()
-                or request.method not in ("GET", "POST") or not (oid or path in (ADMIN, ROOT))
+                or request.method not in ("GET", "POST") or not (oid or path in (ADMIN, ROOT, SESSION))
                 or any(k in ("forwarded", "authorization", "x-real-ip") or k.startswith("x-forwarded-")
                        for k in request.headers)):
             raise ValueError("denied")
@@ -126,9 +127,11 @@ class Mobile:
             <input type="password" name="secret" required autocomplete="current-password"></label>
             <button class="primary">Открыть</button></form>""")
         if path == ROOT:
-            if not re.fullmatch(ID, fields.get("operation_id", "")):
+            if not re.fullmatch(ID, fields.get("operation_id", fields.get("session_id", ""))):
                 raise ValueError("invalid")
             await self.backend(ROOT, cookie, fields)
+            if "session_id" in fields:
+                return RedirectResponse(self.origin + SESSION, 303, headers=HEADERS)
             return page("Решение передано", "<p>Результат операции появится в чате.</p>")
         if fields:
             if not secrets.compare_digest(fields.get("csrf", ""), csrf):
@@ -140,14 +143,16 @@ class Mobile:
                 return page("Устройство зарегистрировано", f'<code>{pin}</code><p><a href="{path}">Продолжить</a></p>')
             if set(fields) == {"csrf", "remove"} and re.fullmatch("[a-f0-9]{64}", fields["remove"]):
                 (self.folder / fields["remove"]).unlink()
-            elif fields.get("revoke") == "admin":
+            elif fields.get("revoke") in ("admin", "root", "all") or fields.get("logout") == "yes":
                 form = await self.backend(ADMIN, cookie)
                 challenge = re.findall(r'name="challenge" value="([a-zA-Z0-9_-]{43})"', form.text)
                 if len(challenge) != 1:
                     raise ValueError("challenge")
-                await self.backend(ADMIN, cookie, dict(choice="revoke_admin", minutes="15", challenge=challenge[0]))
-            elif fields.get("logout") == "yes":
-                self.sessions.pop(token)
+                choice = "logout" if fields.get("logout") == "yes" else (
+                    {"root": "stop_root", "admin": "revoke_admin", "all": "close"}[fields["revoke"]])
+                await self.backend(ADMIN, cookie, dict(choice=choice, minutes="15", challenge=challenge[0]))
+                if choice == "logout":
+                    self.sessions.pop(token)
             else:
                 raise ValueError("unknown")
             return RedirectResponse(self.origin + ADMIN, 303, headers=HEADERS)
@@ -158,16 +163,30 @@ class Mobile:
           <input name="point" type="hidden"><label>Подтвердите секрет владельца
           <input name="password" type="password" autocomplete="current-password" required></label>
           <button class="primary">Доверять этому устройству</button></form></details>"""
+        if path == SESSION:
+            state = (await self.backend(SESSION, cookie)).json()
+            if state["offer"]:
+                return session_page(RootGrant.model_validate(state["offer"]), self.origin, register)
+            if state["until"]:
+                end = datetime.fromtimestamp(state["until"], timezone.utc)
+                body = f"""<aside>Обычные команды и root разрешены до {end:%d.%m %H:%M:%S UTC}.</aside>
+                  <form method="post"><input type="hidden" name="csrf" value="{csrf}">
+                  <button name="revoke" value="root" class="danger">Остановить только root</button>
+                  <button name="revoke" value="all" class="danger">Отозвать все права команд</button></form>"""
+            else:
+                body = "<p>Сначала завершите разовое разрешение на команду.</p>"
+            return page("Автономная сессия", body + f'<p><a href="{ADMIN}">Назад</a></p>')
         if oid:
             result = await self.backend(path, cookie)
             packet = Review.model_validate_json(result.content)
             if packet.plan.operation_id != oid[1]:
                 raise ValueError("conflict")
-            return review_page(packet, self.origin, register)
+            return review_page(packet, self.origin,
+                               f'<p><a href="{SESSION}">Разрешить также следующие команды и root на 2 часа…</a></p>' + register)
         pins = "".join(f'<form method="post"><input type="hidden" name="csrf" value="{csrf}"><code>{p.name}</code>'
                        f'<button name="remove" value="{p.name}">Отозвать ключ</button></form>'
                        for p in self.folder.iterdir() if re.fullmatch("[0-9a-f]{64}", p.name))
-        return render("Доверенные устройства", register + pins + f"""
+        return render("Доверенные устройства", f'<p><a href="{SESSION}">Автономная сессия · 2 часа с root</a></p>' + register + pins + f"""
             <form method="post"><input type="hidden" name="csrf" value="{csrf}">
             <button name="revoke" value="admin" class="danger">Отозвать стандартное администрирование</button>
             <button name="logout" value="yes">Выйти</button></form>""", self.origin)
