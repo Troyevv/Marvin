@@ -212,6 +212,7 @@ def _copy(backup, dest, checksum):
 
 
 def _bind(db, digest, device_id):
+    db.execute("DELETE FROM local_preferences WHERE name GLOB 'server.dot.*'")
     db.execute("DELETE FROM local_preferences WHERE name=?", (FINGERPRINT,))
     if digest:
         db.execute("INSERT INTO local_preferences VALUES (?, ?)", (FINGERPRINT, digest))

@@ -1334,6 +1334,8 @@ async def run(profile, headless, port):
         )
         stack.push_async_callback(management.assistant.close)
         management.catalogue.bind(stores["core"], gateway, management.switch_mode)
+        if dot:
+            dot.server_source = management.catalogue.server_edition
         if requests:
             requests.proactive.operations = jobs.operations
             jobs.operations.proposal_check = requests.proactive.check_proposal

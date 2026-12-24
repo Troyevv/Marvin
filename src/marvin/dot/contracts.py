@@ -16,6 +16,7 @@ from pydantic import (
 
 from marvin.core.rich_response import RichResponse
 
+from marvin.core.server_watch import EditionFacts
 from marvin.core.notification import Category, Notification
 
 CATEGORIES = get_args(Category)
@@ -212,6 +213,7 @@ class SteamContext(Contract):
 
 
 class Context(Contract):
+    server: EditionFacts | None = Field(None, exclude_if=lambda value: value is None)
     steam: SteamContext | None = Field(None, exclude_if=lambda value: value is None)
     categories: dict[Category, Event | None]
 

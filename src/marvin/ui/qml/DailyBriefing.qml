@@ -307,6 +307,14 @@ ColumnLayout {
         text: "Открыть последнюю публикацию"
         onClicked: shell.openBriefing()
     }
+    ServerWatch {
+        objectName: "editionServer"
+        Layout.fillWidth: true
+        visible: !!daily.report.server
+        edition: true
+        snapshot: daily.report.server || ({})
+        opacity: daily.editionOpacity * daily.revealAt(.68,.89)
+    }
     GridLayout {
         Layout.fillWidth: true
         columns: daily.wide ? 2 : 1

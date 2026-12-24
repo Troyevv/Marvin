@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from marvin.core import tunnel
+from marvin.core.server_watch import EditionFacts, ServerWatch
 from marvin.core.config import Model, atomic_write, prepare_profile, protect_key, read_key
 from marvin.core.metadata import (
     ACCOUNT, HOST, LINK_HOST, Device, DeviceID, Invitation, Page, Request, fingerprint, proof, public_key,
@@ -42,6 +43,7 @@ class Snapshot(Model):
     items: list[dict]
     etag: str
     devices: list[dict] = []
+    server_watch: ServerWatch | None = None
 
 
 def private_address(value):
@@ -232,6 +234,20 @@ class Catalogue:
         # A PR Testing copy must never use the original profile's ID or SSH credentials.
         self.device_id = profile_device(core, isolated=self.isolated)
 
+    def server_edition(self):
+        snapshot = self.snapshot
+        connection = self.connection
+        if not (self.connected_mode and connection and not self.isolated and snapshot
+                and connection.invitation.device_id == snapshot.device.device_id):
+            return None
+        watch = snapshot.server_watch
+        if not watch or watch.paused or not watch.facts:
+            return None
+        stale = self.state != "connected" or not -30 <= time.time() - watch.facts.observed <= 120
+        edition = EditionFacts(facts=watch.facts, stale=stale, incidents=watch.history,
+                               last_report_title=watch.report.title if watch.report else None)
+        return watch.generation, edition, watch.report
+
     def view(self, query="", page=0, target=""):
         invite = self.connection.invitation if self.connection else None
         device = self.snapshot.device if self.snapshot else None
@@ -249,6 +265,8 @@ class Catalogue:
         size = 8
         page = min(page, max(0, (len(matches) - 1) // size))
         return dict(state=self.state, reason=self.reason, generation=self.generation,
+                    server_watch=(self.snapshot.server_watch.model_dump(mode="json") if self.connected_mode
+                                  and self.snapshot and self.snapshot.server_watch else None),
                     connected_mode=self.connected_mode, action=self.action, problem=self.problem,
                     link=bool(getattr(invite, "link_token", None)), isolated=self.isolated,
                     devices=[{k: v for k, v in row.items() if k != "catalogue"} for row in rows],
@@ -499,6 +517,7 @@ class Catalogue:
     def save_snapshot(self, snapshot):
         if self.snapshot:
             snapshot.devices = self.snapshot.devices
+            snapshot.server_watch = self.snapshot.server_watch
         self.seal("snapshot", snapshot)
         self.snapshot = snapshot
 
@@ -529,6 +548,7 @@ class Catalogue:
         def allowed():
             return self.connected_mode and self.state == "connected" and child.poll() is None
 
+        intentional = False
         try:
             if self.action == "check" or self.connected_mode:
                 if not await link.check():
@@ -555,6 +575,7 @@ class Catalogue:
                     self.action = ""
                     self.generation += 1
                 if not self.connected_mode:
+                    intentional = True
                     break
                 if self.refresh.is_set() and not self.action:
                     self.refresh.clear()
@@ -570,6 +591,9 @@ class Catalogue:
                     await link.respond(call, allowed)
                 else:
                     self.roster(reply)
+        except asyncio.CancelledError:
+            intentional = True
+            raise
         finally:
             if commands and commands.server_link and commands.server_link[0] == link.command_generation:
                 commands.server_link = None
@@ -579,7 +603,7 @@ class Catalogue:
             if reading:
                 reading.cancel()
                 await asyncio.gather(reading, return_exceptions=True)
-            if child.poll() is None:
+            if intentional and child.poll() is None:
                 try:
                     async with asyncio.timeout(1):
                         await link.exchange("close")
@@ -591,7 +615,15 @@ class Catalogue:
         def summary(rows):
             return [{k: v for k, v in row.items() if k != "last_seen"} for row in rows]
 
-        if summary(self.snapshot.devices) != summary(devices) or time.monotonic() - self.observed >= 60:
+        watch = self.snapshot.server_watch
+        if "server_watch" in reply:
+            try:
+                watch = ServerWatch.model_validate(reply["server_watch"]) if reply["server_watch"] else None
+            except ValueError:
+                watch = None
+        if (watch != self.snapshot.server_watch or summary(self.snapshot.devices) != summary(devices)
+                or time.monotonic() - self.observed >= 60):
+            self.snapshot.server_watch = watch
             self.observed = time.monotonic()
             self.snapshot.devices = devices
             self.generation += 1

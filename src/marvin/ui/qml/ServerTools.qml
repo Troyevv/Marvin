@@ -83,6 +83,13 @@ GridLayout {
             variant: "link"
             onClicked: shell.settingsTab = 1
         }
+        ServerWatch {
+            objectName: "server-watch"
+            Layout.fillWidth: true
+            visible: bridge.viaServer
+            connected: tools.connected
+            snapshot: tools.view.server_watch || ({})
+        }
         Repeater {
             model: tools.view.devices || []
             delegate: Card {

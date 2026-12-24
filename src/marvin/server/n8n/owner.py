@@ -24,6 +24,7 @@ from .management import safe_error
 ADMIN = "/v1/owner/shell"
 ROOT = ADMIN + "/decision"
 SESSION = ADMIN + "/session"
+WATCH = ADMIN + "/dot"
 PATH = "/v1/owner/registration-approvals/"
 COOKIE = "__Host-marvin-owner"
 LIFETIME = 30 * 86400
@@ -384,7 +385,7 @@ class Owner:
         <form method="post"><input type="hidden" name="challenge" value="{nonce}">
         <p><label>{"Срок разового и временного доступа" if shell.unified else "Срок от текущего момента"} <select name="minutes">{options}</select></label></p>
         {actions}<br><button class="logout" name="choice" value="logout">Выйти из Marvin</button>
-        </form><a href="{ADMIN}">Обновить состояние</a>""")
+        </form><a href="{ADMIN}">Обновить состояние</a><p><a href="{WATCH}">Dot на сервере</a></p>""")
 
         if review:
             response.headers["Referrer-Policy"] = "strict-origin"
@@ -453,7 +454,8 @@ class Owner:
             match = re.fullmatch(PATH + "([0-9a-f]{32})", request.url.path)
             mobile = re.fullmatch(ADMIN + "/([0-9a-f]{32})", request.url.path)
             session_page = request.url.path == SESSION and request.method == "GET"
-            shell_page = (request.url.path == ADMIN or session_page or mobile and request.method == "GET") and self.shell is not None
+            watch_page = request.url.path == WATCH
+            shell_page = (watch_page or request.url.path == ADMIN or session_page or mobile and request.method == "GET") and self.shell is not None
             decision = (request.url.path == ROOT and self.shell is not None
                         and self.shell.review_origin and request.method == "POST")
             if (not (decision or shell_page or (match and self.management)) or request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
@@ -471,12 +473,17 @@ class Owner:
                         if len(data) + len(chunk) > 2048:
                             raise ValueError("size_limit")
                         data.extend(chunk)
-                pairs = parse_qsl(data.decode(), strict_parsing=True, max_num_fields=6 if decision else 3, keep_blank_values=True)
+                pairs = parse_qsl(data.decode(), strict_parsing=True, max_num_fields=64 if watch_page else 6 if decision else 3, keep_blank_values=True)
                 fields = dict(pairs)
                 if len(fields) != len(pairs):
                     raise ValueError("invalid_argument")
             token = request.cookies.get(COOKIE)
-            if session_page:
+            if watch_page and self.session(token) is not None:
+                from ..watch_owner import panel
+                response = panel(self, token, fields, WATCH)
+            elif watch_page and fields is not None and set(fields) != {"secret"}:
+                raise ValueError("permission_denied")
+            elif session_page:
                 with self.reg.ops.core.lock:
                     grant = self.offer(token)
                     active = self.shell.root_access

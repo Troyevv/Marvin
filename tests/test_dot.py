@@ -68,6 +68,31 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.access.configure({"dot_read", "dot_publish", "dot_events", "dot_notify"})
         self.dot.configure({"allowed": ["system"], "quiet_start": 0, "quiet_end": 0})
 
+    async def test_server_facts_belong_to_one_edition(self):
+        from marvin.core.server_watch import EditionFacts, Facts, Reading
+
+        self.authorize()
+        t = datetime.now(UTC)
+        facts = EditionFacts(facts=Facts(observed=t.timestamp(), cpu=13.0,
+                             readings=[Reading(target="docker", state="active")]),
+                             stale=False, incidents=[], last_report_title=None)
+        self.dot.server_source = lambda: ("first", facts, None)
+        context = await self.call("dot_get_context")
+        self.assertEqual(context["server"]["facts"]["cpu"], 13)
+        report = Report(version=1, briefing_id="morning", generated_at=t, valid_until=t + timedelta(hours=2),
+                        timezone="UTC", cards=[dict(title="System", text="Measured", category="system",
+                                                   provenance="local", observed_at=t)])
+        self.dot.publish(report, lambda: None)
+        facts.facts.cpu = 30
+        self.dot.publish(report, lambda: None)
+        saved = self.dot.local_snapshot()
+        self.assertEqual(len(saved["history"]), 1)
+        self.assertEqual(saved["report"]["server"]["facts"]["cpu"], 13)
+        self.dot.server_source = lambda: ("second", facts, None)
+        self.assertNotIn("server", self.dot.local_snapshot()["report"])
+        self.dot.configure({"allowed": []})
+        self.assertNotIn("server", await self.call("dot_get_context"))
+
     def test_two_cursors_restart_retention_and_unknown_observation(self):
         self.authorize()
         a = self.dot.test_event()

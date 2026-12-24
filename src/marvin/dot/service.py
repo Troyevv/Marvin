@@ -254,6 +254,25 @@ class Service:
         self.store, self.core = store, core
         self.source_state = source_state
         self.steam_source = steam_source
+        self.server_source = lambda: None
+
+    def server_snapshot(self, settings):
+        if settings.monitoring and "system" in settings.allowed:
+            return self.server_source()
+
+    def check_server(self, expected):
+        snapshot = self.server_snapshot(self.store.run(prefs))
+        if not snapshot or snapshot[1] != expected:
+            raise ValueError("permission_denied")
+
+    def freeze_server(self, db, limits):
+        snapshot = self.server_snapshot(prefs(db))
+        if snapshot:
+            generation, facts, finding = snapshot
+            edition = facts.model_dump(mode="json")
+            if finding:
+                edition["report"] = finding.model_dump(mode="json")
+            limits["_server"] = dict(generation=generation, edition=edition)
 
     def steam_context(self, settings, *, details=False):
         if self.steam_source and settings.monitoring and settings.steam_briefing:
@@ -366,7 +385,8 @@ class Service:
         policy, result = self.store.run(read)
         context = self.steam_context(policy, details=True) if include_steam else None
         check()
-        return Context(categories=result, steam=context)
+        snapshot = self.server_snapshot(policy)
+        return Context(categories=result, steam=context, server=snapshot[1] if snapshot else None)
 
     def settings(self, *, include_steam=True):
         policy = self.store.run(prefs)
@@ -414,6 +434,7 @@ class Service:
                 limits = observation_limits(
                     db, json.loads(encoded)["cards"], publishing=True
                 )
+                self.freeze_server(db, limits)
                 received = now()
                 db.execute(
                     "INSERT INTO briefings (id,generated,received,report,observation_limits) VALUES (?,?,?,?,?)",
@@ -475,6 +496,11 @@ class Service:
             if report:
                 report["displayed_at"] = row["displayed_at"]
                 limits = saved_observations(db, row)
+                saved_server = limits.get("_server")
+                if saved_server and "system" in settings.categories:
+                    snapshot = self.server_snapshot(settings)
+                    if snapshot and saved_server["generation"] == snapshot[0]:
+                        report["server"] = saved_server["edition"]
                 for card in report["cards"]:
                     card["links"] = display_links(card)
                     if card["category"] in limits:

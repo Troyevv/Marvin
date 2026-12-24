@@ -124,6 +124,7 @@ def update_for_event(engine, correlation, base_revision, cards, check, *, includ
             }]
         check()
         engine.correlated(db, correlation)
+        service.freeze_server(db, limits)
         received = stamp.isoformat()
         db.execute("INSERT INTO briefings (id,generated,received,report,observation_limits) VALUES (?,?,?,?,?)",
                    (report.briefing_id, stamp.timestamp(), received, encoded, json.dumps(limits)))
