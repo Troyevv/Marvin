@@ -1,5 +1,6 @@
 """Root-only, one connection, one fresh challenge and at most one signed script."""
 
+from contextlib import contextmanager, ExitStack
 import fcntl
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import select
 import socket
 import stat
 import subprocess
+from threading import Thread
 import time
 from typing import Annotated
 import unicodedata
@@ -105,6 +107,7 @@ class Proof(Model, frozen=True):
 
 SESSION_SECONDS = 2 * 60 * 60
 SESSION_PREFIX = b"session-v1 "
+REVIEW_CHANNEL = b"session-channel-v1\n"
 
 
 class RootGrant(Model, frozen=True):
@@ -287,13 +290,55 @@ def syntax_valid(command):
     return True
 
 
+def check_sessions(sock):
+    # This socket accepts only owner permits. Never read or run a command here.
+    try:
+        while packet := sock.recv(4097):
+            try:
+                if len(packet) > 4096:
+                    raise ValueError("invalid_argument")
+                permit = SignedGrant.model_validate_json(packet)
+                permit.verify(opening=True)
+                reply = permit.grant.nonce.encode()
+            except (InvalidSignature, ValueError, OSError):
+                reply = b"denied"
+            sock.sendall(reply)
+    except OSError:
+        return
+
+
+@contextmanager
+def session_channel(control):
+    # MaxConnections=1. Pass a private endpoint over the existing authenticated
+    # socket. Approval traffic cannot consume script bytes, cancellation or ACKs.
+    local, remote = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    with local:
+        with remote:
+            if socket.send_fds(control, [b"V"], [remote.fileno()]) != 1:
+                raise OSError("session channel")
+        reader = Thread(target=check_sessions, args=(local,), daemon=True)
+        reader.start()
+        try:
+            yield
+        finally:
+            try:
+                local.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            reader.join(timeout=1)
+
+
 def serve(control, group):
     challenge = secrets.token_hex(32)
     deadline = time.monotonic() + WINDOW
     control.settimeout(WINDOW)
     control.sendall(f"{group} {challenge}\n".encode())
-    with control.makefile("rb") as stream:
+    with control.makefile("rb") as stream, ExitStack() as stack:
         line = stream.readline(73729)
+        if line == REVIEW_CHANNEL:
+            stack.enter_context(session_channel(control))
+            control.settimeout(max(0.001, deadline - time.monotonic()))
+            line = stream.readline(73729)
         if not line.endswith(b"\n") or len(line) > 73728:
             return
         from .linux import protected

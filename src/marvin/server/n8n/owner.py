@@ -17,7 +17,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from ..operations import OwnerDecision, RegistrationPlan, WorkflowPlan
-from ..shell import DURATIONS, verify_grant
+from ..shell import DURATIONS
 from ..root_worker import Proof, Review, RootGrant, SignedGrant
 from .management import safe_error
 
@@ -251,7 +251,7 @@ class Owner:
         if challenges is None or not shell.unified or not shell.review_origin:
             raise ValueError("permission_denied")
         shell.current_permission()
-        if shell.mode == "once" or shell.root_active():
+        if shell.root_active():
             return None
         pending = next((oid for oid in list(shell.connections)
                         if shell.ops.get(oid).state == "awaiting_approval"), None)
@@ -276,7 +276,7 @@ class Owner:
             if fields["session_id"] != grant.session or revision != self.shell.revision:
                 raise ValueError("conflict")
             permit = SignedGrant(grant=grant, owner=Proof(key_id=fields["key_id"], signature=fields["signature"]))
-        verify_grant(permit)
+        self.shell.verify_grant(permit)
         with self.reg.ops.core.lock:
             if self.session(token) is None:
                 raise ValueError("permission_denied")
