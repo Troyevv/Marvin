@@ -5,8 +5,8 @@ Rectangle {
     id: face
     objectName: "assistantSurface"
     readonly property bool narrow: width < 580
-    readonly property var tunnel: shell.tunnel
-    readonly property string phase: tunnel.phase || shell.channel
+    readonly property var tunnel: shell.viaServer ? ({}) : shell.tunnel
+    readonly property string phase: shell.activePhase
     readonly property string activity: shell.liveSignal
     readonly property string stateKey: {
         if (!panel.state.pid) return "startup";
@@ -171,7 +171,7 @@ Rectangle {
                 Txt { objectName: reading.name; Layout.fillWidth: true; text: reading.value; size: 14; strong: true }
             }
             Reading { label: "Ядро"; value: panel.state.pid ? "На связи" : "Ожидание"; marker: panel.state.pid ? Theme.green : Theme.muted }
-            Reading { label: "Транспорт ChatGPT"; value: shell.connectionLabel; marker: shell.connectionInk }
+            Reading { label: shell.viaServer ? "Marvin Server" : "Транспорт ChatGPT"; value: shell.connectionLabel; marker: shell.connectionInk }
             Reading {
                 label: "Последнее обращение"; name: "lastRemoteRequest"
                 value: face.tunnel.last_remote_request ? Theme.observationTime(face.tunnel.last_remote_request) : "Пока не поступало"

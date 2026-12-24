@@ -820,6 +820,7 @@ class Management:
                     "storage": sizes,
                     **view,
                     "server_connected": self.catalogue.connected_mode,
+                    "server_state": self.catalogue.state,
                     "server_generation": self.catalogue.generation,
                     "pid": os.getpid(),
                     "ui_pid": ui_pid,

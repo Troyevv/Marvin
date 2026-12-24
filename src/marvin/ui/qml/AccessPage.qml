@@ -100,7 +100,7 @@ ColumnLayout {
             GrantRow {
                 Layout.fillWidth: true
                 grantName: "operations"
-                description: "Сессия от 10 минут до 2 часов охватывает обычные команды и разрешённые снимки экрана."
+                description: "Сессия от 10 минут до 2 часов разрешает обычные команды. Через личный туннель она также охватывает разрешённые снимки экрана."
             }
             GrantRow {
                 Layout.fillWidth: true

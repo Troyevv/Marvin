@@ -524,6 +524,11 @@ class Catalogue:
             self.clear_pair()
             return
         reading = None
+        commands = getattr(self.gateway, "commands", None)
+
+        def allowed():
+            return self.connected_mode and self.state == "connected" and child.poll() is None
+
         try:
             if self.action == "check" or self.connected_mode:
                 if not await link.check():
@@ -542,6 +547,8 @@ class Catalogue:
             if self.connected_mode and link.requests:
                 link.requests.server_mode(True, link.binding)
             self.update("connected")
+            if self.connected_mode and commands:
+                commands.server_link = (link.command_generation, allowed)
             while child.poll() is None:
                 if self.action == "rename":
                     self.roster(await link.exchange("rename", label=self.rename))
@@ -560,10 +567,13 @@ class Catalogue:
                     reading.result()
                     reading = None
                 if call := reply.get("call"):
-                    await link.respond(call, lambda: self.connected_mode and self.state == "connected")
+                    await link.respond(call, allowed)
                 else:
                     self.roster(reply)
         finally:
+            if commands and commands.server_link and commands.server_link[0] == link.command_generation:
+                commands.server_link = None
+                await asyncio.to_thread(commands.session_state)
             if self.connected_mode and link.requests:
                 link.requests.server_mode(True)
             if reading:

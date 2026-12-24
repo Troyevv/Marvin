@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Callable
 
+server_command = ContextVar("marvin_server_command", default=None)
 _current_call = ContextVar("marvin_call_permissions", default=None)
 
 

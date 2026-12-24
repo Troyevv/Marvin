@@ -4,12 +4,14 @@ import QtQuick.Layouts
 Card {
     id: status
     property bool detailed: false
-    readonly property var tunnel: shell.tunnel
+    readonly property var tunnel: shell.viaServer ? ({}) : shell.tunnel
     readonly property bool denied: tunnel.last_remote_outcome === "permission_denied"
     Behavior on statusInk { ColorAnimation { duration: Theme.motion(status, true); easing.type: Theme.easing } }
     property color statusInk: shell.connectionInk
     readonly property string explanation: {
         if (!panel.state.settings) return "Получаем состояние локального сервиса…";
+        if (shell.viaServer) return shell.connected ? "Связь с Marvin Server установлена. Прямой туннель приостановлен."
+            : "Проверьте состояние сервера в настройках подключения.";
         if (shell.channel === "connecting" && tunnel.stage) return tunnel.stage;
         if (tunnel.retry_seconds) return "Клиент остановился. Интервал повторного подключения — " + tunnel.retry_seconds + " с.";
         if (shell.channel === "disconnected") return "Туннель остановлен. Чтобы возобновить обмен, подключитесь снова.";
@@ -36,7 +38,7 @@ Card {
             Layout.fillWidth: true
             spacing: 3
             Txt {
-                text: "Связь с ChatGPT"
+                text: shell.viaServer ? "Marvin Server" : "Связь с ChatGPT"
                 color: Theme.muted
                 size: 14
             }
@@ -84,7 +86,7 @@ Card {
         onClicked: shell.go("settings", "", status.denied ? 1 : 0)
     }
     Disclosure {
-        visible: status.detailed
+        visible: status.detailed && !shell.viaServer
         Layout.fillWidth: true
         title: "Диагностика соединения"
         TransportDetails { Layout.fillWidth: true }

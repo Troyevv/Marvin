@@ -60,8 +60,7 @@ GridLayout {
             Txt { Layout.fillWidth: true; text: "Состояние" }
             Badge {
                 objectName: "server-state"
-                text: ({connected: "Подключён", connecting: "Подключение", offline: "Нет связи",
-                        degraded: "Ограничено", reconnecting: "Повторная попытка"})[tools.view.state] || "Нет связи"
+                text: Theme.serverStatus(tools.view.state)
                 ink: tools.connected ? Theme.green : tools.blocked ? Theme.danger : Theme.amber
             }
         }
