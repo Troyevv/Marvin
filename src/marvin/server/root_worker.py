@@ -124,6 +124,16 @@ class RootGrant(Model, frozen=True):
     def expires(self):
         return self.issued + SESSION_SECONDS
 
+    def start_by(self, plan):
+        # A browser offer may include one pre-existing immutable plan. That
+        # form must still have been valid when the owner session was issued.
+        if self.pending == plan.operation_id:
+            if not self.issued < plan.approve_by <= self.issued + WINDOW:
+                raise ValueError("permission_denied")
+        elif plan.approve_by != self.expires:
+            raise ValueError("permission_denied")
+        return self.expires
+
     def message(self):
         return b"marvin-root-session-7200-v1\n" + canonical(self.model_dump(mode="json")).encode()
 
@@ -173,15 +183,15 @@ def verify(request, challenge, deadline):
     plan, proof = request.plan, request.proof
     request.command.verify(plan)
     now = time.time()
-    if not now < plan.approve_by <= now + WINDOW:
-        raise ValueError("permission_denied")
     if isinstance(proof, Delegated):
+        start_by = proof.permit.grant.start_by(plan)
         proof.verify(plan, challenge)
     else:
-        if plan.challenge != challenge:
+        start_by = plan.approve_by
+        if plan.challenge != challenge or not now < start_by <= now + WINDOW:
             raise ValueError("permission_denied")
         verify_owner(proof, signing_bytes(plan))
-    if time.monotonic() >= deadline or time.time() >= plan.approve_by:
+    if time.monotonic() >= deadline or time.time() >= start_by:
         raise ValueError("expired_plan")
 
 
@@ -231,7 +241,7 @@ def standard(control, request, challenge, deadline):
         return execute(control, request.command, admin_fd=stream.fileno())
 
 
-def guarded(control, request, group, deadline):
+def guarded(control, request, group, challenge, deadline):
     command, oid = request.command, request.plan.operation_id
     guard = command.guard
 
@@ -247,14 +257,14 @@ def guarded(control, request, group, deadline):
         before.status = "precheck_failed"
         return before
     try:
-        verify(request, request.plan.challenge, deadline)
+        verify(request, challenge, deadline)
         recovery.arm(oid, group, command)
     except (InvalidSignature, ValueError, OSError, subprocess.SubprocessError):
         return Output(status="guard_unavailable")
     # Once armed, every exit except a fresh, timely acknowledgement leaves the
     # local timer intact. Neither loss of the peer nor process death needs IPC.
     try:
-        verify(request, request.plan.challenge, deadline)
+        verify(request, challenge, deadline)
         if select.select([control], [], [], 0)[0]:
             return Output(status="recovery_pending")
         result = run_script(control, command)
@@ -379,7 +389,7 @@ def serve(control, group):
         except (InvalidSignature, ValueError, OSError):
             result = Output(status="approval_invalid")
         if result is None:
-            result = guarded(control, request, group, deadline) if command.guard else run_script(control, command)
+            result = guarded(control, request, group, challenge, deadline) if command.guard else run_script(control, command)
         control.settimeout(5)
         control.sendall(result.model_dump_json().encode() + b"\n")
 
