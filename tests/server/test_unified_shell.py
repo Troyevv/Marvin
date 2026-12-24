@@ -306,7 +306,11 @@ class UnifiedRoot(RootFixture):
             self.assertEqual((await self.wait(await self.call(RUN, **self.command("true", "next"))))["exit_code"], 0)
 
     async def test_four_commands_plus_one_root(self):
+        from concurrent.futures import ThreadPoolExecutor
         from test_shell import CANCEL
+        # Five threads stand in for systemd workers. Leave just one shared
+        # thread for MCP status, cancellation and queue admission.
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=6))
         async with self.peer() as self.admin:
             await self.post(await self.signed_session())
             regular = [await self.call(RUN, **self.command(f"echo start > active{i}; sleep 20", str(i), 25))

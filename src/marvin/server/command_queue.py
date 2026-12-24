@@ -1,6 +1,8 @@
 """Admission for Linux commands only. Keep command text and file names out of SQLite."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -181,16 +183,23 @@ class ServerJobs(Jobs):
             return tuple(row)[:4]
 
     async def work(self):
-        async with asyncio.TaskGroup() as group:
-            self.group = group
-            await super().work()
+        # Dispatch may wait for a worker for two hours. Keep the loop's
+        # default pool available for MCP, cancellation and owner signatures,
+        # including on a single CPU with just five default threads.
+        with ThreadPoolExecutor(max_workers=LIMIT + 1, thread_name_prefix="marvin-command") as pool:
+            self.pool = pool
+            async with asyncio.TaskGroup() as group:
+                self.group = group
+                await super().work()
 
     async def run_operation(self, job_id):
         self.group.create_task(self.finish_operation(job_id))
 
     async def finish_operation(self, job_id):
         try:
-            await super().run_operation(job_id)
+            outcome = await asyncio.get_running_loop().run_in_executor(
+                self.pool, copy_context().run, self.operations.execute, job_id)
+            self.observe(job_id, outcome)
         except (OSError, ValueError, pysqlite3.Error):
             # A claim has already committed. Never retry a possibly applied command.
             def interrupt(db):
