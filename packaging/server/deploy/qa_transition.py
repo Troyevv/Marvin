@@ -165,7 +165,7 @@ def update(network, device, progress):
         files = [STATE / name for name in ("installed", "files", "mobile-pki", "mobile-network")]
         files += [core.CONFIG / name for name in ("review.json", "administration.env", "mobile.crt",
                                                    "mobile.key", "mobile-verifier", "mobile-ca.crt")]
-        files += [BASE / "mobile-ca.crt", core.UNITS / "marvin-review.service"]
+        files += [BASE / "mobile-ca.crt", core.UNITS / "marvin-review.service", core.UNITS / "marvin-shell.socket"]
         files += [STATE / "admin-update", BASE / "admin-update-014.json"]
         check(all(not p.is_symlink() and (not p.exists() or p.stat().st_uid == 0) for p in files))
         before = {p: (p.read_bytes(), stat.S_IMODE(p.stat().st_mode)) if p.exists() else None for p in files}

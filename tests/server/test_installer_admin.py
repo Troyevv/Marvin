@@ -32,6 +32,37 @@ class AdministrationTests(unittest.TestCase):
             install.assert_not_called()
             components.assert_not_called()
 
+    def test_managed_socket_limit_and_rollback(self):
+        name = "marvin-shell.socket"
+        new = (DEPLOY / "admin" / name).read_text()
+        self.assertIn("MaxConnections=4", new)
+        self.assertIn("MaxConnections=1", (DEPLOY / "admin" / "marvin-root.socket").read_text())
+        old = new.replace("MaxConnections=4", "MaxConnections=1")
+        with TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            previous = directory / "previous"
+            (previous / "admin").mkdir(parents=True)
+            (previous / "admin" / name).write_text(old)
+            path = directory / name
+            path.write_text(old)
+            def query(_, key, unit):
+                self.assertEqual(unit, name)
+                return dict(FragmentPath=str(path), DropInPaths="", ActiveState="active", NConnections="0",
+                            MaxConnections=path.read_text().split("MaxConnections=")[1].splitlines()[0])[key]
+            with (patch.object(admin, "read", return_value=True),
+                  patch.object(admin, "verify_managed"),
+                  patch.object(admin, "managed", side_effect=lambda p, text, mode: p.write_text(text)),
+                  patch.multiple(admin.core, UNITS=directory, query=query),
+                  patch.object(admin.core, "ctl") as ctl):
+                admin.shell_slots(previous, DEPLOY)
+                self.assertEqual(path.read_text(), new)
+                admin.shell_slots(DEPLOY, previous)
+                self.assertEqual(path.read_text(), old)
+                self.assertEqual(ctl.call_count, 2)
+                path.write_text("changed")
+                with self.assertRaises((ValueError, PermissionError, RuntimeError)):
+                    admin.shell_slots(previous, DEPLOY)
+
     def test_only_local_workers_installed(self):
         self.assertNotIn("marvin-admin-tunnel.service", admin.UNITS)
         self.assertIn("marvin-shell.socket", admin.UNITS)

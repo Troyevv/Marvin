@@ -62,8 +62,7 @@ def signals(facts):
         yield group, row.target, bad if bad or good else None
     for name, threshold in THRESHOLDS.items():
         value = getattr(facts, name)
-        if value is not None:
-            yield "resources", name, value >= threshold
+        yield "resources", name, None if value is None else value >= threshold
 
 
 def observe(state, facts):
@@ -84,10 +83,12 @@ def observe(state, facts):
         if prev.get("event"):
             current[key] = prev
             continue
-        if not prev.get("healthy"):
+        # A sustained numerical limit is meaningful even at startup. Services
+        # and devices still need a known-good state before a transition.
+        if group != "resources" and not prev.get("healthy"):
             continue
-        if "since" not in prev or now - prev.get("last", now) > 125:
-            current[key] = dict(healthy=True, since=now, last=now)
+        if "since" not in prev or not 0 <= now - prev.get("last", now) <= 125:
+            current[key] = dict(healthy=group != "resources", since=now, last=now)
             continue
         current[key] = dict(prev, last=now)
         delay = {"devices": 180, "resources": 120}.get(group, 25)

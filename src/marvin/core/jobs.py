@@ -556,6 +556,10 @@ class Jobs:
                     self.provider_worker = None
                 self.wake.set()
 
+    async def run_operation(self, job_id):
+        outcome = await asyncio.to_thread(self.operations.execute, job_id)
+        self.observe(job_id, outcome)
+
     async def work(self):
         while not self.stopping:
             self.wake.clear()
@@ -577,8 +581,7 @@ class Jobs:
                         self.provider_worker = worker
                     continue
                 if kind == "operation":
-                    outcome = await asyncio.to_thread(self.operations.execute, job_id)
-                    self.observe(job_id, outcome)
+                    await self.run_operation(job_id)
                     continue
                 databases = json.loads(params)
                 if not isinstance(databases, list) or not all(isinstance(n, str) for n in databases):

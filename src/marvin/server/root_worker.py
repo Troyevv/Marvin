@@ -143,14 +143,14 @@ class Delegated(Model, frozen=True):
     permit: SignedGrant
     signature: Annotated[str, Field(pattern=r"^[a-f0-9]{128}$")]
 
-    def verify(self, plan):
+    def verify(self, plan, challenge):
         grant = self.permit.grant
         if ((plan.device_id, plan.instance_id, plan.session) != (grant.device_id, grant.instance_id, grant.session)
                 or plan.grants != ("server_command",)):
             raise ValueError("permission_denied")
         self.permit.verify()
         public = ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(grant.public_key))
-        public.verify(bytes.fromhex(self.signature), signing_bytes(plan))
+        public.verify(bytes.fromhex(self.signature), delegated_bytes(plan, challenge))
 
 
 class SignedScript(Model, frozen=True):
@@ -163,15 +163,23 @@ def signing_bytes(plan):
     return DOMAIN + canonical(plan.model_dump(mode="json")).encode()
 
 
+def delegated_bytes(plan, challenge):
+    # The durable plan includes its queue nonce. Also bind execution to the
+    # one-use challenge from the worker selected after the wait.
+    return b"marvin-root-dispatch-v1\n" + challenge.encode("ascii") + b"\n" + signing_bytes(plan)
+
+
 def verify(request, challenge, deadline):
     plan, proof = request.plan, request.proof
     request.command.verify(plan)
     now = time.time()
-    if plan.challenge != challenge or not now < plan.approve_by <= now + WINDOW:
+    if not now < plan.approve_by <= now + WINDOW:
         raise ValueError("permission_denied")
     if isinstance(proof, Delegated):
-        proof.verify(plan)
+        proof.verify(plan, challenge)
     else:
+        if plan.challenge != challenge:
+            raise ValueError("permission_denied")
         verify_owner(proof, signing_bytes(plan))
     if time.monotonic() >= deadline or time.time() >= plan.approve_by:
         raise ValueError("expired_plan")

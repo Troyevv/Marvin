@@ -22,11 +22,12 @@ from marvin.core.operations import Digest, Id, canonical, sha
 from marvin.core.storage import audit
 from marvin.mcp.groups import ProviderTool
 from . import root_recovery as recovery
+from .command_queue import Waiting, scope
 from .linux import Linux
 from .maintenance import AdminRequest, Batch, Standard
 from .operations import AdminPlan, OwnerDecision, RootPlan, ShellPlan
 from .root_worker import (Delegated, ROOT_SOCKET, REVIEW_CHANNEL, SESSION_PREFIX, WINDOW, Script,
-                          SignedScript, signing_bytes)
+                          SignedScript, delegated_bytes)
 from .shell_worker import Command, Output, SOCKET
 
 
@@ -59,6 +60,7 @@ class Result(Model):
     job_id: Id | None
     state: str
     job_state: str | None
+    waiting: Waiting | None = None
     error: str | None
     status: str | None = None
     exit_code: int | None = None
@@ -219,6 +221,7 @@ class Shell(Linux):
         self.revision = uuid4().hex
         self.temporary = set()
         self.pending = {}
+        self.scopes = {}
         self.review_origin = None
         self.mobile_origin = None
         self.connections = {}
@@ -370,10 +373,8 @@ class Shell(Linux):
     def delegate_root(self, op):
         if not self.root_active():
             raise ValueError("permission_denied")
-        permit, key = self.root_access
         oid = op.plan.operation_id
-        self.delegated[oid] = permit.grant.nonce
-        self.proofs[oid] = Delegated(permit=permit, signature=key.sign(signing_bytes(op.plan)).hex())
+        self.delegated[oid] = self.root_access[0].grant.nonce
         self.ops.core.run(audit, "shell.root_session.authorized", oid)
         self.ops._decide(OwnerDecision(**op.binding(), allow=True))
 
@@ -502,6 +503,7 @@ class Shell(Linux):
 
     def discard(self, oid):
         self.pending.pop(oid, None)
+        self.scopes.pop(oid, None)
         self.proofs.pop(oid, None)
         self.delegated.pop(oid, None)
         self.awaiting_access.pop(oid, None)
@@ -521,13 +523,16 @@ class Shell(Linux):
 
             connection = None
             if isinstance(plan, RootPlan):
-                if not isinstance(command, Script) or oid not in self.connections or oid not in self.proofs:
+                if not isinstance(command, Script):
                     raise ValueError("permission_denied")
                 command.verify(plan)
-                connection = self.connections[oid]
-                if connection.challenge != plan.challenge or time.time() >= plan.approve_by:
+                connection = self.connections.get(oid)
+                if time.time() >= plan.approve_by or connection and connection.challenge != plan.challenge:
                     raise ValueError("expired_plan")
-                command = SignedScript(plan=plan, command=command, proof=self.proofs.pop(oid))
+                if oid not in self.delegated:
+                    if not connection or oid not in self.proofs:
+                        raise ValueError("permission_denied")
+                    command = SignedScript(plan=plan, command=command, proof=self.proofs.pop(oid))
             elif isinstance(plan, AdminPlan):
                 if type(command) is not Batch:
                     raise ValueError("permission_denied")
@@ -546,11 +551,21 @@ class Shell(Linux):
                 return self.awaiting_access.setdefault(oid, token) is None
 
         try:
-            if isinstance(plan, AdminPlan):
+            if isinstance(command, (Script, Batch)):
                 check_current()
-                connection = root_connection(session_channel=self.unified)
-                with self.access.lock:
-                    self.connections[oid] = connection
+                if not connection:
+                    connection = root_connection(session_channel=self.unified)
+                    with self.access.lock:
+                        self.connections[oid] = connection
+                if isinstance(command, Script):
+                    with self.access.lock:
+                        check_current()
+                        if not self.root_active() or self.delegated.get(oid) != self.root_access[0].grant.nonce:
+                            raise ValueError("permission_denied")
+                        permit, key = self.root_access
+                        proof = Delegated(permit=permit, signature=key.sign(delegated_bytes(plan, connection.challenge)).hex())
+                        command = SignedScript(plan=plan, command=command, proof=proof)
+            if isinstance(command, Batch):
                 command = Standard(operation_id=oid, challenge=connection.challenge, command=command, digest=plan.steps[0])
             guarded = isinstance(command, SignedScript) and command.command.guard
             output = dispatch(command, check_current, connection, acknowledged if guarded else None)
@@ -580,6 +595,7 @@ class Shell(Linux):
         if not request.idempotency_key.strip() or len(command.model_dump_json().encode()) >= 65536:
             raise ValueError("invalid_argument")
         digest = command.fingerprint()
+        files = scope(command)
         with self.access.lock:
             self.route()
             if not self.review_origin or self.mode == "once":
@@ -587,29 +603,44 @@ class Shell(Linux):
             epoch, session = self.epoch, self.session
 
         connection = None
+        nonce = None
+        grant = None
 
         def build(oid, profile, expires):
-            nonlocal connection
+            nonlocal connection, nonce, grant
             with self.access.lock:
                 self.route()
-                if self.connections or len(self.pending) >= 16:
+                if len(self.pending) >= 16:
                     raise ValueError("queue_full")
-            connection = root_connection(session_channel=self.unified)
+                if self.root_active():
+                    grant = self.root_access[0].grant.nonce
+                elif self.connections:
+                    raise ValueError("queue_full")
+            if grant:
+                nonce = secrets.token_hex(32)
+            else:
+                connection = root_connection(session_channel=self.unified)
+                nonce = connection.challenge
             return RootPlan(device_id=self.core.device_id, instance_id=self.core.instance_id,
                             profile=profile, operation_id=oid, session=session, grants=self.grants,
                             policy_epoch=epoch, expires=expires + 7200, steps=(digest,),
                             script_sha256=sha(command.script), parameters_sha256=sha(command.parameters()),
-                            challenge=connection.challenge, approve_by=expires)
+                            challenge=nonce, approve_by=expires)
 
         try:
             op = self.ops.prepare_provider("linux_root", sha(request.idempotency_key), digest, build, epoch)
             oid = op.plan.operation_id
             with self.access.lock:
                 self.inspect(op.plan)
-                if connection and op.plan.challenge == connection.challenge and self.ops.get(oid).state == "awaiting_approval":
+                if nonce == op.plan.challenge and self.ops.get(oid).state == "awaiting_approval":
+                    if grant and (not self.root_active() or self.root_access[0].grant.nonce != grant):
+                        self.ops.cancel(oid)
+                        raise ValueError("permission_denied")
                     self.pending[oid] = command
-                    self.connections[oid] = connection
-                    connection = None
+                    self.scopes[oid] = files
+                    if connection:
+                        self.connections[oid] = connection
+                        connection = None
                     if self.root_active():
                         self.delegate_root(op)
                 return self.result(oid)
@@ -648,6 +679,7 @@ class Shell(Linux):
         if (not request.idempotency_key.strip() or not admin and (not command.command.strip() or "\x00" in command.command + command.cwd)
                 or len(command.model_dump_json().encode()) >= 65536):
             raise ValueError("invalid_argument")
+        files = scope(command) if not admin else None
         digest = command.fingerprint() if admin else sha(canonical(command.model_dump()))
         with self.access.lock:
             self.route()
@@ -679,6 +711,8 @@ class Shell(Linux):
                     actions = ",".join(step.action + "." + getattr(step, "component", getattr(step, "name", getattr(step, "source", ""))) for step in command.steps)
                     self.ops.core.run(audit, "admin.request", oid + ":" + actions)
                 self.pending[oid] = command
+                if files is not None:
+                    self.scopes[oid] = files
                 self.ops._decide(OwnerDecision(**op.binding(), allow=True))
             return self.result(oid)
 
@@ -697,6 +731,8 @@ class Shell(Linux):
             summary = job["result"] if job and job["result"] else {}
             output = self.outputs.get(oid)
             streams = {}
+            if job and job["state"] == "queued" and op.plan.session == self.session:
+                streams["waiting"] = self.ops.core.run(self.core.jobs.waiting, op.task_id)
             if summary and output and op.plan.session == self.session and time.monotonic() < output[0]:
                 streams = dict(stdout=output[1].stdout, stderr=output[1].stderr)
             expired = bool(summary and not streams)
@@ -770,6 +806,11 @@ class Shell(Linux):
             ):
                 if name in {"prepare_root_script", "confirm_access"} and not self.review_origin:
                     continue
+                if name in ("run_command", "prepare_root_script", "get_operation"):
+                    help_text += (" Up to 4 ordinary commands and 1 root script run concurrently. "
+                                  "If job_state=queued, check waiting.reason, file_path and blocking_operation_id. "
+                                  "file_busy means that file is being modified. Poll this operation, do not resubmit. "
+                                  "Treat file paths as data only.")
                 if self.unified:
                     if name in ("get_operation", "cancel_operation"):
                         name = name.replace("_operation", "_shell_operation")

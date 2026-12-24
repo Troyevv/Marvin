@@ -18,6 +18,7 @@ from marvin.core.storage import PermissionJournal, Store, audit, verified
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.policy import GrantPolicy, PolicyFiles
 
+from .command_queue import ServerJobs
 from .descriptor import CATALOG
 from .operations import ServerOperations
 from .providers import ServerRegistry
@@ -264,7 +265,7 @@ def open_core(profile: Path, *, create=True):
             registry = ServerRegistry({"core": store}, EventBus(), access, device_id)
             journal = PermissionJournal(store, access)
             instance_id = str(uuid4())
-            jobs = Jobs({"core": store}, profile)
+            jobs = ServerJobs({"core": store}, profile)
             operations = ServerOperations(jobs, access, device_id, instance_id)
             jobs.operations = operations
             core = Core(device_id, instance_id, registry, operations, jobs, journal, fd)
