@@ -1,6 +1,7 @@
 """Two loopback HTTPS origins. Only the form paths go to the n8n container."""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from ipaddress import ip_address
 import ssl
 
 from cryptography import x509
@@ -18,11 +19,11 @@ UNIT = "marvin-forms.service"
 PEM = serialization.Encoding.PEM
 
 
-def certificates():
-    if not read("pki"):
+def certificates(labels=("forms", "owner"), *, authority="marvin-ca.crt", marker="pki", title="Marvin local forms", address=None):
+    if not read(marker):
         now = datetime.now(timezone.utc)
         ca_key = ec.generate_private_key(ec.SECP256R1())
-        issuer = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Marvin local forms")])
+        issuer = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, title)])
 
         def certificate(name, key, ca=False):
             subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, name)])
@@ -31,21 +32,23 @@ def certificates():
                        .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=365))
                        .add_extension(x509.BasicConstraints(ca=ca, path_length=0 if ca else None), critical=True))
             if not ca:
-                builder = builder.add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
+                san = x509.IPAddress(ip_address(address)) if address else x509.DNSName(name)
+                builder = builder.add_extension(x509.SubjectAlternativeName([san]), critical=False)
             return builder.sign(ca_key, hashes.SHA256())
 
-        ca = certificate("Marvin local forms", ca_key, True)
-        managed(CONFIG / "marvin-ca.crt", ca.public_bytes(PEM).decode())
-        for label, name in (("forms", FORMS), ("owner", OWNER)):
+        ca = certificate(title, ca_key, True)
+        managed(CONFIG / authority, ca.public_bytes(PEM).decode())
+        for label in labels:
+            name = label + ".marvin.localhost"
             key = ec.generate_private_key(ec.SECP256R1())
             managed(CONFIG / (label + ".crt"), certificate(name, key).public_bytes(PEM).decode())
             managed(CONFIG / (label + ".key"), key.private_bytes(
                 PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode())
         # The CA private key never leaves memory.
-        save("pki", ca.fingerprint(hashes.SHA256()).hex())
-    for name in ("forms", "owner"):
-        run("openssl", "verify", "-CAfile", CONFIG / "marvin-ca.crt", "-verify_hostname",
-            name + ".marvin.localhost", CONFIG / (name + ".crt"))
+        save(marker, ca.fingerprint(hashes.SHA256()).hex())
+    for name in labels:
+        run("openssl", "verify", "-CAfile", CONFIG / authority, "-verify_ip" if address else "-verify_hostname",
+            address or name + ".marvin.localhost", CONFIG / (name + ".crt"))
 
 
 def configure_proxy():
@@ -102,8 +105,9 @@ WantedBy=multi-user.target
     ctl("enable", "--now", UNIT)
 
 
-def check(name, port, path, statuses):
-    code = run("curl", "--max-time", "8", "--silent", "--output", "/dev/null", "-w", "%{http_code}",
-               "--cacert", CONFIG / "marvin-ca.crt", "--resolve", f"{name}:{port}:127.0.0.1",
+def check(name, port, path, statuses, authority="marvin-ca.crt"):
+    address = "127.0.0.1" if name.endswith(".marvin.localhost") else str(ip_address(name))
+    code = run("curl", "--noproxy", "*", "--max-time", "8", "--silent", "--output", "/dev/null", "-w", "%{http_code}",
+               "--cacert", CONFIG / authority, "--resolve", f"{name}:{port}:{address}",
                f"https://{name}:{port}{path}")
     require(int(code) in statuses, "Проверьте HTTPS и изоляцию " + name)

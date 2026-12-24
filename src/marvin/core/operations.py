@@ -259,10 +259,13 @@ class Operations:
 
         return self.core.run(fetch)
 
+    def _check_operation(self, kind, epoch):
+        self.check(epoch)
+
     def _prepare(self, kind, key, payload, build, epoch, *, provider=False, proposal=None, authorize=None):
         def existing(db):
             self.expire_waiting(db)
-            self.check(epoch)
+            self._check_operation(kind, epoch)
             if authorize:
                 authorize()
             old = db.execute(
@@ -327,7 +330,7 @@ class Operations:
                     elevation=scope == "machine",
                 )
             raw = canonical(plan.model_dump(mode="json"))
-            self.check(epoch)
+            self._check_operation(kind, epoch)
             db.execute(
                 "INSERT INTO operations(id,owner,kind,request_key,payload,manifest,digest,epoch,state) VALUES (?,?,?,?,?,?,?,?,'awaiting_approval')",
                 (
@@ -532,7 +535,7 @@ class Operations:
         return self.core.run(fetch)
 
     def _authorize(self, db, op, epoch):
-        self.check(epoch)
+        self._check_operation(getattr(op.plan, "action", None), epoch)
         if not isinstance(op.plan, Plan):
             provider = self.providers.get(op.plan.action)
             if provider is None:

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import install as core
 import lifecycle
+import administration as admin
 from common import STATE, approved, read, require, run, save, secret
 from releases import latest, metadata, version
 
@@ -133,12 +134,12 @@ def preflight(parts, record, pending):
                 packages=sorted({pkg for part in parts for pkg in PACKAGES[part]}))
 
 
-def dependencies(packages):
+def dependencies(packages, *, refresh=False):
     missing = []
     for package in packages:
         status = subprocess.run(["dpkg-query", "-W", "-f=${Status}", package],
                                 capture_output=True, text=True)
-        if status.stdout != "install ok installed":
+        if refresh or status.stdout != "install ok installed":
             missing.append(package)
     if not missing:
         return
@@ -181,6 +182,16 @@ def components(config, parts, interactive):
                 reason = "Отсутствует " + Path(exc.filename).name
             result[name + "_reason"] = reason
 
+    if interactive and config.get("profile") == "beelink" and not read("admin-local"):
+        if approved("Подключить Linux Shell к общему Gateway до установки VPN?"):
+            try:
+                dependencies(["openssl", "openssh-server"])
+                result["admin"] = admin.setup()
+                result["shell_permission"] = admin.offer_permission()
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                result["admin_reason"] = str(exc) if type(exc) is ValueError else type(exc).__name__
+    if "tunnel" in parts:
+        attempt("tunnel", lambda: connections.tunnel(config, interactive))
     if "docker" in parts:
         def docker():
             run("systemctl", "enable", "--now", "docker.service")
@@ -211,9 +222,8 @@ def components(config, parts, interactive):
         attempt("desktop", lambda: connections.desktop(interactive))
     protected = ("amnezia" not in parts or
                  (result["components"].get("kill_switch") == "running" and result["components"].get("active")))
-    if not protected:
-        for name in parts & {"n8n", "tunnel"}:
-            result[name + "_reason"] = "Настройка отложена до подтверждения активного VPN и kill switch"
+    if not protected and "n8n" in parts:
+        result["n8n_reason"] = "Настройка отложена до подтверждения активного VPN и kill switch"
     elif "n8n" in parts and result["components"]["docker"] != "running":
         result["n8n_reason"] = "Настройка отложена до готовности Docker и образа n8n"
     elif "n8n" in parts:
@@ -224,8 +234,6 @@ def components(config, parts, interactive):
                     "Не подтверждена готовность провайдера n8n")
             return {"n8n": "running", "https": "running"}
         attempt("n8n", n8n)
-    if "tunnel" in parts and protected:
-        attempt("tunnel", lambda: connections.tunnel(config, interactive))
     for component in parts - {"core"}:
         if result["components"][component] == "skipped":
             result["components"][component] = "limited"
@@ -237,6 +245,14 @@ def components(config, parts, interactive):
         result["ready"] &= result["components"].get("application") == "running"
     if "adguard" in parts:
         result["ready"] &= result["components"].get("failover") == "running"
+    if read("admin-local"):
+        result["admin"] = admin.report()
+    if config.get("profile") == "beelink":
+        state = result.get("admin", {})
+        if not (state.get("polling") == "running" and state.get("root") == "enrolled"
+                and state.get("https") == "running"):
+            result["ready"] = False
+            result["admin_resume"] = "bash marvin admin"
     if not result["ready"]:
         result["resume"] = "bash marvin"
     return result
@@ -248,6 +264,31 @@ def apply(args, info, key):
     require(not pending or pending == info["digest"], "Возобновите тем же комплектом")
     if record and not pending:
         lifecycle.verify_install(record)
+    if args.action == "admin":
+        require(record and not pending and not args.profile and info["core_schema"] == record["core_schema"]
+                and status() == "running", "Нужны действующий Core и интерактивная консоль")
+        require(record["digest"] == info["digest"] or version(info["version"]) > version(record["version"]),
+                "Для Gateway нужна текущая или более новая поставка")
+        print("Обновление Gateway на месте. Core и действующий туннель кратко перезапустятся. "
+              "Сохраните доступ к консоли. Плагин, устройство, VPN, Docker и Desktop сохраняются.")
+        require(approved("Настроить службы и установить недостающие openssl и openssh-server?"), "Отмена")
+        dependencies(["openssl", "openssh-server"])
+        fd = os.open(core.BASE, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lifecycle.verify_install(record)
+            before = admin.identity()
+            updated = admin.upgrade(record, info)
+            state = admin.setup()
+            require(admin.identity() == before and read("installed") == updated, "Изменились профиль или доступ")
+            lifecycle.verify_install(updated)
+            permission = admin.offer_permission()
+            return dict(core=status(), admin=state, identity="unchanged", device_id=before[0].splitlines()[0],
+                        shell_permission=permission, version=updated["version"],
+                        ready=state["polling"] == "running" and state["root"] == "enrolled"
+                        and state["https"] == "running")
+        finally:
+            os.close(fd)
     if args.action == "check":
         try:
             available = info if args.offline else latest(key)
@@ -257,6 +298,8 @@ def apply(args, info, key):
         return dict(installed=record, available=available)
     if args.action == "status":
         result = dict(installed=record, core=status(), pending=pending)
+        if read("admin-local"):
+            result["admin"] = admin.report()
         if read("compose"):
             result["n8n"] = json.loads(run("curl", "-fsS", "http://127.0.0.1:8766/readyz"))["n8n"]
         if record and "tunnel" in record["components"]:
@@ -288,6 +331,7 @@ def apply(args, info, key):
             if read("compose", {}).get("started"):
                 import workflows
                 workflows.remove(purge)
+            admin.stop(remove=True, purge=purge)
             return dict(snapshot=lifecycle.remove(record, purge, keep_code=bool(read("vpn"))))
         if args.action == "backup":
             require(approved("Остановить службы для снимка?"), "Отмена")
@@ -306,6 +350,7 @@ def apply(args, info, key):
         require(snapshot and approved(f"Вернуть {snapshot}? Позднейшие записи будут потеряны."), "Отмена")
         if args.action == "emergency":
             require(approved("Внешний ключ отозван? Закрыть права и заменить маршрутный ключ?"), "Отмена")
+        admin.stop()
         if snapshot.get("n8n"):
             require(approved("Остановить n8n и вернуть проверенную копию тома? Новые исполнения будут потеряны."),
                     "Отмена восстановления")
@@ -361,7 +406,10 @@ def apply(args, info, key):
                 tree = core.unpack(archive, info["digest"], Path(work))
                 core.stage(tree, info["digest"])
             else:
+                admin.stop()
                 core.install(archive, info["digest"], Path(work), revision=info["revision"], interactive=interactive)
+                if read("admin-local"):
+                    admin.provision(None)
         selection = {k: v for k, v in config.items() if k in ("schema", "profile", "components")}
         result = dict(info, selection=selection, components=sorted(parts),
                       uids={user: pwd.getpwnam(user).pw_uid for user in ("marvin", "marvin-tunnel")})
@@ -378,7 +426,7 @@ def apply(args, info, key):
 
 def main(argv):
     parser = argparse.ArgumentParser(description="Мастер Marvin Server")
-    parser.add_argument("action", choices=("plan", "install", "status", "check", "update", "rollback",
+    parser.add_argument("action", choices=("admin", "plan", "install", "status", "check", "update", "rollback",
                                           "backup", "restore", "emergency", "remove"), nargs="?", default="install")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--offline", action="store_true")

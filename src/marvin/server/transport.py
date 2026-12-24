@@ -23,7 +23,7 @@ from marvin.mcp.groups import ProviderTool
 from .credentials import read_key, service_secret
 from .linux import Linux
 from .runtime import Core, check_device, server_policy, profile_path
-from .shell import Shell, admin_session
+from .shell import Shell, admin_session, gateway_shell
 
 
 class Empty(Model):
@@ -108,6 +108,15 @@ class LocalMCP:
         self.events = None
         self.version = version("marvin-server")
 
+    def enable_shell(self):
+        def trusted():
+            try:
+                return secrets.compare_digest(self.key, self.read_secret())
+            except (OSError, ValueError, sql.Error):
+                return False
+        self.shell = Shell(self.core, trusted, unified=True)
+        return self.shell
+
     def enable_admin(self, directory):
         self.admin_path = profile_path(directory / "admin-route")
         self.admin_key = route_secret(self.admin_path)
@@ -188,7 +197,7 @@ class LocalMCP:
         elif path == "/mcp":
             keys = headers.getlist("x-marvin-origin")
             key = keys[0].encode("latin-1") if len(keys) == 1 else b""
-            admin = self.shell is not None and secrets.compare_digest(key, self.admin_key)
+            admin = self.admin_key is not None and secrets.compare_digest(key, self.admin_key)
             if admin and not await asyncio.to_thread(self.admin_valid):
                 self.shell.close("revoked")
                 response = Response(status_code=403)
@@ -203,6 +212,10 @@ class LocalMCP:
                     self.shell.expire()
                 session = (self.shell.session or "") if admin else None
                 token = admin_session.set(session)
+                unified = self.shell is not None and self.shell.unified
+                if unified:
+                    session = self.shell.current_permission()
+                permission = gateway_shell.set(session if unified else None)
                 try:
                     gaming = self.core.registry.modules.get("gaming")
                     if gaming and gaming.state == "running":
@@ -223,6 +236,7 @@ class LocalMCP:
                         return await self.events(scope, receive, send)
                     return await self.app(scope, receive, send)
                 finally:
+                    gateway_shell.reset(permission)
                     admin_session.reset(token)
         else:
             response = Response(status_code=404)

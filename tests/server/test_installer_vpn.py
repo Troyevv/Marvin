@@ -99,16 +99,16 @@ PersistentKeepalive = 25
             self.assertEqual(result["components"]["docker"], "running")
             self.assertEqual(result["components"]["desktop_connected"], "running")
             self.assertFalse(result["ready"])
-            for name in ("n8n", "tunnel"):
-                self.assertEqual(result["components"][name], "limited")
-                self.assertIn("VPN", result[name + "_reason"])
+            self.assertEqual(result["components"]["n8n"], "limited")
+            self.assertIn("VPN", result["n8n_reason"])
+            self.assertEqual(result["components"]["tunnel"], "running")
             workflow.assert_not_called()
-            tunnel.assert_not_called()
+            tunnel.assert_called_once()
             resumed = wizard.components({}, parts, True)
             self.assertTrue(resumed["ready"])
             self.assertEqual(resumed["components"]["desktop_connected"], "running")
             workflow.assert_called_once()
-            tunnel.assert_called_once()
+            self.assertEqual(tunnel.call_count, 2)
 
     def test_strict_profile_and_no_injection(self):
         key = base64.b64encode(bytes(range(32))).decode()

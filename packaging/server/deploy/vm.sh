@@ -2,6 +2,8 @@
 # CI-only disposable Debian guest. Never expose a release key to guest code.
 set -euo pipefail
 bundle=$(realpath "$1")
+deploy=$(realpath "$(dirname "$0")")
+admin_test=$(realpath "$(dirname "$0")/check_admin.py")
 transition=$(realpath "$(dirname "$0")/qa-update.in")
 tmp=$(mktemp -d)
 trap 'if [[ -f "$tmp/pid" ]]; then kill "$(cat "$tmp/pid")" || true; fi; rm -rf -- "$tmp"' EXIT
@@ -21,11 +23,16 @@ mkdir -m 700 previous oldkeys
 (
     cd previous
     export GNUPGHOME=$tmp/oldkeys
-    cp "$bundle"/{marvin,install.py,Marvin-Forms.cmd} .
-    archive=$(awk 'NR==2 {print $2}' "$bundle/SHA256SUMS")
-    gzip -dc "$bundle/$archive" | gzip -1n > "$archive"
-    jq '.version="0.0.1" | .history=[{"version":"0.0.1"}]' "$bundle/release.json" > release.json
-    sha256sum install.py "$archive" marvin release.json Marvin-Forms.cmd > SHA256SUMS
+    if [[ -n ${QA_PREVIOUS:-} ]]; then
+        cp "$QA_PREVIOUS"/* .
+        sha256sum --strict -c SHA256SUMS
+    else
+        cp "$bundle"/{marvin,install.py,Marvin-Forms.cmd} .
+        archive=$(awk 'NR==2 {print $2}' "$bundle/SHA256SUMS")
+        gzip -dc "$bundle/$archive" | gzip -1n > "$archive"
+        jq '.version="0.0.1" | .history=[{"version":"0.0.1"}]' "$bundle/release.json" > release.json
+        sha256sum install.py "$archive" marvin release.json Marvin-Forms.cmd > SHA256SUMS
+    fi
     gpg --batch --passphrase '' --quick-generate-key 'Previous QA' ed25519 sign 1d
     gpg --export > marvin.pgp
     gpg --batch --detach-sign SHA256SUMS
@@ -52,6 +59,20 @@ for _ in {1..100}; do if guest true 2>/dev/null; then break; fi; sleep 3; done
 guest 'cloud-init status --wait' || { tail -50 console; exit 1; }
 tar -cf - previous | guest 'sudo tar -xf - -C /root'
 tar -cf - marvin.pgp SHA256SUMS.sig qa-update qa-update.sig -C "$bundle" . | guest 'sudo mkdir /root/kit && sudo tar -xf - -C /root/kit'
+guest 'sudo tee /root/check_admin.py >/dev/null' < "$admin_test"
+if [[ -n ${QA_PREVIOUS:-} ]]; then
+    python3 "$deploy/check_transition.py" "$QA_PREVIOUS" "$bundle"
+    tar -cf - transition | guest 'sudo tar --no-same-owner -xf - -C /root'
+    guest 'sudo tee /root/check_previous.sh >/dev/null' < "$deploy/check_previous.sh"
+    guest sudo bash -se <<'QA'
+cd /root/previous
+umask 077
+printf '{"schema":1,"profile":"core","confirm":"%s"}' "$(awk 'NR==2 {print $1}' SHA256SUMS)" > /root/profile
+bash marvin install --profile /root/profile
+bash /root/check_previous.sh
+QA
+    exit 0
+fi
 guest sudo bash -se <<'GUEST'
 cd /root/kit
 test "$(cat /proc/1/comm)" = systemd
@@ -83,7 +104,11 @@ sha256sum /etc/marvin-server/marvin-route /var/lib/marvin-server/state/access-po
 if wizard update; then exit 1; fi
 if printf 'no\n' | script -qec 'bash qa-update' /dev/null; then exit 1; fi
 cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp
-printf 'yes\nyes\n' | script -qec 'bash qa-update' /dev/null
+before=$(readlink "$current")
+"$current/python/bin/python3.12" -IB /root/check_admin.py
+test -d "/opt/marvin-server/$before"
+test ! -e /etc/marvin-server/admin-route
+test ! -e /etc/systemd/system/marvin-admin-tunnel.service
 test "$(readlink "$current")" = "$digest"
 cmp marvin.pgp /opt/marvin-server/.installer/release.pgp
 cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp.previous-qa
@@ -91,6 +116,10 @@ test "$(device_id)" = "$identity"
 sha256sum -c /root/upgrade
 echo "QA transition, device_id, route and access policy OK"
 # Start a fresh systemd rate-limit interval after the distinct upgrade scenario.
+systemctl reset-failed marvin-server.service
+"$current/python/bin/python3.12" -IB /root/check_admin.py grant
+systemctl restart marvin-server
+"$current/python/bin/python3.12" -IB /root/check_admin.py restarted
 systemctl reset-failed marvin-server.service
 sha256sum /etc/marvin-server/marvin-route > /root/checks
 wizard install
@@ -210,6 +239,16 @@ Endpoint=1.1.1.1:23456
 print("AmneziaWG UAPI, LAN and kernel drops OK")
 NETWORK
 cd /root/kit
+# Exercise managed installation and hot provider activation before resuming the ordinary wizard.
+lan=$(ip -4 -o addr show scope global | awk 'NR==1 {print $4}')
+"$current/python/bin/python3.12" -IB - "$lan" <<'MOBILE'
+import sys
+sys.path.insert(0, "/opt/marvin-server/current/kit")
+import administration
+administration.enable_mobile(sys.argv[1])
+MOBILE
+"$current/python/bin/python3.12" -IB /root/check_admin.py manage "${lan%/*}"
+curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"running"'
 # Disposable owner. No production trust, approvals, credentials or external MCP.
 printf 'probe@example.invalid' > /root/email
 for label in form password owner; do
@@ -233,6 +272,7 @@ compose stop
 systemctl restart marvin-server
 invocation=$(systemctl show marvin-server -p InvocationID --value)
 curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"degraded"'
+"$current/python/bin/python3.12" -IB /root/check_admin.py degraded
 compose start
 for i in {1..100}; do
     if curl -fsS http://127.0.0.1:8766/readyz | grep -Eq '"n8n": *"running"'; then break; fi

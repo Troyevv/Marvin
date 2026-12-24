@@ -102,6 +102,10 @@ def protect_management(host, peer):
         require("table inet " + table not in run("nft", "list", "tables"), "Чужая таблица управления n8n")
     policy = f"""destroy table inet {table}
 table inet {table} {{
+ chain local_output {{
+  type filter hook output priority -110; policy accept;
+  ip daddr {{ 127.0.0.1, {peer} }} tcp dport 5678 meta skuid != {{ 0, "marvin", "www-data" }} drop
+ }}
  chain input {{
   type filter hook input priority -10; policy accept;
   iifname "mv-n8n" ip saddr {peer} ip daddr {host} tcp dport 18767 accept
@@ -253,6 +257,8 @@ def provision():
     if read("provisioned"):
         return
     require(not read("provisioning"), "Проверьте историю P2 перед продолжением. Повторный provision закрыт.")
+    import administration as admin
+    resume = admin.running_tunnel()
     save("provisioning", True)
     ctl("stop", SERVER)
     try:
@@ -264,10 +270,12 @@ from marvin.server.n8n.runtime import configure
 with open_core(Path(sys.argv[1]), create=False) as core:
     configure(core, Path(sys.argv[2]), True)
 """, PROFILE, SETTINGS)
-        managed(CONFIG / "administration.env", f"MARVIN_WORKFLOWS_DIRECTORY={SETTINGS}\n")
+        from common import administration
+        administration(workflows=True)
         save("provisioned", True)
     finally:
         ctl("start", SERVER)
+        admin.resume_tunnel(resume)
 
 
 def approval():

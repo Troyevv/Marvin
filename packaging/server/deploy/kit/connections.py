@@ -13,9 +13,9 @@ import install as core
 from common import approved, read, require, run, save, secret, managed
 
 
-def health():
+def health(service="marvin-tunnel"):
     return json.loads(run("curl", "--max-time", "3", "-fsS", "--unix-socket",
-                          "/run/marvin-tunnel/health.sock", "http://localhost/health?details=true"))
+                          f"/run/{service}/health.sock", "http://localhost/health?details=true"))
 
 
 def polling(snapshot):
