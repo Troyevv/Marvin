@@ -22,6 +22,34 @@ def sample(at, **states):
 
 
 class Sampling(unittest.TestCase):
+    def test_hot_start_resources(self):
+        for key, threshold in (("disk", 90), ("cpu", 98), ("ram", 95), ("temperature", 90)):
+            with self.subTest(key=key):
+                state = initial()
+                def read(t, value):
+                    observe(state, Facts(observed=t, readings=[], **{key: value}))
+                for t in (0, 45, 90, 119):
+                    read(t, threshold)
+                    self.assertFalse(state["events"])
+                for t in (120, 165, 210):
+                    read(t, threshold)
+                self.assertEqual(len(state["events"]), 1)
+                event = state["events"][0]
+                self.assertEqual((event["target"], event["since"], event["phase"]), (key, 0, "queued"))
+                read(255, None)
+                read(300, threshold)
+                self.assertEqual(event["phase"], "queued")
+                read(345, threshold - 1)
+                self.assertEqual(event["phase"], "resolved")
+
+    def test_resource_gaps_reset_countdown(self):
+        state = initial()
+        for t, value in [(0, 95), (60, 96), (90, None), (120, 96), (180, 95), (350, 97), (410, 97)]:
+            observe(state, Facts(observed=t, disk=value, readings=[]))
+            self.assertFalse(state["events"])
+        observe(state, Facts(observed=470, disk=97, readings=[]))
+        self.assertEqual([e["since"] for e in state["events"]], [350])
+
     def test_baseline_recovery_and_dedup(self):
         state = initial()
         for i, status in enumerate(["failed", "active", "unknown", "failed", "active", "failed",

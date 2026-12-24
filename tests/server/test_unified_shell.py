@@ -225,3 +225,143 @@ class UnifiedRoot(RootFixture):
                 token = re.search('name="csrf" value="([^"]+)"', page.text)[1]
                 self.assertEqual((await phone.post(SESSION, data=dict(csrf=token, revoke="root"))).status_code, 303)
                 self.assertFalse(self.shell.root_active())
+
+    async def test_mobile_session_from_pending_link(self):
+        import re
+        import ssl
+        from base64 import b64decode
+        from unittest.mock import patch
+        import httpx
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec, utils
+        from marvin.server.mobile import Mobile, TRUST
+        from marvin.server.n8n.owner import ROOT, SESSION, COOKIE
+        with patch.object(ssl, "create_default_context"):
+            app = Mobile("192.168.9.9/24", b"x"*48, "ca", self.folder)
+        app.sessions["phone"] = time.monotonic() + 60, self.browser.cookies[COOKIE], "csrf"
+        async def backend(path, cookie, data=None):
+            self.assertEqual(cookie, self.browser.cookies[COOKIE])
+            if data is None:
+                return await self.browser.get(path)
+            reply = await self.browser.post(path, data=data, headers={"Origin": self.shell.review_origin})
+            self.assertEqual(reply.status_code, 303)
+            return reply
+        async with self.peer() as self.admin:
+            op = await self.call(PREPARE, **self.script())
+            transport = httpx.ASGITransport(app=app, client=("192.168.9.8", 41350))
+            with patch.object(app, "backend", backend), patch("marvin.server.shell.root_connection",
+                                                              side_effect=ValueError("source_unavailable")):
+                async with httpx.AsyncClient(base_url=app.origin, transport=transport, headers={"Origin": app.origin},
+                                             cookies={TRUST: "phone"}) as phone:
+                    page = await phone.get(ADMIN + "/" + op["operation_id"])
+                    self.assertIn(SESSION, page.text)
+                    offer = await phone.get(SESSION)
+                    self.assertIn(op["operation_id"], offer.text)
+                    message = b64decode(re.search('data-message="([^"]+)"', offer.text)[1])
+                    private, kid = self.phone
+                    r, s = utils.decode_dss_signature(private.sign(message, ec.ECDSA(hashes.SHA256())))
+                    fields = dict(re.findall('name="(challenge|session_id)" value="([^"]+)"', offer.text))
+                    fields.update(choice="approve", key_id=kid, signature=f"{r:064x}{s:064x}")
+                    self.assertEqual((await phone.post(ROOT, data=fields)).status_code, 303)
+                    self.assertIn("Остановить только root", (await phone.get(SESSION)).text)
+                    self.assertEqual((await self.wait(op))["state"], "succeeded")
+                    self.assertEqual((self.folder / "count").read_text(), "once\n")
+
+    async def test_one_worker_session_and_invalid_signature(self):
+        from unittest.mock import patch
+        async with self.peer() as self.admin:
+            first = await self.call(PREPARE, **self.script())
+            with patch("marvin.server.shell.root_connection", side_effect=ValueError("source_unavailable")):
+                fields = await self.signed_session()
+                await self.post(fields | {"signature": "0"*128}, 403)
+                self.assertFalse(self.shell.root_active())
+                self.assertFalse((self.folder / "count").exists())
+                await self.post(await self.signed_session())
+                self.assertTrue(self.shell.root_active())
+                self.assertEqual((await self.wait(first))["state"], "succeeded")
+            self.assertEqual((self.folder / "count").read_text(), "once\n")
+
+    async def test_one_worker_session_while_running(self):
+        from unittest.mock import patch
+        async with self.peer() as self.admin:
+            first = await self.call(PREPARE, **self.script("echo start > busy; sleep 2"))
+            await self.post(await self.review(first))
+            async with asyncio.timeout(5):
+                while not (self.folder / "busy").exists():
+                    await asyncio.sleep(.01)
+            with patch("marvin.server.shell.root_connection", side_effect=ValueError("source_unavailable")):
+                await self.post(await self.signed_session())
+            self.assertTrue(self.shell.root_active())
+            self.assertEqual((await self.wait(first))["exit_code"], 0)
+
+    async def test_sign_after_once(self):
+        await self.form("close")
+        await self.form("once")
+        async with self.peer() as self.admin:
+            first = await self.call(RUN, **self.command("true"))
+            self.assertEqual((await self.wait(first))["exit_code"], 0)
+            await self.post(await self.signed_session())
+            self.assertTrue(self.shell.root_active())
+            self.assertEqual(self.shell.mode, "open")
+            self.assertEqual((await self.wait(await self.call(RUN, **self.command("true", "next"))))["exit_code"], 0)
+
+    async def test_four_commands_plus_one_root(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from test_shell import CANCEL
+        # Five threads stand in for systemd workers. Leave just one shared
+        # thread for MCP status, cancellation and queue admission.
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=6))
+        async with self.peer() as self.admin:
+            await self.post(await self.signed_session())
+            regular = [await self.call(RUN, **self.command(f"echo start > active{i}; sleep 20", str(i), 25))
+                       for i in range(4)]
+            root = await self.call(PREPARE, **self.script("echo root > privileged; sleep 20", "root1", 25))
+            async with asyncio.timeout(6):
+                while not (self.folder / "privileged").exists() or len(list(self.folder.glob("active?"))) < 4:
+                    await asyncio.sleep(.02)
+            extra = await self.call(RUN, **self.command("true", "fifth"))
+            self.assertEqual(extra["waiting"]["reason"], "command_limit")
+            later = await self.call(PREPARE, **self.script("true", "root2"))
+            self.assertEqual(later["waiting"]["reason"], "root_busy")
+            for item in [*regular, root]:
+                await self.call(CANCEL, operation_id=item["operation_id"])
+            for item in (extra, later):
+                self.assertEqual((await self.wait(item))["exit_code"], 0)
+
+    async def test_file_wait_and_bypass(self):
+        async with self.peer() as self.admin:
+            await self.post(await self.signed_session())
+            path = self.folder / "shared"
+            path.touch()
+            alias = self.folder / "alias"
+            alias.symlink_to(path)
+            first = await self.call(RUN, **self.command("echo first >> shared; sleep 2"))
+            async with asyncio.timeout(4):
+                while not path.read_text():
+                    await asyncio.sleep(.01)
+            args = self.script("echo second >> alias", "next")
+            second = await self.call(PREPARE, **args)
+            self.assertEqual(second["job_state"], "queued")
+            self.assertEqual(second["waiting"]["reason"], "file_busy")
+            self.assertEqual(second["waiting"]["file_path"], str(alias))
+            self.assertEqual(second["waiting"]["blocking_operation_id"], first["operation_id"])
+            self.assertEqual((await self.call(PREPARE, **args))["operation_id"], second["operation_id"])
+            third = await self.call(RUN, **self.command("echo third >> ./shared", "third"))
+            other = await self.call(RUN, **self.command("echo independent > other", "other"))
+            self.assertEqual((await self.wait(other))["exit_code"], 0)
+            self.assertEqual(path.read_text(), "first\n")
+            for item in (first, second, third):
+                self.assertEqual((await self.wait(item))["exit_code"], 0)
+            self.assertEqual(path.read_text(), "first\nsecond\nthird\n")
+
+    async def test_unknown_scope_and_cancel(self):
+        from test_shell import CANCEL
+        async with self.peer() as self.admin:
+            first = await self.call(RUN, **self.command('p=target; echo start > "$p"; sleep 3'))
+            await self.wait(first, running=True)
+            second = await self.call(RUN, **self.command("echo overwrite > target", "wait"))
+            self.assertEqual(second["waiting"]["reason"], "write_scope_unknown")
+            await self.call(CANCEL, operation_id=second["operation_id"])
+            self.assertEqual((await self.wait(second))["state"], "cancelled")
+            self.assertEqual((await self.wait(first))["exit_code"], 0)
+            self.assertEqual((self.folder / "target").read_text(), "start\n")

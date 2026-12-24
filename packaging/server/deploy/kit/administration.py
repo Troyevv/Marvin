@@ -56,6 +56,31 @@ def resume_tunnel(credentials):
         core.ctl("start", core.TUNNEL)
 
 
+def shell_slots(previous, release):
+    """Update only the managed ordinary socket while Core is stopped. Keep root serialized."""
+    if not read("admin-local"):
+        return
+    name = "marvin-shell.socket"
+    path = core.UNITS / name
+    old, new = ((folder / "admin" / name).read_text() for folder in (previous, release))
+    if old == new:
+        return
+    require(old.count("MaxConnections=") == 1 and
+            (old.replace("MaxConnections=1\n", "MaxConnections=4\n") == new or
+             new.replace("MaxConnections=1\n", "MaxConnections=4\n") == old),
+            "Непредусмотренное изменение сокета команд")
+    verify_managed(path, 0o644)
+    require(path.read_text() in (old, new) and core.query("-p", "FragmentPath", name) == str(path)
+            and not core.query("-p", "DropInPaths", name), "Изменён сокет обычных команд")
+    require(core.query("-p", "NConnections", name) == "0", "Сокет обычных команд занят")
+    if path.read_text() != new:
+        managed(path, new, 0o644)
+    core.ctl("daemon-reload")
+    if core.query("-p", "ActiveState", name) == "active":
+        require(core.query("-p", "MaxConnections", name) == new.split("MaxConnections=")[1].splitlines()[0],
+                "systemd не применил лимит команд")
+
+
 def upgrade(record, info, *, staged=None, progress=None):
     """Same schema and units only. Keep the profile, pairing and tunnel enablement."""
     import lifecycle
@@ -84,6 +109,7 @@ def upgrade(record, info, *, staged=None, progress=None):
         lifecycle.backup()
         checkpoint("publish")
         core.publish(release, pending, False, units, units)
+        shell_slots(previous, release)
         checkpoint("start_core")
         core.ctl("start", core.SERVER)
         checkpoint("identity")
@@ -101,6 +127,9 @@ def upgrade(record, info, *, staged=None, progress=None):
         if os.readlink(core.CURRENT) == release.name:
             core.ctl("stop", core.SERVER)
             core.publish(previous, pending, False, units, units)
+            if read("admin-local") and (core.UNITS / "marvin-shell.socket").read_bytes() == (
+                    release / "admin" / "marvin-shell.socket").read_bytes():
+                shell_slots(release, previous)
         core.ctl("start", core.SERVER)
         resume_tunnel(credentials)
         raise

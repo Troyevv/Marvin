@@ -1,5 +1,6 @@
 """Root-only, one connection, one fresh challenge and at most one signed script."""
 
+from contextlib import contextmanager, ExitStack
 import fcntl
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import select
 import socket
 import stat
 import subprocess
+from threading import Thread
 import time
 from typing import Annotated
 import unicodedata
@@ -105,6 +107,7 @@ class Proof(Model, frozen=True):
 
 SESSION_SECONDS = 2 * 60 * 60
 SESSION_PREFIX = b"session-v1 "
+REVIEW_CHANNEL = b"session-channel-v1\n"
 
 
 class RootGrant(Model, frozen=True):
@@ -140,14 +143,14 @@ class Delegated(Model, frozen=True):
     permit: SignedGrant
     signature: Annotated[str, Field(pattern=r"^[a-f0-9]{128}$")]
 
-    def verify(self, plan):
+    def verify(self, plan, challenge):
         grant = self.permit.grant
         if ((plan.device_id, plan.instance_id, plan.session) != (grant.device_id, grant.instance_id, grant.session)
                 or plan.grants != ("server_command",)):
             raise ValueError("permission_denied")
         self.permit.verify()
         public = ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(grant.public_key))
-        public.verify(bytes.fromhex(self.signature), signing_bytes(plan))
+        public.verify(bytes.fromhex(self.signature), delegated_bytes(plan, challenge))
 
 
 class SignedScript(Model, frozen=True):
@@ -160,15 +163,23 @@ def signing_bytes(plan):
     return DOMAIN + canonical(plan.model_dump(mode="json")).encode()
 
 
+def delegated_bytes(plan, challenge):
+    # The durable plan includes its queue nonce. Also bind execution to the
+    # one-use challenge from the worker selected after the wait.
+    return b"marvin-root-dispatch-v1\n" + challenge.encode("ascii") + b"\n" + signing_bytes(plan)
+
+
 def verify(request, challenge, deadline):
     plan, proof = request.plan, request.proof
     request.command.verify(plan)
     now = time.time()
-    if plan.challenge != challenge or not now < plan.approve_by <= now + WINDOW:
+    if not now < plan.approve_by <= now + WINDOW:
         raise ValueError("permission_denied")
     if isinstance(proof, Delegated):
-        proof.verify(plan)
+        proof.verify(plan, challenge)
     else:
+        if plan.challenge != challenge:
+            raise ValueError("permission_denied")
         verify_owner(proof, signing_bytes(plan))
     if time.monotonic() >= deadline or time.time() >= plan.approve_by:
         raise ValueError("expired_plan")
@@ -287,13 +298,55 @@ def syntax_valid(command):
     return True
 
 
+def check_sessions(sock):
+    # This socket accepts only owner permits. Never read or run a command here.
+    try:
+        while packet := sock.recv(4097):
+            try:
+                if len(packet) > 4096:
+                    raise ValueError("invalid_argument")
+                permit = SignedGrant.model_validate_json(packet)
+                permit.verify(opening=True)
+                reply = permit.grant.nonce.encode()
+            except (InvalidSignature, ValueError, OSError):
+                reply = b"denied"
+            sock.sendall(reply)
+    except OSError:
+        return
+
+
+@contextmanager
+def session_channel(control):
+    # MaxConnections=1. Pass a private endpoint over the existing authenticated
+    # socket. Approval traffic cannot consume script bytes, cancellation or ACKs.
+    local, remote = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    with local:
+        with remote:
+            if socket.send_fds(control, [b"V"], [remote.fileno()]) != 1:
+                raise OSError("session channel")
+        reader = Thread(target=check_sessions, args=(local,), daemon=True)
+        reader.start()
+        try:
+            yield
+        finally:
+            try:
+                local.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            reader.join(timeout=1)
+
+
 def serve(control, group):
     challenge = secrets.token_hex(32)
     deadline = time.monotonic() + WINDOW
     control.settimeout(WINDOW)
     control.sendall(f"{group} {challenge}\n".encode())
-    with control.makefile("rb") as stream:
+    with control.makefile("rb") as stream, ExitStack() as stack:
         line = stream.readline(73729)
+        if line == REVIEW_CHANNEL:
+            stack.enter_context(session_channel(control))
+            control.settimeout(max(0.001, deadline - time.monotonic()))
+            line = stream.readline(73729)
         if not line.endswith(b"\n") or len(line) > 73728:
             return
         from .linux import protected
