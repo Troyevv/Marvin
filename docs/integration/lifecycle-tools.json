@@ -484,7 +484,7 @@
               "tunnel_generation": {
                 "anyOf": [
                   {
-                    "pattern": "^[0-9a-f]{32}$",
+                    "pattern": "^(server:)?[0-9a-f]{32}$",
                     "type": "string"
                   },
                   {
