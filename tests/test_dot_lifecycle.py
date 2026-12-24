@@ -309,7 +309,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         now = time.time()
         # Use a fixed wall clock during registration and the real event loop for
         # its one-shot deadline. A slow CI runner cannot expire setup itself.
-        with patch("marvin.dot.events.time", wraps=time) as clock:
+        with patch("marvin.core.receiver.time", wraps=time) as clock:
             clock.time.side_effect = lambda: now
             await self.subscribe(channel, ttl=250)
             await channel.submit("manual request before live lease expiration")
@@ -335,7 +335,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         params = {"name": channel.name, "delivery": {"mode": "webhook", "url": url,
                   "secret": "whsec_" + base64.b64encode(b"N" * 32).decode()}}
         now = time.time()
-        with patch("marvin.dot.events.time", wraps=time) as clock:
+        with patch("marvin.core.receiver.time", wraps=time) as clock:
             clock.time.side_effect = lambda: now
             await self.subscribe(channel, ttl=250)
             proposal = asyncio.create_task(self.module.requests.rpc("events/subscribe", params))
@@ -879,7 +879,7 @@ class DotSubscriptionLifecycle(unittest.IsolatedAsyncioTestCase):
         client.connection = SimpleNamespace(invitation=invite)
         client.key = link.key
         client.connected_mode = True
-        client.snapshot = SimpleNamespace(device=None, devices=[], items=[])
+        client.snapshot = SimpleNamespace(device=None, devices=[], items=[], server_watch=None)
         client.task = asyncio.current_task()
         client.observed = time.monotonic()
         session, rev = link.session, link.revision

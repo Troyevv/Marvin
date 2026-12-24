@@ -51,18 +51,20 @@ def allowed_categories(db):
     return set(settings.allowed)
 
 
-def visible_briefing(db, allowed, steam_revision=None):
+def visible_briefing(db, allowed, steam_revision=None, server_revision=None):
     """Newest edition containing at least one card visible to this MCP reader."""
-    if not allowed and not steam_revision:
+    if not allowed and not steam_revision and not server_revision:
         return None
     return db.execute(
         """SELECT * FROM briefings b WHERE EXISTS (
             SELECT 1 FROM json_each(b.report,'$.cards') card
             WHERE json_extract(card.value,'$.category') IN (SELECT value FROM json_each(?))
                OR (json_extract(card.value,'$.category')='steam'
+                   AND json_extract(card.value,'$.source_revision')=?)
+               OR (json_extract(card.value,'$.category')='server'
                    AND json_extract(card.value,'$.source_revision')=?))
             ORDER BY generated DESC,id DESC LIMIT 1""",
-        (json.dumps(sorted(allowed)), steam_revision),
+        (json.dumps(sorted(allowed)), steam_revision, server_revision),
     ).fetchone()
 
 
@@ -254,6 +256,26 @@ class Service:
         self.store, self.core = store, core
         self.source_state = source_state
         self.steam_source = steam_source
+        self.server_source = lambda: None
+
+    def server_snapshot(self, settings):
+        if settings.monitoring and settings.server_briefing:
+            return self.server_source()
+
+    def server_revision(self, db):
+        snapshot = self.server_snapshot(prefs(db))
+        return snapshot.revision if snapshot else None
+
+    def check_server(self, revision):
+        if self.store.run(self.server_revision) != revision:
+            raise ValueError("permission_denied")
+
+    def freeze_server(self, db, limits):
+        from .server_briefing import measured_card
+
+        snapshot = self.server_snapshot(prefs(db))
+        if snapshot:
+            limits["_server"] = measured_card(snapshot)
 
     def steam_context(self, settings, *, details=False):
         if self.steam_source and settings.monitoring and settings.steam_briefing:
@@ -300,6 +322,7 @@ class Service:
                               AND state IN ('waiting','retry')""")
             put(db, "preferences", updated.model_dump())
             restricted = bool(set(old.allowed) - set(updated.allowed)) or (
+                (old.server_briefing and not updated.server_briefing) or
                 (old.monitoring and not updated.monitoring) or (old.steam_briefing and not updated.steam_briefing)
             )
             if restricted and on_restrict:
@@ -366,12 +389,14 @@ class Service:
         policy, result = self.store.run(read)
         context = self.steam_context(policy, details=True) if include_steam else None
         check()
-        return Context(categories=result, steam=context)
+        snapshot = self.server_snapshot(policy)
+        return Context(categories=result, steam=context, server=snapshot)
 
     def settings(self, *, include_steam=True):
         policy = self.store.run(prefs)
         return RemoteSettings(
             allowed=policy.allowed, monitoring=policy.monitoring,
+            server_briefing=True if policy.server_briefing and policy.monitoring else None,
             steam_briefing=(policy.monitoring and policy.steam_briefing) if include_steam else None,
         )
 
@@ -387,8 +412,11 @@ class Service:
             revision = self.steam_revision(db) if steam else None
             if steam and steam.source_revision != revision:
                 raise ValueError("permission_denied")
+            server = next((card for card in report.cards if card.category == "server"), None)
+            if server and server.source_revision != self.server_revision(db):
+                raise ValueError("permission_denied")
             for card in report.cards:
-                if card.category != "steam" and card.category not in allowed:
+                if card.category not in {"steam", "server"} and card.category not in allowed:
                     raise ValueError("permission_denied")
             old = db.execute(
                 "SELECT received,report FROM briefings WHERE id=?",
@@ -405,7 +433,8 @@ class Service:
                 if current and (report.generated_at.timestamp(), report.briefing_id) > (current["generated"], current["id"]):
                     timestamps = {
                         card.category: card.observed_at for card in Report.model_validate_json(current["report"]).cards
-                        if card.category != "steam" or card.source_revision == revision
+                        if (card.category != "steam" or card.source_revision == revision)
+                        and (card.category != "server" or server and card.source_revision == server.source_revision)
                     }
                     if any(timestamps.get(card.category) and
                            (card.observed_at is None or card.observed_at < timestamps[card.category])
@@ -414,6 +443,7 @@ class Service:
                 limits = observation_limits(
                     db, json.loads(encoded)["cards"], publishing=True
                 )
+                self.freeze_server(db, limits)
                 received = now()
                 db.execute(
                     "INSERT INTO briefings (id,generated,received,report,observation_limits) VALUES (?,?,?,?,?)",
@@ -428,6 +458,8 @@ class Service:
                 prune(db)
             if steam and self.steam_revision(db) != revision:
                 raise ValueError("permission_denied")
+            if server and server.source_revision != self.server_revision(db):
+                raise ValueError("permission_denied")
             if correlate:
                 correlate(db, report.briefing_id, bool(old))
             return Published(briefing_id=report.briefing_id, received_at=received)
@@ -441,7 +473,7 @@ class Service:
             check()
             prune(db)
             scope = self.steam_revision(db) if include_steam else None
-            row = visible_briefing(db, allowed_categories(db), scope)
+            row = visible_briefing(db, allowed_categories(db), scope, self.server_revision(db))
             if row:
                 report = Report.model_validate_json(row["report"])
                 return BriefingStatus(
@@ -475,6 +507,11 @@ class Service:
             if report:
                 report["displayed_at"] = row["displayed_at"]
                 limits = saved_observations(db, row)
+                saved_server = limits.get("_server")
+                server_scope = self.server_revision(db)
+                if (saved_server and server_scope and saved_server.get("source_revision") == server_scope
+                        and not any(c["category"] == "server" for c in report["cards"])):
+                    report["cards"].append(saved_server)
                 for card in report["cards"]:
                     card["links"] = display_links(card)
                     if card["category"] in limits:
@@ -518,6 +555,7 @@ class Service:
                         c
                         for c in report["cards"]
                         if c["category"] in settings.categories
+                        or (c["category"] == "server" and server_scope and c.get("source_revision") == server_scope)
                         or (c["category"] == "steam" and revision and c.get("source_revision") == revision)
                     ),
                     key=lambda c: PRIORITY[c["severity"]],

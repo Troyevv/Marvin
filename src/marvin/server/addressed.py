@@ -13,6 +13,7 @@ from marvin.core.link import canonical, encode
 from marvin.core.metadata import Digest
 from marvin.core.storage import audit
 from .shell import admin_session
+from . import watch_tools
 
 
 class Empty(Model):
@@ -100,10 +101,15 @@ def example(schema):
 async def catalogue(devices, device):
     if device == devices.server:
         rev, tools = await asyncio.to_thread(devices.app.gateway.catalogue_snapshot)
-        return rev, {item.spec.name: dict(name=item.spec.name, description=item.spec.description,
+        local = {item.spec.name: dict(name=item.spec.name, description=item.spec.description,
                                         schema=item.public.inputSchema, grant=item.spec.grant,
                                         read=bool(item.spec.annotations and item.spec.annotations.readOnlyHint))
                      for item in tools}
+        if devices.watch.enabled():
+            extra = watch_tools.catalogue()
+            local.update(extra)
+            rev = sha256(encode([rev, devices.watch.policy["generation"], extra])).hexdigest()
+        return rev, local
     live = devices.sessions.get(device)
     if not live or not live.active or not live.fresh() or not devices.valid(live.row):
         raise ValueError("source_unavailable")
@@ -161,6 +167,11 @@ async def handle(devices, method, arguments):
                           catalogue_revision=rev)
         devices.store.run(audit, "device.call", target + "/" + request_id)
         if target == devices.server:
+            if name in watch_tools.TOOLS:
+                data = watch_tools.handle(devices.watch, name, query.arguments)
+                gateway.probe.check("server_read", epoch)
+                devices.store.run(audit, "device.result", target + "/" + request_id)
+                return result(target, request_id, **data)
             reply = await gateway.call_tool(name, query.arguments, request_id=request_id)
         else:
             call = devices.dispatch(target, name, rev, query.arguments)

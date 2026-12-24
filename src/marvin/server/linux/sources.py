@@ -65,8 +65,12 @@ class Service(Model):
 
 
 def services(query):
+    return service_states(query, UNITS)
+
+
+def service_states(query, units):
     rows, missing = [], []
-    for alias, unit in UNITS.items():
+    for alias, unit in units.items():
         try:
             raw = run("/usr/bin/systemctl", "--no-pager", "show",
                       "--property=LoadState,ActiveState,SubState", unit)

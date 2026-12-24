@@ -15,7 +15,8 @@ from cryptography.hazmat.primitives.serialization import load_ssh_public_key
 from starlette.datastructures import Headers
 from starlette.responses import Response
 
-from marvin.core.event_schema import EVENTS
+from marvin.core.event_schema import EVENTS, SIGNIFICANT_NAME
+from .watch import Watch
 from marvin.mcp.dot_events import install_events
 from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, encode, proof, revision
 from marvin.core.metadata import LINK_HOST, LINK_PORT
@@ -108,7 +109,15 @@ class Devices:
         if method == "events/list":
             schema = dict(type="object", required=["device_id"], additionalProperties=False,
                           properties={"device_id": {"type": "string", "format": "uuid"}})
-            return {"events": [dict(definition, inputSchema=schema) for definition in EVENTS.values()]}
+            definitions = [dict(definition, inputSchema=schema) for definition in EVENTS.values()]
+            if self.watch.enabled():
+                for definition in definitions:
+                    if definition["name"] == SIGNIFICANT_NAME:
+                        definition["description"] += (
+                            " For the server device (provider=server), use marvin_get_device_tool_schema and "
+                            "marvin_call_device_tool on that server for dot_investigate_event then marvin_show_message. "
+                            "No file analysis or separate briefing. Desktop includes the summary automatically.")
+            return {"events": definitions}
         args = params.get("arguments")
         name = params.get("name")
         if (method not in ("events/subscribe", "events/unsubscribe") or name not in EVENTS
@@ -118,6 +127,10 @@ class Devices:
             device = canonical(args["device_id"])
         except ValueError:
             raise ValueError("invalid_argument") from None
+        if device == self.server and name == SIGNIFICANT_NAME and self.watch.enabled():
+            result = await self.watch.rpc(method, dict(params, arguments={}), check_transport=check_transport)
+            self.app.core.registry.check("server_read", epoch)
+            return result
         live = self.sessions.get(device)
         if not live or not live.active or not live.fresh() or not self.valid(live.row):
             raise ValueError("source_unavailable")
@@ -142,6 +155,7 @@ class Devices:
         self.server = app.core.device_id
         self.store = app.core.registry.core
         self.sessions = {}
+        self.watch = Watch(self)
 
     def valid(self, row):
         return row in self.clients() and self.store.run(record, row)["admitted"]
@@ -282,12 +296,14 @@ class Devices:
             live.label = frame.label
         elif frame.action in ("revoke", "close"):
             self.store.run(record, row, frame.action)
+            self.watch.closed(frame.device, frame.action == "revoke")
             del self.sessions[frame.device]
             return response
         if self.sessions.get(frame.device) is not live or not self.valid(row):
             raise PermissionError
         response["devices"] = self.roster()
         if live.active and frame.action == "poll" and not response.get("call"):
+            response["server_watch"] = self.watch.share(row)
             for entry in response["devices"]:
                 if entry["online"]:
                     peer = self.sessions[entry["device_id"]]
@@ -352,9 +368,14 @@ async def listener(app, *, port=LINK_PORT, clients=devices):
         sock.bind(("127.0.0.1", port))
         app.gateway.devices = Devices(app, clients)
         app.events = install_events(app.app, app.gateway, app.gateway.devices)
+        watch = app.gateway.devices.watch
+        observer = asyncio.create_task(watch.run())
         try:
             async with serve(app.gateway.devices, sock):
                 yield sock.getsockname()[1]
         finally:
+            observer.cancel()
+            await asyncio.gather(observer, return_exceptions=True)
+            watch.reset(forget=False)
             app.events = None
             app.gateway.devices = None

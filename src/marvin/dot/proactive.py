@@ -38,7 +38,7 @@ PRIORITIES = ("normal", "important", "critical")
 
 
 class Policy(Contract):
-    sources: list[Source] = Field(default_factory=lambda: list(LEGACY), max_length=8)
+    sources: list[Source] = Field(default_factory=lambda: list(LEGACY), max_length=9)
     discovery: bool = False
     repositories: list[RepositoryName] = Field(default_factory=list, max_length=30)
     research_per_day: int = Field(2, ge=1, le=24)
@@ -106,6 +106,7 @@ class SignificantEvents(EventSubscription):
         self.loop = None
         self.registry = None
         self.source_access = None
+        self.server_source = lambda: None
         self.flight_scope = None
         self.operations = None
         self.codex = None
@@ -164,7 +165,9 @@ class SignificantEvents(EventSubscription):
                 db.execute(
                     "UPDATE discovery_research SET grant_id='' WHERE state='open'"
                 )
-                db.execute("UPDATE discovery_queue SET notify=0 WHERE notify=1")
+                db.execute("UPDATE discovery_queue SET notify=0 WHERE notify=1 AND source='github'")
+            if "server" not in updated.sources or updated.level == "off" or "system" not in updated.categories:
+                db.execute("UPDATE discovery_queue SET notify=0 WHERE source='server'")
             removed = [kind for kind, group in SOURCE.items() if group not in updated.sources]
             db.execute("""UPDATE significant_events SET grant_id=NULL,
                 state=CASE WHEN state='answered' THEN state ELSE 'revoked' END
@@ -649,6 +652,8 @@ class SignificantEvents(EventSubscription):
             result["blocked"][group] = missing
         result["stats"]["messages"], result["messages"] = initiative_messages(self.service.core)
         result["reports"] = dot_reports(self.service.core)
+        from .server_findings import project
+        project(self, result, now)
         return result
 
     @staticmethod
@@ -751,6 +756,8 @@ class SignificantEvents(EventSubscription):
             self.wake.clear()
             delay = None
             try:
+                from .server_findings import receive
+                await asyncio.to_thread(receive, self)
                 await asyncio.to_thread(self.discoveries.notify)
                 self.check(self.permission)
                 if drain:

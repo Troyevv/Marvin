@@ -24,6 +24,8 @@ function operationTitle(op) {
            (op.plan.scope === "user" ? " в реестре пользователя" : " в системном реестре")
 }
 var eventTitles = {
+    "server.resources":"Сервер · Высокая нагрузка", "server.services":"Сервер · Сбой службы",
+    "server.n8n":"Сервер · n8n не готов", "server.devices":"Сервер · Потеря связи с ПК",
     "steam.discount_started":"Началась скидка", "steam.price_dropped":"Цена снизилась",
     "steam.wishlist_released":"Игра вышла", "steam.official_news_published":"Новость Steam",
     "system.resource_alert":"Нагрузка на компьютер", "system.process_growth":"Рост памяти процесса",
@@ -61,14 +63,14 @@ function rows(s, theme) {
     for (const e of s.history || []) {
         if (e.message_id && out.some(r => r.message === e.message_id)) continue
         out.push({key:e.id, kind:"event", state:e.state, at:e.observed, title:eventTitles[e.kind] || labels[e.category] || titles.event,
-                  detail:skipped[e.skip] || ({api_quota:"Квота GitHub API исчерпана", forbidden:"GitHub отказал в доступе (HTTP 403)",
+                  detail:e.target || skipped[e.skip] || ({api_quota:"Квота GitHub API исчерпана", forbidden:"GitHub отказал в доступе (HTTP 403)",
                       rate_limited:"GitHub ограничил частоту запросов", http:"Ошибка HTTP при проверке",
                       connection:"Нет соединения с GitHub", metadata:"Не удалось проверить метаданные выпуска"})[e.check_reason] || "",
                   status:({source_expired_during_dwell:"Данные устарели за время выдержки",
                            source_expired_before_delivery:"Данные устарели до отправки",
                            delivery_window_closed:"Время на отправку истекло"})[e.expiry_reason] ||
                          ({waiting:"В ожидании",sending:"Отправка",delivered:e.investigated_at ? "Исследуется" : "Доставлено", suppressed:"Пропущено",rate_limited:"Ограничение частоты",answered:"Отчёт получен",superseded:"Состояние восстановилось",revoked:"Доступ отозван"})[e.state] || theme.status(e.state),
-                  message:e.message_id, event:e.message_id ? e.id : ""})
+                  message:e.provider === "server" ? "" : e.message_id, event:e.provider !== "server" && e.message_id ? e.id : ""})
     }
     return out.sort((a,b) => b.at-a.at || a.key.localeCompare(b.key))
 }
@@ -84,7 +86,7 @@ function latestReports(s, requests, theme) {
         const request = (requests || []).find(r => "dot:"+r.id === m.id)
         reports.push({key:m.id, message:m.id, category:event?.category || finding?.category, at:Date.parse(m.at)/1000, title:m.title,
             detail:m.detail || request?.question || finding?.hypothesis || "",
-            source:[event?.provider || finding?.repo || (request ? "Запрос Dot" : "Dot"),
+            source:[event?.provider === "server" ? "Сервер" : event?.provider || finding?.repo || (request ? "Запрос Dot" : "Dot"),
                     (event?.executor_source || m.executor_source || "Dot") !== "Dot" ? (event?.executor_source || m.executor_source) : ""].filter(Boolean).join(" · "),
             status:theme.status(m.delivery), state:m.delivery})
     }

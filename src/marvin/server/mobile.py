@@ -15,9 +15,9 @@ from urllib.parse import parse_qsl
 from cryptography.hazmat.primitives.asymmetric import ec
 import httpx
 from starlette.requests import Request
-from starlette.responses import RedirectResponse
+from starlette.responses import HTMLResponse, RedirectResponse
 
-from .n8n.owner import ADMIN, COOKIE, HEADERS, LIFETIME, ROOT, SESSION, derive, page
+from .n8n.owner import ADMIN, COOKIE, HEADERS, LIFETIME, ROOT, SESSION, WATCH, derive, page
 from .root_review import render, review_page, session_page
 from .root_worker import Review, RootGrant
 
@@ -97,7 +97,7 @@ class Mobile:
         if (request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
                 or ip_address(request.client.host) not in self.network.network
                 or request.scope["query_string"] or request.scope["raw_path"] != path.encode()
-                or request.method not in ("GET", "POST") or not (oid or path in (ADMIN, ROOT, SESSION))
+                or request.method not in ("GET", "POST") or not (oid or path in (ADMIN, ROOT, SESSION, WATCH))
                 or any(k in ("forwarded", "authorization", "x-real-ip") or k.startswith("x-forwarded-")
                        for k in request.headers)):
             raise ValueError("denied")
@@ -112,7 +112,7 @@ class Mobile:
                     body.extend(block)
                     if len(body) > 2048:
                         raise ValueError("size")
-            pairs = parse_qsl(body.decode(), keep_blank_values=True, max_num_fields=6, strict_parsing=True)
+            pairs = parse_qsl(body.decode(), keep_blank_values=True, max_num_fields=64 if path == WATCH else 6, strict_parsing=True)
             fields = dict(pairs)
             if not fields or len(fields) != len(pairs):
                 raise ValueError("fields")
@@ -126,6 +126,14 @@ class Mobile:
             return page("Вход владельца", """<form method="post"><label>Секрет Marvin
             <input type="password" name="secret" required autocomplete="current-password"></label>
             <button class="primary">Открыть</button></form>""")
+        if path == WATCH:
+            result = await self.backend(path, cookie, fields or None)
+            if fields:
+                return RedirectResponse(self.origin + WATCH, 303, headers=HEADERS)
+            headers = dict(HEADERS)
+            if result.headers.get("Refresh") == "4":
+                headers["Refresh"] = "4"
+            return HTMLResponse(result.content, headers=headers)
         if path == ROOT:
             if not re.fullmatch(ID, fields.get("operation_id", fields.get("session_id", ""))):
                 raise ValueError("invalid")
@@ -186,7 +194,7 @@ class Mobile:
         pins = "".join(f'<form method="post"><input type="hidden" name="csrf" value="{csrf}"><code>{p.name}</code>'
                        f'<button name="remove" value="{p.name}">Отозвать ключ</button></form>'
                        for p in self.folder.iterdir() if re.fullmatch("[0-9a-f]{64}", p.name))
-        return render("Доверенные устройства", f'<p><a href="{SESSION}">Автономная сессия · 2 часа с root</a></p>' + register + pins + f"""
+        return render("Доверенные устройства", f'<p><a href="{WATCH}">Dot на сервере</a></p><p><a href="{SESSION}">Автономная сессия · 2 часа с root</a></p>' + register + pins + f"""
             <form method="post"><input type="hidden" name="csrf" value="{csrf}">
             <button name="revoke" value="admin" class="danger">Отозвать стандартное администрирование</button>
             <button name="logout" value="yes">Выйти</button></form>""", self.origin)

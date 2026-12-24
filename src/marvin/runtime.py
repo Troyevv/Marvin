@@ -439,8 +439,9 @@ class Management:
         view = {"id": message["id"]}
         if did := message.get("discovery_id"):
             row = engine.service.store.run(lambda db: db.execute(
-                "SELECT state, category FROM discovery_queue WHERE id=?", (did,)
+                "SELECT state, category, source FROM discovery_queue WHERE id=?", (did,)
             ).fetchone())
+            view["finding_source"] = row["source"] if row else None
             view["finding_state"] = row["state"] if row else "unavailable"
             view["activity_category"] = row["category"] if row else None
         if oid := message.get("operation_id"):
@@ -984,6 +985,8 @@ class Management:
                         categories.extend(await asyncio.to_thread(self.requests.proactive.discoveries.visible))
                         self.windows.access.require("dot_proactive")
                         categories.extend(await asyncio.to_thread(self.requests.proactive.visible_categories))
+                        from .dot.server_findings import visible
+                        categories.extend(await asyncio.to_thread(visible, self.requests.proactive))
                     except ValueError:
                         pass
                 history = History(self.jobs.core)
@@ -1334,7 +1337,11 @@ async def run(profile, headless, port):
         )
         stack.push_async_callback(management.assistant.close)
         management.catalogue.bind(stores["core"], gateway, management.switch_mode)
+        if dot:
+            dot.server_source = management.catalogue.server_edition
         if requests:
+            requests.proactive.server_source = management.catalogue.dot_watch
+            management.catalogue.watch_changed = requests.proactive.signal
             requests.proactive.operations = jobs.operations
             jobs.operations.proposal_check = requests.proactive.check_proposal
             requests.proactive.codex = registry.modules.get("codex")

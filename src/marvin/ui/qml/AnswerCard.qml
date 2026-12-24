@@ -17,7 +17,7 @@ Rectangle {
     readonly property var delegation: view.task
     readonly property string taskState: delegation && delegation.finished && Date.parse(message.accepted_at) >= delegation.finished*1000 ? delegation.state : "running"
     readonly property bool requiresDecision: initiative && (actionableFinding || pendingPlan)
-    readonly property string categoryLabel: message.discovery_id ? "Находка" : message.operation_id ? "Предложенная операция" :
+    readonly property string categoryLabel: view.finding_source === "server" ? "Находка · Сервер" : message.discovery_id ? "Находка" : message.operation_id ? "Предложенная операция" :
         delegation ? taskState === "succeeded" ? "Результат Codex" : taskState === "running" ? "Codex в работе" : Theme.status(taskState) + " · Codex" :
         message.priority === "critical" ? "Важное предупреждение" : "Инициатива"
     readonly property color accent: requiresDecision || message.priority === "critical" ? Theme.amber : Theme.blue
@@ -185,7 +185,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: childrenRect.height
             spacing: 5
-            MarvinButton { visible: card.actionableFinding; enabled: card.interactive; text: "Отправить Codex"; variant: "primary"; onClicked: panel.discoveryDecision("send",card.message.discovery_id) }
+            MarvinButton { visible: card.actionableFinding && card.view.finding_source !== "server"; enabled: card.interactive; text: "Отправить Codex"; variant: "primary"; onClicked: panel.discoveryDecision("send",card.message.discovery_id) }
             MarvinButton { visible: card.actionableFinding; enabled: card.interactive; text: "Не сейчас"; onClicked: panel.discoveryDecision("defer",card.message.discovery_id) }
             MarvinButton { visible: card.pendingPlan; enabled: card.interactive; text: "Рассмотреть план"; variant: "primary"; onClicked: panel.reviewPlan(card.message.operation_id) }
             MarvinButton { implicitHeight: 37; enabled: card.interactive && !["rejected","unavailable"].includes(card.view.finding_state); text: "Подробнее"; variant: "link"; onClicked: panel.openInitiativeMessage() }

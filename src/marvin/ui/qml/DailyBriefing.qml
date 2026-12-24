@@ -17,8 +17,12 @@ ColumnLayout {
     readonly property var report: snapshot.report || ({})
     readonly property string serializedCards: JSON.stringify(report.cards || [])
     readonly property var cards: JSON.parse(serializedCards)
-    readonly property var shown: (snapshot.preferences?.categories || Object.keys(Categories.labels))
-        .concat(["steam"])
+    readonly property var shown: {
+        const choices = (snapshot.preferences?.categories || Object.keys(Categories.labels)).slice();
+        if (snapshot.preferences?.server_briefing)
+            choices.splice(choices.includes("system") ? choices.indexOf("system") + 1 : choices.length, 0, "server");
+        return choices.concat(["steam"]);
+    }
     readonly property var steamStatus: panel.dotReadFailed ? {state:"unavailable"} : snapshot.steam || {state:"not_observed"}
     readonly property var steamEvent: cards.find(c => c.category === "steam")
     readonly property bool stale: !!report.valid_until && Date.parse(report.valid_until) <= clock.getTime()
