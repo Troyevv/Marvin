@@ -85,6 +85,18 @@ def register(mcp, service, requests, probe):
 
         return check
 
+    def protect_sources(*, server=None, steam=None):
+        # One delivery hook per response. Capture the precise revisions read
+        # and recheck both optional sources immediately before handoff.
+        def verify():
+            if server is not None:
+                service.check_server(server)
+            if steam is not None:
+                service.check_steam(steam)
+
+        if server is not None or steam is not None:
+            before_publication(verify)
+
     engine = requests.proactive
 
     @mcp.guarded("dot_proactive", annotations=WRITE,
@@ -219,10 +231,8 @@ def register(mcp, service, requests, probe):
         Choose relevant deals, releases, updates and activity. Never move Steam facts to other cards.
         Copy steam.revision to source_revision. If steam is absent or the publish schema lacks steam, omit this card and publish the other cards."""
         result = await asyncio.to_thread(service.context, guard("dot_read"), include_steam=include_steam)
-        if result.server:
-            before_publication(lambda: service.check_server(result.server.revision))
-        if result.steam:
-            before_publication(lambda: service.check_steam(result.steam.revision))
+        protect_sources(server=result.server.revision if result.server else None,
+                        steam=result.steam.revision if result.steam else None)
         return result
 
     @mcp.guarded("dot_read", annotations=READ)
@@ -248,11 +258,8 @@ def register(mcp, service, requests, probe):
         result = await asyncio.to_thread(briefing_editions.latest, service, guard("dot_briefing_read", "dot_read"),
                                          include_steam=include_steam)
         if result.report:
-            for card in result.report.cards:
-                if card.category == "server":
-                    before_publication(lambda revision=card.source_revision: service.check_server(revision))
-                if card.category == "steam":
-                    before_publication(lambda revision=card.source_revision: service.check_steam(revision))
+            protect_sources(**{card.category: card.source_revision for card in result.report.cards
+                               if card.category in ("server", "steam")})
         return result
 
     @mcp.guarded("dot_publish", annotations=WRITE, conditions=(("event", "dot_proactive", "additional"),

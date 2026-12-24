@@ -68,6 +68,48 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.access.configure({"dot_read", "dot_publish", "dot_events", "dot_notify"})
         self.dot.configure({"allowed": ["system"], "quiet_start": 0, "quiet_end": 0})
 
+    async def test_server_and_steam_share_context_and_edition(self):
+        from marvin.core.server_watch import EditionFacts, Facts
+        from marvin.mcp.dependencies import delivery_checks, verify_delivery
+
+        self.access.configure({"dot_read", "dot_publish", "dot_briefing_read"})
+        self.dot.configure({"allowed": ["system"], "server_briefing": True, "steam_briefing": True})
+        now = datetime.now(UTC)
+        facts = EditionFacts(revision="1" * 64, facts=Facts(observed=now.timestamp(), cpu=13.0,
+                             readings=[]), stale=False, incidents=[], last_report_title=None)
+        steam = Mock(state="running")
+        steam.briefing_access.return_value = {"revision": "a" * 64, "sources": ["news"]}
+        self.dot.steam_source = lambda: steam
+        self.dot.server_source = lambda: facts
+        context = await self.call("dot_get_context", include_steam=True)
+        self.assertIn("server", context)
+        self.assertIn("steam", context)
+        cards = [dict(category=source, source_revision=context[source]["revision"], title=source,
+                      text="Measured", provenance="test", observed_at=now.isoformat(),
+                      rich_response={"version": 1, "blocks": [{"type": "heading", "level": 2, "text": source}]})
+                 for source in ("steam", "server")]
+        report = dict(version=1, briefing_id="both", generated_at=now.isoformat(), timezone="UTC",
+                      valid_until=(now + timedelta(hours=1)).isoformat(), cards=cards)
+        receipt = await self.call("dot_publish_briefing", report=report)
+        self.assertEqual(receipt["briefing_id"], "both")
+        latest = await self.call("dot_get_latest_briefing", include_steam=True)
+        self.assertEqual([c["category"] for c in latest["report"]["cards"]], ["steam", "server"])
+        for name in ("dot_get_context", "dot_get_latest_briefing"):
+            with delivery_checks() as checks:
+                result = await self.call(name, include_steam=True)
+                self.assertNotIn("code", result)
+                self.assertEqual(len(checks), 1)
+                await verify_delivery(checks)
+                facts.revision = "2" * 64
+                with self.assertRaisesRegex(ValueError, "permission_denied"):
+                    await verify_delivery(checks)
+                facts.revision = "1" * 64
+                steam.briefing_access.return_value["revision"] = "b" * 64
+                with self.assertRaisesRegex(ValueError, "permission_denied"):
+                    await verify_delivery(checks)
+                steam.briefing_access.return_value["revision"] = "a" * 64
+        self.assertNotIn("steam", await self.call("dot_get_context", include_steam=False))
+
     async def test_server_facts_belong_to_one_edition(self):
         from marvin.core.server_watch import EditionFacts, Facts, Reading
 
