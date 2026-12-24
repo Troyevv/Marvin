@@ -211,7 +211,12 @@ def components(config, parts, interactive):
         attempt("desktop", lambda: connections.desktop(interactive))
     protected = ("amnezia" not in parts or
                  (result["components"].get("kill_switch") == "running" and result["components"].get("active")))
-    if "n8n" in parts and protected and result["components"]["docker"] == "running":
+    if not protected:
+        for name in parts & {"n8n", "tunnel"}:
+            result[name + "_reason"] = "Настройка отложена до подтверждения активного VPN и kill switch"
+    elif "n8n" in parts and result["components"]["docker"] != "running":
+        result["n8n_reason"] = "Настройка отложена до готовности Docker и образа n8n"
+    elif "n8n" in parts:
         def n8n():
             import workflows
             workflows.install(config, interactive)

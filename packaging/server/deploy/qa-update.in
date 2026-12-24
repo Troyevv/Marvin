@@ -1,0 +1,63 @@
+#!/bin/bash
+# Render and sign separately for one QA-to-QA transition. Not part of build.sh
+# or the production release channel. Verify the outer archive independently.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+unset SEQUOIA_CRYPTO_POLICY TAR_OPTIONS GZIP
+umask 077
+fail() { echo "$1" >&2; exit 1; }
+[[ $EUID == 0 && -t 0 && -t 1 && $# == 0 ]] || fail 'Нужна доверенная консоль root'
+base=/opt/marvin-server
+state=$base/.installer
+key=$state/release.pgp
+old_key=@OLD_KEY@
+old_digest=@OLD_DIGEST@
+new_key=@NEW_KEY@
+new_manifest=@NEW_MANIFEST@
+kit=$(dirname "$(realpath "$0")")
+work=$(mktemp -d /tmp/marvin-qa.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+cp -- "$kit"/{marvin.pgp,qa-update,qa-update.sig,SHA256SUMS,SHA256SUMS.sig} .
+printf '%s  marvin.pgp\n%s  SHA256SUMS\n' "$new_key" "$new_manifest" | sha256sum --strict -c -
+sqv --keyring marvin.pgp --signature-file qa-update.sig qa-update
+sqv --keyring marvin.pgp --signature-file SHA256SUMS.sig SHA256SUMS
+mapfile -t lines < SHA256SUMS
+[[ ${#lines[@]} == 5 && ${lines[1]} =~ ^([0-9a-f]{64})\ \ (marvin-server-[0-9a-f]{40}\.tar\.gz)$ ]] || fail 'Неверный манифест'
+new_digest=${BASH_REMATCH[1]}
+archive=${BASH_REMATCH[2]}
+cp -- "$kit"/{install.py,marvin,release.json,Marvin-Forms.cmd} "$kit/$archive" .
+sha256sum --strict -c SHA256SUMS
+# Same exclusion lock as wizard.main. No key change on another installation.
+exec 9</opt
+flock -n 9 || fail 'Мастер уже запущен'
+[[ -f $key && ! -L $key && -f $state/installed && ! -L $state/installed &&
+   $(stat -c '%u:%a:%h' "$key") == 0:600:1 ]] || fail 'Не найдена установленная QA-поставка'
+target=$(readlink "$base/current")
+pin=$(sha256sum "$key" | cut -d' ' -f1)
+if [[ $pin == "$old_key" ]]; then
+    [[ $target == "$old_digest" && ! -e $state/pending && ! -L $state/pending ]] ||
+        fail 'Нужна исходная QA-поставка без незавершённого обновления'
+    echo "Новый открытый ключ QA, SHA-256 $new_key"
+    read -r -p 'Сверили ключ по независимому каналу и разрешаете заменить ключ QA с сохранением прежнего? [да/yes] > ' answer
+    [[ $answer == да || $answer == yes ]] || fail 'Отмена. Ключ сохранён без изменений.'
+    backup=$state/release.pgp.previous-qa
+    if [[ -e $backup || -L $backup ]]; then
+        [[ ! -L $backup && -f $backup ]] && cmp -s "$backup" "$key" || fail 'Конфликт копии ключа'
+    else
+        install -m 600 "$key" "$backup"
+    fi
+    tmpkey=$(mktemp "$state/.qa-key.XXXXXXXX")
+    cat marvin.pgp > "$tmpkey"
+    sync -f "$state"
+    mv -T "$tmpkey" "$key"
+    sync -f "$state"
+elif [[ $pin != "$new_key" || ( $target != "$old_digest" && $target != "$new_digest" ) ]]; then
+    fail 'Другая установка или неизвестный ключ. Обновление запрещено.'
+fi
+exec 9<&-
+if [[ $target == "$new_digest" && ! -e $state/pending ]]; then
+    bash marvin
+else
+    bash marvin update
+fi

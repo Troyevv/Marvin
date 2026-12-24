@@ -8,9 +8,108 @@ DEPLOY = Path(__file__).resolve().parents[2] / "packaging/server/deploy"
 with patch.object(sys, "path", [str(DEPLOY), str(DEPLOY / "kit"), *sys.path]):
     import vpn
     import wizard
+    import network
+    import workflows
+    import connections
 
 
 class VPNTest(unittest.TestCase):
+    @staticmethod
+    def export():
+        # The Beelink export layout with synthetic keys and test values only.
+        key = lambda start: base64.b64encode(bytes(range(start, start + 32))).decode()
+        return f"""[Interface]
+Address = 10.1.0.2/32
+DNS = 1.1.1.1
+PrivateKey = {key(0)}
+Jc = 3
+Jmin = 15
+Jmax = 90
+S1 = 32
+S2 = 36
+S3 = 40
+S4 = 12
+H1 = 100-199
+H2 = 300
+H3 = 700-745
+H4 = 4294967294-4294967295
+I1 = <b 0xaabb><r 8>
+HeaderProtectionKey = {key(32)}
+RekeyAfterTime = 110-120
+RekeyTimeout = 5
+RejectAfterTime = 180-190
+KeepaliveTimeout = 10
+MaxHandshakeAttempts = 18-20
+ContentPaddingAddition = 0-16
+
+[Peer]
+PublicKey = {key(64)}
+PresharedKey = {key(96)}
+AllowedIPs = 0.0.0.0/0, ::/0
+Endpoint = 1.1.1.1:23456
+PersistentKeepalive = 25
+"""
+
+    def test_awg_export_is_translated_before_peer(self):
+        message = vpn.parse(self.export().replace("\n", "\r\n"))["uapi"].decode()
+        device, peer = message.split("\npublic_key=")
+        for line in ("header_protection_key=" + bytes(range(32, 64)).hex(),
+                     "rekey_after_time=110-120", "rekey_timeout=5", "reject_after_time=180-190",
+                     "keepalive_timeout=10", "max_handshake_attempts=18-20", "content_padding_addition=0-16",
+                     "h4=4294967294-4294967295", "i1=<b 0xaabb><r 8>", "s4=12"):
+            self.assertEqual(device.splitlines().count(line), 1)
+        self.assertIn("preshared_key=" + bytes(range(96, 128)).hex(), peer)
+        self.assertTrue(message.endswith("\n\n"))
+
+    def test_invalid_export_never_reaches_uapi(self):
+        for bad in ("HeaderProtectionKey = hidden-invalid-key", "HeaderProtectionKey = YQ==",
+                    "HeaderProtectionKey = " + "A" * 43 + "=", "RekeyTimeout = 9-2",
+                    "MaxHandshakeAttempts = 65536", "RejectAfterTime = -2",
+                    "ContentPaddingAddition = 1-2-3", "RekeyAfterTime = 1\n  public_key=bad",
+                    "KeepaliveTimeout = 1.2", "S4 = 11", "H2 = 199-203", "H3 = 4294967296",
+                    "Jmin = 100", "RekeyTimeout = 1\nrekeytimeout=1"):
+            with self.subTest(field=bad.split()[0]), self.assertRaises(ValueError) as raised:
+                name = bad.split()[0]
+                vpn.parse("\n".join(bad if row.startswith(name + " =") else row
+                                    for row in self.export().splitlines()))
+            self.assertNotIn("hidden-invalid-key", str(raised.exception))
+        for field in ("PreUp", "PostUp", "PreDown", "PostDown", "Unknown", "rekey_timeout"):
+            for section in ("[Interface]", "[Peer]"):
+                with self.assertRaises(ValueError):
+                    vpn.parse(self.export().replace(section, section + "\n" + field + "=x"))
+        with self.assertRaises(ValueError):
+            vpn.parse(self.export() + "RekeyTimeout = 1")
+
+    def test_beelink_defers_and_resumes_dependent_steps(self):
+        parts = wizard.profile(dict(schema=1, profile="beelink"))
+        channels = dict(active=vpn.AWG, amnezia="running", adguard="running", failover="running",
+                        application="running", kill_switch="running")
+        desktop = dict(desktop="running", desktop_connected="running")
+        with (patch.object(wizard, "dependencies"), patch.object(wizard, "status", return_value="running"),
+              patch.object(wizard.core, "CURRENT", DEPLOY.parent),
+              patch.object(wizard, "run", return_value='{"n8n":"running"}'),
+              patch.object(wizard.subprocess, "run", return_value=wizard.subprocess.CompletedProcess([], 0)),
+              patch.object(network, "install", side_effect=[ValueError("Профиль отклонён"), None]),
+              patch.object(network, "report", return_value=channels),
+              patch.object(workflows, "install") as workflow,
+              patch.object(connections, "tunnel", return_value={"tunnel": "running"}) as tunnel,
+              patch.object(connections, "desktop", return_value=desktop)):
+            result = wizard.components({}, parts, True)
+            self.assertEqual(result["core"], "running")
+            self.assertEqual(result["components"]["docker"], "running")
+            self.assertEqual(result["components"]["desktop_connected"], "running")
+            self.assertFalse(result["ready"])
+            for name in ("n8n", "tunnel"):
+                self.assertEqual(result["components"][name], "limited")
+                self.assertIn("VPN", result[name + "_reason"])
+            workflow.assert_not_called()
+            tunnel.assert_not_called()
+            resumed = wizard.components({}, parts, True)
+            self.assertTrue(resumed["ready"])
+            self.assertEqual(resumed["components"]["desktop_connected"], "running")
+            workflow.assert_called_once()
+            tunnel.assert_called_once()
+
     def test_strict_profile_and_no_injection(self):
         key = base64.b64encode(bytes(range(32))).decode()
         profile = f"""[Interface]
