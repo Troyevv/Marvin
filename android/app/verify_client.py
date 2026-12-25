@@ -1,11 +1,14 @@
 """Temporary headless Marvin Server with the emulator's 10.0.2.2 host alias."""
 import asyncio
+import base64
+import hashlib
 from ipaddress import IPv4Interface, IPv4Address
 from pathlib import Path
 import socket
 import tempfile
 import unittest
 
+from marvin.core.link import STATUS
 from marvin.server import private_link
 from marvin.server.n8n.runtime import serve
 import test_link
@@ -30,6 +33,50 @@ def enter_link(link):
 class RealDevice(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = test_link.Devices.asyncSetUp
     route = test_link.Devices.route
+    post = test_link.Devices.post
+    attach = test_link.Devices.attach
+
+    async def transfer(self, target):
+        tools = [dict(name=STATUS, read=True, grant="read", schema={}, description="Read")]
+        args, session = await self.attach(0, tools)
+        sequence = 0
+
+        async def send(op, **fields):
+            nonlocal sequence
+            while True:
+                sequence += 1
+                response = await self.post(0, "files", session, sequence, result=dict(op=op, **fields))
+                result = response.raise_for_status().json()["transfer"]
+                self.assertNotIn("error", result)
+                if not result.get("retry"):
+                    return result
+
+        async def online():
+            step = 3
+            while True:
+                response = await self.post(0, "poll", session, step, revision=args["expected_revision"],
+                                           result={"file_transfer": 1})
+                response.raise_for_status()
+                step += 1
+
+        task = asyncio.create_task(online())
+        try:
+            async with asyncio.timeout(60):
+                while not self.app.gateway.devices.sessions[args["device_id"]].files:
+                    await asyncio.sleep(.1)
+                raw = b"Marvin file test " * 2048
+                offer = await send("offer", name="marvin-transfer.txt", size=len(raw), target=target)
+                ticket = offer["id"]
+                await asyncio.to_thread(lambda: tap(find("text", "Принять", exact=True, package=APP)))
+                self.assertEqual((await send("wait", id=ticket))["state"], "sending")
+                await send("put", id=ticket, offset=0, data=base64.b64encode(raw).decode())
+                await send("finish", id=ticket, offset=len(raw), digest=hashlib.sha256(raw).hexdigest())
+                self.assertEqual((await send("wait", id=ticket))["state"], "saved")
+                saved = await asyncio.to_thread(adb, "exec-out", "cat", "/sdcard/Download/marvin-transfer.txt")
+                self.assertEqual(saved.encode(), raw)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     async def test_real_android(self):
         devices = self.app.gateway.devices
@@ -70,6 +117,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                      "android_get_network", "android_get_device_info"):
             self.assertIn(name, tools)
             await read(name)
+        await self.transfer(row.device_id)
         old = devices.sessions[row.device_id]
         await asyncio.to_thread(adb, "shell", "am", "force-stop", APP)
         await asyncio.to_thread(open_app)

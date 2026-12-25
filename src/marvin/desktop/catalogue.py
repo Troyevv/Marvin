@@ -24,6 +24,7 @@ from marvin.core.link import profile_device
 from marvin.pr_testing.isolation import is_test_profile
 from .link import Link, Mismatch
 from . import enroll
+from .transfers import Transfers
 
 
 class Degraded(Exception):
@@ -219,6 +220,7 @@ async def fetch(http, invitation, key, previous):
 class Catalogue:
     def __init__(self, profile):
         self.isolated = is_test_profile(profile)
+        self.transfers = Transfers()
         self.watch_changed = lambda: None
         self.path = profile / ("server-lab" if self.isolated else "server-catalogue")
         self.instance = str(uuid4())
@@ -296,6 +298,8 @@ class Catalogue:
                     items=matches[page * size:(page + 1) * size], page=page, more=(page + 1) * size < len(matches))
 
     async def command(self, cmd):
+        if cmd.op == "server_transfer":
+            return self.transfers.command(cmd)
         # Management serializes panel requests. No network waits on that path.
         try:
             if self.joining and cmd.op not in ("server_catalogue", "server_refresh"):
@@ -704,10 +708,13 @@ class Catalogue:
                     await link.respond(call, allowed)
                 else:
                     self.roster(reply)
+                    if getattr(link, "files", False):
+                        self.transfers.poll(link, allowed, reply)
         except asyncio.CancelledError:
             intentional = True
             raise
         finally:
+            await self.transfers.disconnect()
             if commands and commands.server_link and commands.server_link[0] == link.command_generation:
                 commands.server_link = None
                 await asyncio.to_thread(commands.session_state)

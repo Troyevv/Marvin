@@ -760,7 +760,7 @@ class Management:
                 self.catalogue.connected_mode or self.catalogue.action):
             raise ValueError("Завершите проверку подключения и переключитесь на прямой резерв.")
         match cmd.op:
-            case "server_mode" | "server_rename" | "server_revoke" | "server_pair_begin" | "server_pair_quick" | "server_pair_inspect" | "server_pair_confirm" | "server_forget" | "server_catalogue" | "server_refresh":
+            case "server_transfer" | "server_mode" | "server_rename" | "server_revoke" | "server_pair_begin" | "server_pair_quick" | "server_pair_inspect" | "server_pair_confirm" | "server_forget" | "server_catalogue" | "server_refresh":
                 if not getattr(cmd, "panel_token", None):
                     raise ValueError("permission_denied")
                 return await self.catalogue.command(cmd)
@@ -1000,6 +1000,7 @@ class Management:
                     **({"activity": self.jobs.activity.since(cmd.activity_epoch, cmd.activity_cursor)}
                        if cmd.activity_cursor is not None else {}),
                     "media_revision": getattr(getattr(self, "media", None), "revision", -1),
+                    "server_files": self.catalogue.transfers.view() if getattr(self, "catalogue", None) else {},
                     "command_session": await asyncio.to_thread(commands.session_state)
                         if commands and commands.session else {},
                     "pending": await asyncio.to_thread(

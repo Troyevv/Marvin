@@ -15,7 +15,8 @@ import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-internal data class Peer(val name: String, val owner: String, val online: Boolean, val self: Boolean)
+internal data class Peer(val name: String, val owner: String, val online: Boolean, val self: Boolean,
+                         val id: String, val files: Boolean)
 
 internal class Channel(private val context: Context) {
     private val prefs = context.prefs()
@@ -25,7 +26,8 @@ internal class Channel(private val context: Context) {
     private val instance = id()
     private val secret = Keys.linkKey(device)
     private var sequence = 0
-    private var session = ""
+    private var fileSequence = 0
+    @Volatile private var session = ""
     private var revision = ""
     private val known = JSONObject()
     private val names = linkedMapOf(
@@ -51,7 +53,7 @@ internal class Channel(private val context: Context) {
 
     private fun exchange(action: String, result: JSONObject? = null): JSONObject {
         val frame = obj("action" to action, "version" to 2, "server" to target.server, "device" to device,
-            "instance" to instance, "sequence" to sequence, "nonce" to id())
+            "instance" to instance, "sequence" to (if (action == "files") ++fileSequence else sequence), "nonce" to id())
         if (session.isNotEmpty()) frame.put("session", session)
         if (action == "check") frame.put("tools", tools).put("revision", revision)
         if (action == "poll") frame.put("revision", revision).put("known_catalogues", known)
@@ -64,7 +66,7 @@ internal class Channel(private val context: Context) {
         require(reply.getString("server") == target.server && reply.getString("device") == device)
         if (action == "open") session = reply.getString("session")
         require(session.isNotEmpty() && reply.getString("session") == session)
-        sequence++
+        if (action != "files") sequence++
         return reply
     }
 
@@ -119,13 +121,20 @@ internal class Channel(private val context: Context) {
         return result.put("reply", obj("content" to content, "structuredContent" to value, "isError" to false))
     }
 
-    fun run(active: () -> Boolean, update: (List<Peer>) -> Unit) {
-        check(exchange("open").getBoolean("addressed"))
+    fun file(data: JSONObject): JSONObject {
+        check(prefs.getBoolean("enabled", false) && field("device") == device)
+        return exchange("files", data).getJSONObject("transfer")
+    }
+
+    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?) -> Unit) {
+        val hello = exchange("open")
+        check(hello.getBoolean("addressed"))
+        val files = hello.optInt("file_transfer") == 1
         revision = canonical(JSONArray().put(session).put(tools)).toByteArray().digest().hex()
         val probe = exchange("check").getJSONObject("call")
         check(exchange("reply", respond(probe, true)).getBoolean("verified"))
         while (active()) {
-            val reply = exchange("poll")
+            val reply = exchange("poll", if (files) obj("file_transfer" to 1) else null)
             if (!active()) break
             val call = reply.optJSONObject("call")
             if (call != null) {
@@ -140,9 +149,9 @@ internal class Channel(private val context: Context) {
                 val peer = row.getString("device_id")
                 if (row.has("catalogue_revision")) known.put(peer, row.getString("catalogue_revision"))
                 val owner = if (row.optBoolean("shared")) "Общее" else owners.optString(row.optString("profile_id"), "Без профиля")
-                Peer(row.getString("label"), owner, row.getBoolean("online"), peer == device)
+                Peer(row.getString("label"), owner, row.getBoolean("online"), peer == device, peer, row.optBoolean("files"))
             }
-            update(peers)
+            update(peers, files, reply.optJSONObject("incoming_file"))
         }
         exchange("close")
     }

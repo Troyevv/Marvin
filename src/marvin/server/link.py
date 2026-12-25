@@ -16,6 +16,7 @@ from starlette.responses import Response
 
 from marvin.core.event_schema import EVENTS, SIGNIFICANT_NAME
 from .watch import Watch
+from .file_relay import Relay
 from marvin.mcp.dot_events import install_events
 from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, encode, proof, revision
 from marvin.core.metadata import LINK_HOST, LINK_PORT
@@ -69,6 +70,8 @@ class Session:
     checking: str = ""
     verified: bool = False
     active: bool = False
+    files: bool = False
+    file_sequence: int = 0
     poll_open: asyncio.Event = field(default_factory=asyncio.Event)
     waiting: bool = False
     receiver: asyncio.Future | None = None
@@ -160,6 +163,7 @@ class Devices:
         self.server = app.core.device_id
         self.store = app.core.registry.core
         self.sessions = {}
+        self.relay = Relay(self)
         self.watch = Watch(self)
 
     def legacy(self):
@@ -266,6 +270,17 @@ class Devices:
 
     async def accept(self, frame, row):
         live = self.sessions.get(frame.device)
+        if frame.action == "files":
+            # Independent signed sequence. Lost replies abort a transfer without
+            # invalidating the command poll or permitting a replay.
+            if (not live or not live.active or not live.files or not live.fresh()
+                    or frame.version != 2 or frame.instance != live.instance or live.row != row
+                    or frame.session != live.session or frame.sequence <= live.file_sequence):
+                raise PermissionError
+            self.app.core.registry.check("server_read")
+            live.file_sequence = frame.sequence
+            result = await self.relay.request(live, frame.result or {})
+            return dict(server=self.server, device=frame.device, session=live.session, transfer=result)
         if frame.action == "open":
             if frame.session or frame.sequence or live and live.fresh() and live.row == row:
                 return None
@@ -278,6 +293,8 @@ class Devices:
         live.sequence += 1
         live.seen, live.last_seen = time.monotonic(), now()
         response = dict(server=self.server, device=frame.device, session=live.session, addressed=True)
+        if frame.action == "open" and frame.version == 2:
+            response["file_transfer"] = 1
         if frame.action == "check":
             live.catalogue(frame)
             live.checking = ""
@@ -304,6 +321,7 @@ class Devices:
             self.app.core.registry.check("server_read")
             live.catalogue(frame)
             live.active = live.version == 2
+            live.files = live.active and frame.result == {"file_transfer": 1}
             live.receiver = asyncio.get_running_loop().create_future()
             live.poll_open.set()
             try:
@@ -325,12 +343,22 @@ class Devices:
                 self.store.run(enrollment.forget, frame.device, row.digest)
             self.watch.closed(frame.device, frame.action == "revoke")
             del self.sessions[frame.device]
+            self.relay.sweep()
             return response
         if self.sessions.get(frame.device) is not live or not self.valid(row):
             raise PermissionError
         family = self.store.run(household.read)
         response["devices"] = self.roster(family)
         if live.active and frame.action == "poll" and not response.get("call"):
+            if live.files:
+                self.relay.sweep()
+                offer = self.relay.incoming(live)
+                if offer:
+                    owner = family.group(self.sessions[offer["sender"]].row)
+                    offer["owner"] = "Общее" if owner["shared"] else family.profiles.get(owner["profile_id"])
+                response["incoming_file"] = offer
+                for entry in response["devices"]:
+                    entry["files"] = bool(entry["online"] and self.sessions[entry["device_id"]].files)
             response["profiles"] = family.profiles
             response["server_watch"] = self.watch.share(row)
             for entry in response["devices"]:
@@ -405,12 +433,14 @@ async def listener(app, *, port=LINK_PORT, clients=devices):
         app.events = install_events(app.app, app.gateway, app.gateway.devices)
         watch = app.gateway.devices.watch
         observer = asyncio.create_task(watch.run())
+        cleanup = asyncio.create_task(app.gateway.devices.relay.cleanup())
         try:
             async with serve(app.gateway.devices, sock, limit_concurrency=LINK_CONCURRENCY):
                 yield sock.getsockname()[1]
         finally:
+            cleanup.cancel()
             observer.cancel()
-            await asyncio.gather(observer, return_exceptions=True)
+            await asyncio.gather(observer, cleanup, return_exceptions=True)
             watch.reset(forget=False)
             app.events = None
             app.gateway.devices = None

@@ -28,14 +28,20 @@ class Link:
         self.instance, self.session, self.sequence = instance, None, 0
         # A local generation per authenticated connection, never supplied by a caller.
         self.command_generation = "server:" + token_hex(16)
+        self.file_sequence = 0
+        self.files = False
         self.revision = None
         self.peer_catalogues = {}
         self.requests = getattr(gateway, "requests", None)
         self.binding = hashlib.sha256((self.server + self.device + self.digest).encode()).hexdigest()
 
     async def exchange(self, action, **data):
+        sequence = self.sequence
+        if action == "files":
+            self.file_sequence += 1
+            sequence = self.file_sequence
         frame = Frame(server=self.server, device=self.device, instance=self.instance,
-                      session=self.session, action=action, sequence=self.sequence, **data)
+                      session=self.session, action=action, sequence=sequence, **data)
         body = frame.model_dump_json(exclude_none=True).encode()
         if len(body) > LIMIT:
             raise ValueError("size_limit")
@@ -57,8 +63,11 @@ class Link:
                     or reply.get("device") != self.device or not reply.get("session")
                     or self.session and self.session != reply["session"]):
                 raise Mismatch("device")
-            self.session = reply["session"]
-            self.sequence += 1
+            if action == "open":
+                self.files = reply.get("file_transfer") == 1
+            if action != "files":
+                self.session = reply["session"]
+                self.sequence += 1
             return reply
 
     async def catalogue(self):
@@ -91,6 +100,7 @@ class Link:
         # servers never return them and reject unknown request fields.
         known = {device: rev for device, (rev, _) in self.peer_catalogues.items()}
         response = await self.exchange(action, revision=current, tools=tools if current != self.revision else None,
+                                       result={"file_transfer": 1} if self.files and action == "poll" else None,
                                        events=events, known_catalogues=known if known and action == "poll" else None)
         if action == "poll" and not response.get("call"):
             updated = {}

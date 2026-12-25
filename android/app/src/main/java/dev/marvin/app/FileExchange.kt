@@ -1,0 +1,73 @@
+package dev.marvin.app
+
+import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun FileExchange(files: Transfers, peers: List<Peer>) {
+    val state by files.state.collectAsState()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) files.select(uri)
+    }
+    if (!state.busy) {
+        Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Отправить файл")
+        }
+    }
+    if (state.message.isNotEmpty()) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(state.message)
+                if (state.busy && state.percent > 0) {
+                    LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                    Text(state.percent.toString() + "%")
+                }
+                TextButton(onClick = files::cancel) { Text(if (state.busy) "Отменить" else "Закрыть") }
+            }
+        }
+    }
+    val incoming = state.incoming
+    val file = incoming ?: state.selected ?: return
+    val size = Formatter.formatFileSize(LocalContext.current, file.size)
+    val recipients = peers.filter { !it.self && it.online && it.files }
+    key(file) {
+        AlertDialog(
+            onDismissRequest = { if (incoming == null) files.cancel() },
+            title = { Text(if (incoming != null) "Принять файл?" else "Кому отправить?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (incoming != null) Text("От кого · " + file.sender)
+                    Text(file.name + " · " + size, style = MaterialTheme.typography.titleMedium)
+                    if (incoming != null) {
+                        Text("Файл сохранится в папке «Загрузки».")
+                    } else {
+                        if (recipients.isEmpty()) Text("Нет доступных устройств. Проверьте подключение к Marvin на втором устройстве.")
+                        recipients.forEach { peer ->
+                            key(peer.id) {
+                                OutlinedButton(onClick = { files.send(file, peer) }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(peer.name + " · " + peer.owner)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                if (incoming != null) TextButton(onClick = { files.answer(file, false) }) { Text("Отклонить") }
+            },
+            confirmButton = {
+                if (incoming != null) Button(onClick = { files.answer(file, true) }) { Text("Принять") }
+                else TextButton(onClick = files::cancel) { Text("Отмена") }
+            }
+        )
+    }
+}
