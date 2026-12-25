@@ -1,5 +1,7 @@
 package dev.marvin.lab
 
+import dev.marvin.BackgroundGuide
+
 import android.app.Activity
 import android.content.Intent
 import android.graphics.BitmapFactory

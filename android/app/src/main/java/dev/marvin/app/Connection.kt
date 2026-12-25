@@ -1,0 +1,111 @@
+package dev.marvin.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.concurrent.Executors
+
+internal data class Live(val status: String, val peers: List<Peer> = emptyList(), val online: Boolean = false)
+internal val live = MutableStateFlow(Live("Связь остановлена"))
+
+internal fun Context.resumeLink() {
+    if (!prefs().getBoolean("enabled", false) || !prefs().contains("device")) return
+    try {
+        startForegroundService(Intent(this, Connection::class.java))
+    } catch (_: IllegalStateException) {
+        live.value = Live("Откройте Marvin, чтобы восстановить связь")
+    } catch (_: SecurityException) {
+        live.value = Live("Android ограничил запуск службы")
+    }
+}
+
+class Boot : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) context.resumeLink()
+    }
+}
+
+class Connection : Service() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var last = ""
+    private fun active() = !worker.isShutdown && prefs().getBoolean("enabled", false)
+    override fun onBind(intent: Intent?) = null
+    override fun onStartCommand(intent: Intent?, flags: Int, id: Int) = START_STICKY
+
+    override fun onCreate() {
+        super.onCreate()
+        if (!active()) {
+            stopSelf()
+            return
+        }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("home", "Связь с сервером", NotificationManager.IMPORTANCE_LOW))
+        last = "Подключаемся…"
+        live.value = Live(last)
+        startForeground(1, notice(last), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        worker.execute {
+            var delay = 1L
+            while (active()) {
+                try {
+                    Channel(this).run(::active) { peers ->
+                        delay = 1L
+                        publish(Live("Сервер на связи", peers, true))
+                    }
+                } catch (_: Refused) {
+                    main.post {
+                        if (active()) {
+                            prefs().edit().putBoolean("enabled", false).apply()
+                            live.value = Live("Сервер отклонил доступ. Проверьте привязку у владельца.")
+                            stopSelf()
+                        }
+                    }
+                    break
+                } catch (_: Exception) {
+                    if (!active()) break
+                    publish(Live("Нет связи · повтор через $delay с"))
+                    try {
+                        Thread.sleep(delay * 1000)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    delay = (delay * 2).coerceAtMost(60)
+                }
+            }
+        }
+    }
+
+    private fun publish(state: Live) {
+        main.post {
+            if (!active()) return@post
+            live.value = state
+            if (state.status != last) {
+                last = state.status
+                getSystemService(NotificationManager::class.java).notify(1, notice(last))
+            }
+        }
+    }
+
+    private fun notice(text: String): Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, Home::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, "home").setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("Marvin").setContentText(text).setContentIntent(open)
+            .setOnlyAlertOnce(true).setOngoing(true).build()
+    }
+
+    override fun onDestroy() {
+        worker.shutdownNow()
+        main.removeCallbacksAndMessages(null)
+        if (live.value.online || prefs().getBoolean("enabled", false)) live.value = Live("Связь остановлена")
+        super.onDestroy()
+    }
+}

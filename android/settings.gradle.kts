@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "MarvinAndroid"
-include(":lab")
+include(":lab", ":app")

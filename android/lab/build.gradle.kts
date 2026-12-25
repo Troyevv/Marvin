@@ -4,6 +4,7 @@ plugins {
 }
 
 android {
+    sourceSets["main"].java.srcDir("../shared")
     namespace = "dev.marvin.lab"
     compileSdk = 35
     compileOptions {

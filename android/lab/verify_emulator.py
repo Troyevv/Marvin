@@ -12,18 +12,19 @@ def adb(*args):
     return check_output(["adb", "-s", "emulator-5582", *args], timeout=30).decode()
 
 
-def find(attribute, value, *, button=False):
+def find(attribute, value, *, button=False, package="dev.marvin.lab", exact=False):
     for _ in range(12):
         adb("shell", "uiautomator", "dump", "/data/local/tmp/lab.xml")
         root = ElementTree.fromstring(adb("exec-out", "cat", "/data/local/tmp/lab.xml"))
         for node in root.iter("node"):
             if button and node.get("class") != "android.widget.Button":
                 continue
-            if node.get("package") == "dev.marvin.lab" and value.lower() in node.get(attribute, "").lower():
+            actual = node.get(attribute, "").lower()
+            if node.get("package") == package and (value.lower() == actual if exact else value.lower() in actual):
                 return node
         time.sleep(1)
     controls = [node.get("text") for node in root.iter("node")
-                if node.get("package") == "dev.marvin.lab" and node.get("class") == "android.widget.Button"]
+                if node.get("package") == package and node.get("class") == "android.widget.Button"]
     raise RuntimeError(f"Element unavailable: {value}, visible buttons: {controls}")
 
 
