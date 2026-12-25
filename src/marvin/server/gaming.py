@@ -3,7 +3,7 @@
 import asyncio
 import os
 from threading import Lock
-from typing import Literal
+from typing import ClassVar, Literal
 
 from mcp.types import ToolAnnotations
 from pydantic import Field
@@ -12,10 +12,11 @@ from marvin.core.config import Model
 from marvin.core.modules import Module
 from marvin.core.operations import GamingPlan
 from marvin.core.storage import Store
-from marvin.gaming.protocol.actions import Actions, ACTIONS
+from marvin.gaming.protocol.actions import Actions, ACTIONS, Prepare, Status
+from marvin.gaming.protocol.domain import RemoteEffect, RemoteArguments
 from marvin.gaming.protocol.collect import Supervisor
 from marvin.gaming.protocol.connections import Connections
-from marvin.gaming.protocol.live_tools import SPECS, HELP, execute
+from marvin.gaming.protocol.live_tools import SPECS, HELP, execute, Query, History, Page
 from marvin.mcp.groups import ProviderTool
 from .operations import OwnerDecision
 
@@ -33,9 +34,35 @@ class Setup(Model):
     action: Literal["connect", "permit", "disconnect"]
 
 
+# Only Desktop binds the local Windows pipe. Keep the headless provider closed
+# and publish just the commands understood by the signed remote transport.
+class ServerQuery(Query):
+    stellaris: ClassVar[None] = None
+
+
+class ServerHistory(History):
+    stellaris: ClassVar[None] = None
+
+
+class ServerPage(Page):
+    detail: ClassVar[None] = None
+
+
+class ServerPrepare(Prepare):
+    arguments: RemoteArguments | None = None
+
+
+class ServerStatus(Status):
+    effect: RemoteEffect
+
+
 def tool(host, name, model, output, description):
+    model = {Query: ServerQuery, History: ServerHistory, Prepare: ServerPrepare}.get(model, model)
+    output = {Page: ServerPage, Status: ServerStatus}.get(output, output)
+
     async def handler(query: model) -> output:
-        return await asyncio.to_thread(execute, host.connections, query)
+        result = await asyncio.to_thread(execute, host.connections, query)
+        return output.model_validate(result.model_dump()) if type(result) is not output else result
 
     requires = ("server_operations",) if name in ACTIONS else ()
     return ProviderTool("marvin_server_gaming_" + name, "server_gaming",

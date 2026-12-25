@@ -27,7 +27,7 @@ from .connections import endpoint
 from . import xcom2
 from .models import Id, Key
 from .stream import Batch, Position, current, ingest
-from .domain import Effect, Fact
+from .domain import RemoteEffect, Fact
 
 LIMIT = 256 * 1024
 
@@ -221,7 +221,7 @@ class ActionRequest(ReceiptRequest):
     session: Key
     revision: Position
     expires: Position
-    effect: Effect
+    effect: RemoteEffect
 
 
 REQUESTS = {"hello": Request, "snapshot": SnapshotRequest, "changes": ChangesRequest,
@@ -430,7 +430,9 @@ class Supervisor:
                     if remaining > 0:
                         await asyncio.sleep(remaining)
                     generation = registry.authorize(item, "collect")
-                    if driver == "lines":
+                    if driver == "pipe":
+                        changed = await asyncio.to_thread(registry.stellaris.collect, item, generation)
+                    elif driver == "lines":
                         changed = await asyncio.to_thread(lines, registry, item, generation)
                     else:
                         if not client:
@@ -447,6 +449,8 @@ class Supervisor:
                     delay = 0.01 if changed else min(3, max(0.25, delay * 1.5))
                     if item.adapter == "x4_live":
                         delay = .65
+                    if driver == "pipe":
+                        delay = 2
                     if driver == "lines":
                         delay = min(delay, 0.75)
                     if driver == "api":
@@ -459,6 +463,9 @@ class Supervisor:
                     if item.adapter == "x4_live":
                         delay = 1.5
                         registry.offered.pop(item.id, None)
+                    if driver == "pipe":
+                        registry.offered.pop(item.id, None)
+                        delay = 4
                     if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
                         delay = max(delay, retry_after(exc.response.headers.get("Retry-After", "")))
                         registry.health[item.id] = "limited"

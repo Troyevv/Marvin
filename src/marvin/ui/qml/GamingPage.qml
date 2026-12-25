@@ -218,13 +218,16 @@ ColumnLayout {
             }
             if (page.action === "x4_install") page.tab = 2
             if (page.action === "x4_focus") page.pickKind = ""
-            if (page.action === "connect") {
+            if (["connect", "stellaris_install", "stellaris_launch"].includes(page.action)) {
                 page.addingStream = false
                 page.expandedStream = result.source_id
             }
             if (page.action === "disconnect") page.removingStream = page.expandedStream = ""
             page.warning = false
-            page.notice = ({x4_install:"Мод установлен. Запустите X4 и загрузите копию сохранения.", x4_rollback:"Предыдущий комплект восстановлен.",
+            page.notice = ({stellaris_install:"Yidhar установлен. Включите выдачу через MCP в настройках потока.",
+                stellaris_launch:"Запуск через Yidhar. Загрузите одиночную кампанию.",
+                stellaris_remove:"Компоненты Yidhar удалены. Поток, история и сохранения оставлены.",
+                x4_install:"Мод установлен. Запустите X4 и загрузите копию сохранения.", x4_rollback:"Предыдущий комплект восстановлен.",
                 x4_remove:"Мод удалён. Сохранения не изменены.", x4_focus:"Выбор обновлён. Ожидаем новый снимок.",connect:"Подключение добавлено.", disconnect:"Доступ отозван.", budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
                 revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:"Установка проверена."})[page.action]
                 || ({unchanged:"Изменений файлов нет", waiting_for_save:"Ожидание сохранения",
@@ -712,6 +715,48 @@ ColumnLayout {
             description: page.gameStatus(page.game)
             Action { visible: page.supported; text:"Указать папку игры"; onClicked: page.chooseFolder(true) }
         }
+        ColumnLayout {
+            id: stellar
+            Layout.fillWidth: true
+            visible: page.gameId === "stellaris" && !!page.dataSet.stellaris
+            readonly property var kit: page.dataSet.stellaris || ({})
+            readonly property bool idle: !kit.busy && !page.game.running
+            Rule {}
+            Title { text: "Stellaris · Yidhar 0.8.3" }
+            Note {
+                objectName: "stellarVersion"
+                text: stellar.kit.error || (stellar.kit.busy ? "Лаунчер ожидает окно игры…" :
+                    stellar.kit.failed ? "Лаунчер завершился с ошибкой. Проверьте Steam и состояние потока." :
+                    stellar.kit.installed ? "Stellaris 4.6.2 · файлы моста и лаунчера проверены" :
+                    "Stellaris 4.6.2 · установите мост и лаунчер для получения данных из игры.")
+            }
+            Note { visible: !!stellar.kit.root; text: stellar.kit.root || ""; wrapMode: Text.WrapAnywhere }
+            Note { text: "Для одиночной игры. Запустите Steam, затем игру отсюда. Для команд включите Operations и планы в потоке Yidhar." }
+            RowLayout {
+                Layout.fillWidth: true
+                Action {
+                    objectName: "stellarInstall"
+                    visible: !stellar.kit.installed
+                    text: "Установить Yidhar"; selected: true
+                    enabled: stellar.idle && !!stellar.kit.ready
+                    onClicked: page.issue("stellaris_install", {folder:stellar.kit.root})
+                }
+                Action {
+                    objectName: "stellarLaunch"
+                    visible: !!stellar.kit.installed
+                    text: "Запустить игру"; selected: true
+                    enabled: stellar.idle && !!stellar.kit.ready
+                    onClicked: page.issue("stellaris_launch", {folder:stellar.kit.root})
+                }
+                Action {
+                    objectName: "stellarRemove"
+                    visible: !!stellar.kit.installed
+                    text: "Удалить Yidhar"; variant:"link"
+                    enabled: stellar.idle
+                    onClicked: page.issue("stellaris_remove")
+                }
+            }
+        }
         Rule {}
         SettingRow {
             Layout.fillWidth: true; title:"Потоки данных"; titleSize:14; descriptionSize:12
@@ -722,29 +767,30 @@ ColumnLayout {
             Layout.fillWidth:true; visible:page.addingStream
             Choice {
                 id:driver
+                objectName:"gamingAdapter"
                 Layout.fillWidth:true; Layout.minimumWidth:0
                 readonly property string catalog: JSON.stringify(page.dataSet.adapters || [])
                 readonly property var choices: JSON.parse(catalog)
                 readonly property var entry: choices[currentIndex] || ({})
-                readonly property bool api: entry.transport === "api"
+                readonly property bool automaticTarget: entry.transport === "api" || entry.transport === "pipe"
                 model: choices.map(a=>a.title)
             }
-            Note { visible:!driver.api; text:"Код игры, идентификатор поставщика и поток из интерфейса игры" }
-            Entry { id:gameKey; objectName:"gamingStreamGame"; visible:!driver.api; Layout.fillWidth:true; text:page.gameId; Accessible.name:"Код игры" }
-            Entry { id:providerKey; objectName:"gamingProducer"; visible:!driver.api; Layout.fillWidth:true; placeholderText:"Поставщик"; Accessible.name:"Поставщик" }
-            Entry { id:streamKey; visible:!driver.api; Layout.fillWidth:true; text:"main"; Accessible.name:"Поток" }
-            Note { objectName:"gamingStreamLocationHint"; text:driver.api ? driver.entry.hint
+            Note { visible:!driver.automaticTarget; text:"Код игры, идентификатор поставщика и поток из интерфейса игры" }
+            Entry { id:gameKey; objectName:"gamingStreamGame"; visible:!driver.automaticTarget; Layout.fillWidth:true; text:page.gameId; Accessible.name:"Код игры" }
+            Entry { id:providerKey; objectName:"gamingProducer"; visible:!driver.automaticTarget; Layout.fillWidth:true; placeholderText:"Поставщик"; Accessible.name:"Поставщик" }
+            Entry { id:streamKey; visible:!driver.automaticTarget; Layout.fillWidth:true; text:"main"; Accessible.name:"Поток" }
+            Note { objectName:"gamingStreamLocationHint"; text:driver.automaticTarget ? driver.entry.hint
                         : driver.entry.transport === "private" ? "Укажите до 8 потоков через запятую. HTTPS или HTTP на 127.0.0.1. Ключ задаётся в окружении Marvin."
                         : driver.entry.id === "journal" && gameKey.text === "steam:268500"
                             ? "Для Global Resistance укажите поставщика global_resistance и полный путь к Launch.log."
                             : "Полный путь к журналу JSONL или NDJSON. Marvin будет читать только этот файл." }
-            Entry { id:location; objectName:"gamingLocation"; visible:!driver.api; Layout.fillWidth:true; Accessible.name:"Адрес или путь" }
+            Entry { id:location; objectName:"gamingLocation"; visible:!driver.automaticTarget; Layout.fillWidth:true; Accessible.name:"Адрес или путь" }
             Action {
                 objectName:"gamingConnect"; text:"Разрешить сбор"; selected:true
-                enabled:!!driver.entry.id && (driver.api || !!(gameKey.text && providerKey.text && streamKey.text && location.text))
-                onClicked:page.issue("connect",{game_id:gameKey.text,producer:driver.api ? "" : providerKey.text,
-                    streams:driver.api ? driver.entry.streams : streamKey.text.split(",").map(s=>s.trim()),
-                    folder:driver.api ? "" : location.text,adapter:driver.entry.id})
+                enabled:!!driver.entry.id && (driver.automaticTarget || !!(gameKey.text && providerKey.text && streamKey.text && location.text))
+                onClicked:page.issue("connect",{game_id:gameKey.text,producer:driver.automaticTarget ? "" : providerKey.text,
+                    streams:driver.automaticTarget ? driver.entry.streams : streamKey.text.split(",").map(s=>s.trim()),
+                    folder:driver.automaticTarget ? "" : location.text,adapter:driver.entry.id})
             }
         }
         Repeater {
@@ -779,7 +825,7 @@ ColumnLayout {
                             RowLayout {
                                 required property var modelData
                                 Layout.fillWidth:true; spacing:8
-                                Note { text:modelData.subject; wrapMode:Text.WrapAnywhere; visible:line.modelData.producer !== "marvin_x4" }
+                                Note { text:modelData.subject; wrapMode:Text.WrapAnywhere; visible:line.modelData.producer !== "marvin_x4" && line.modelData.producer !== "yidhar" }
                                 Title { text:String(modelData.value)+" "+modelData.unit; color:Theme.blue; size:14; wrapMode:Text.WrapAnywhere }
                             }
                         }

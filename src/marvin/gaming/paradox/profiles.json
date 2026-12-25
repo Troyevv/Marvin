@@ -24,7 +24,7 @@
     "projection": "ck3", "records": []
   },
   {
-    "schema_version": 1, "game_id": "stellaris", "title": "Stellaris", "version": "1.1",
+    "schema_version": 1, "game_id": "stellaris", "title": "Stellaris", "version": "1.2",
     "app_id": 281990, "binaries": ["stellaris.exe"], "folder": "Documents",
     "root": ["Paradox Interactive", "Stellaris", "save games"], "save_depth": 2, "suffix": ".sav",
     "temporary": ["tmp", "temp", "partial", "backup"], "decoder": "jomini-v1", "compression": "auto",

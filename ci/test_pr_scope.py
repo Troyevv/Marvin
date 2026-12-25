@@ -17,7 +17,7 @@ class RoutingTests(unittest.TestCase):
     def test_gaming_runs_in_windows_runtime_and_follows_local_providers(self):
         for path in ("tests/test_steam.py", "tests/test_system_files.py"):
             self.assertIn("gaming", plan([path])["domains"])
-        for path in ("tests/test_gaming.py", "tests/test_gaming_platform.py", "tests/test_gaming_x4.py", "tests/gaming_measurements.py",
+        for path in ("tests/test_gaming.py", "tests/test_gaming_platform.py", "tests/test_gaming_x4.py", "tests/test_gaming_stellaris.py", "tests/gaming_measurements.py",
                      "tests/test_gaming_ui.py", "src/marvin/ui/qml/GamingPage.qml"):
             route = plan([path])
             self.assertEqual(route["domains"], ["gaming"])
@@ -25,9 +25,10 @@ class RoutingTests(unittest.TestCase):
             self.assertEqual(route["visuals"], ["gaming"] if path.endswith(("_ui.py", ".qml")) else [])
             self.assertEqual(route["package"], path.startswith("src/"))
             self.assertFalse(route["updater"])
-        self.assertEqual(DOMAIN_TESTS["gaming"], {"test_gaming", "test_gaming_ui", "test_gaming_platform", "test_gaming_x4"})
+        self.assertEqual(DOMAIN_TESTS["gaming"], {"test_gaming", "test_gaming_ui", "test_gaming_platform", "test_gaming_x4", "test_gaming_stellaris"})
         self.assertTrue(ordinary_analysis_case("test_gaming.GamingWire.test_partial_write_replacement_dedup_and_restart"))
         self.assertTrue(ordinary_analysis_case("test_gaming_platform.LiveWire.test_stream"))
+        self.assertTrue(ordinary_analysis_case("test_gaming_stellaris.StellarisWire.test_mcp_operations"))
         for path in ("src/marvin/gaming/descriptor.py", "src/marvin/gaming/x4.json",
                      "docs/integration/Marvin-Gaming/tools-v1.json"):
             self.assertTrue(plan([path])["full"], path)

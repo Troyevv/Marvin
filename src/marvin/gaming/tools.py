@@ -14,6 +14,7 @@ TOOLS = {
         m.Games,
         m.GamePage,
         "Discover installed and running games including games without adapters. Select an authorized source_id. "
+        "For live Stellaris use marvin_gaming_list_sources. Save entries describe file capabilities only. "
         "Running is independent of the selected snapshot. No save access is granted by discovery.",
     ),
     "gaming_get_source_status": (
@@ -105,7 +106,7 @@ def register_live(gateway, service):
             if point and not point.complete:
                 limits.append("partial")
             result = Result[output](data=data, meta=dict(source="gaming", source_time=None,
-                observed_at=point.observed if point else None, generated_at=now(),
+                observed_at=data.detail.observed if getattr(data, "detail", None) else point.observed if point else None, generated_at=now(),
                 revision=point.view_revision if point else None, completeness="partial" if limits else "complete",
                 limitations=limits))
             if len(result.model_dump_json().encode()) > 32768:
@@ -121,5 +122,10 @@ def register_live(gateway, service):
                         description=description + HELP)(handler)
 
     from marvin.gaming.protocol.actions import ACTIONS
-    for name, spec in (SPECS | ACTIONS).items():
-        install(name, *spec)
+    local_help = {
+        "list_sources": " For Stellaris use game_id=stellaris, kind=stellaris_live. If stale use gaming_list_games and saved views.",
+        "query_state": " Stellaris: stellaris.clock.v1, stellaris.balance.v1 (monthly flows), or stellaris={method:catalog} for on-demand reads/actions. detail.parts are JSON pointer maps.",
+        "prepare_action": " For Stellaris use effect=stellaris_command, subject=action name, arguments={params:{...}} per query_state describe.",
+    }
+    for name, (model, output, description) in (SPECS | ACTIONS).items():
+        install(name, model, output, description + local_help.get(name, ""))

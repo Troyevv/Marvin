@@ -17,7 +17,11 @@ from .domain import EFFECT, EFFECTS, Effect, Arguments, describe
 from .stream import Position, current
 
 
-class Discover(Select):
+class ActionSelect(Select):
+    scope: Key | None = Field(default=None, description="For a Stellaris game assistant turn use its active scope.")
+
+
+class Discover(ActionSelect):
     pass
 
 
@@ -34,7 +38,7 @@ class Offer(Model):
     expires_in_seconds: Literal[300] = 300
 
 
-class Prepare(Select):
+class Prepare(ActionSelect):
     effect: Key
     subject: Key
     value: Number | None = None
@@ -43,7 +47,7 @@ class Prepare(Select):
     idempotency_key: Key
 
 
-class Lookup(Select):
+class Lookup(ActionSelect):
     operation_id: Id
 
 
@@ -116,6 +120,9 @@ class Actions:
         registry.authorize(item, "collect")
         point = current(registry, item)
         step = decode(plan.steps[0])
+        if item.adapter == "stellaris_live":
+            registry.stellaris.authorize(item, point, plan, step)
+            return
         if item.adapter == "x4_live" and plan.steps[0].precondition:
             from .x4_guard import control
             if not point or registry.freshness(item, point)[1]:
@@ -146,15 +153,19 @@ class Actions:
         if isinstance(query, Prepare):
             typed = EFFECT.validate_python(query.model_dump(
                 include={"effect","subject","value","arguments"}, exclude_none=True))
+            reg.authorize(item, typed.effect)
+            if item.adapter == "stellaris_live":
+                reg.stellaris.validate(typed)
             step = GamingStep(effect=typed.effect, subject=typed.subject,
                               arguments_json=canonical(typed.model_dump()), description=describe(typed))
-            reg.authorize(item, step.effect)
 
             def build(oid, profile, expires):
                 point = current(reg, item)
                 if not point or not all(point.world()) or query.view_revision != point.view_revision:
                     raise ValueError("stale_target")
                 intent = step
+                if item.adapter == "stellaris_live":
+                    intent = reg.stellaris.intent(item, point, typed, step)
                 if item.adapter == "x4_live":
                     from .x4_guard import control
                     point, (proof, caption, summary) = control(reg, item, typed)
@@ -170,13 +181,15 @@ class Actions:
                     steps=(intent,), idempotency_key=query.idempotency_key)
 
             op = self.ops.prepare_provider("gaming_action", item.epoch + "." + query.idempotency_key,
-                                           query.model_dump(), build, epoch)
+                                           query.model_dump(exclude={"scope"}), build, epoch)
         else:
             op = self.ops.get(query.operation_id)
         if not isinstance(op.plan, GamingPlan) or self.inspect(op.plan) is not item:
             raise ValueError("permission_denied")
         receipt = None
-        if isinstance(query, Lookup) and op.state in ("needs_review", "succeeded") and item.permit.collect:
+        if item.adapter == "stellaris_live":
+            receipt = reg.stellaris.receipt(op)
+        elif isinstance(query, Lookup) and op.state in ("needs_review", "succeeded") and item.permit.collect:
             try:
                 receipt = asyncio.run(self.exchange(op.plan, "receipt", lambda: self.inspect(op.plan)))
             except (OSError, ValueError, httpx.HTTPError):
@@ -203,6 +216,8 @@ class Actions:
         return receipt
 
     def apply(self, plan, index, authorize):
+        if plan.steps[index].effect == "stellaris_command":
+            return self.host.connections.stellaris.apply(self.inspect(plan), plan, decode(plan.steps[index]), authorize)
         sent = False
 
         def guard():

@@ -431,6 +431,51 @@ class GamingWire(WireHarness):
                     self.assertEqual(path.read_bytes(), data)
                     self.assertEqual(source.counts["decode"], 1)
 
+    async def test_stellaris_automatic_history_and_no_bridge(self):
+        source = None
+        root = self.root / "stellaris" / "example"
+        root.mkdir(parents=True)
+        target = root / "autosave.sav"
+        registry = self.g.connections
+        registry.stellaris.connect = Mock(side_effect=ValueError("unsupported_version"))
+        live = await self.command("connect", adapter="stellaris_live")
+        await self.wait_for(lambda: registry.health.get(live["source_id"]) == "incompatible")
+        for date, expected in (("2210.01.01", 1), ("2211.01.01", 2), ("2209.01.01", 1)):
+            meta = f'version="Corona Borealis v4.6.2" date="{date}" '
+            state = meta + """
+            player={{country=0}} galaxy={name=alpha}
+            country={0={name={key=Test} owned_planets={7}
+                modules={standard_economy_module={resources={food=11}}}
+                budget={last_month={expenses={jobs={food=2} army={food=3} jobs={food=2}} balance={jobs={food=-2}}}}
+                traditions={discovery} active_policies={{policy=war selected=liberation}}
+                relations_manager={relation={owner=0 country=1 contact=yes}
+                                   relation={owner=0 country=2 communications=yes trust=9}}}
+                1={name={key=Hidden}} 2={name={key=Neighbour}}}
+            war={1={start_date="2205.03.01" attackers={{country=0}} defenders={{country=2}}}
+                 2={attackers={{country=2}} defenders={{country=1}}}}
+            """
+            previous = source.latest if source else None
+            target.write_bytes(archive(meta=meta, gamestate=state))
+            if source is None:
+                result = await self.command("allow", game_id="stellaris", folder=str(root.parent))
+                source = self.g.get(result["source_id"])
+            else:
+                await self.command("refresh", source_id=source.id)
+            await self.wait_for(lambda: source.latest and source.latest != previous and not source.task)
+            _, info, guard = self.g.assistant_context("stellaris.exe", 55)
+            self.assertEqual(info["source_type"], "save")
+            guard()
+            _, projection = self.g.repo.projection(source.id, info["snapshot_id"])
+            rows = projection["rows"]
+            self.assertEqual(len(rows["chronicle"]), expected)
+            self.assertEqual(rows["chronicle"][-1][0], date)
+            self.assertEqual(rows["deficits"], [["food", "-2", "11", 5, "jobs", "4"]])
+            self.assertEqual(rows["contacts"][0][1], "Neighbour")
+            self.assertNotIn("Hidden", str(rows))
+            self.assertEqual([r[3] for r in rows["wars"]], ["0", "2"])
+            self.assertEqual(rows["policies"], [["war", "liberation"]])
+            self.assertEqual(rows["traditions"], [["traditions", "discovery"]])
+
     async def test_campaign_boundary_and_existing_grant(self):
         source = await self.allow("stellaris")
         await self.registry.change("gaming", False)

@@ -9,6 +9,7 @@ from pydantic import Field
 from marvin.core.config import Model
 from marvin.mcp.dependencies import before_publication
 from .models import Id, Key
+from .stellaris import Inspect, Detail
 from .stream import Position, World, checkpoint
 from .domain import Entity, Event, Fact, RECORD
 
@@ -35,6 +36,7 @@ class Requested(Model):
 
 
 class Query(Select):
+    stellaris: Inspect | None = Field(None, description="Only query_state for stellaris_live. Start with {method:catalog}, then {method:describe,params:{name:get_planet_jobs}}. Use the returned schema.")
     scope: Key | None = Field(default=None, description="Opaque active game assistant turn. Use only with the indicated source and stream.")
     subject: Key | None = None
     schema_id: Id | None = None
@@ -99,6 +101,7 @@ class EventRow(Event, Provenance):
 
 
 class Page(Model):
+    detail: Detail | None = Field(None, exclude_if=lambda v: v is None)
     view: Literal["state.v1", "history.v1"]
     origin: Origin
     items: list[MetricRow | EntityRow | EventRow]
@@ -176,7 +179,11 @@ def execute(registry, query, *, delivery=True):
             items = (item,) if item and item.permit.external else ()
     scoped = getattr(query, "scope", None)
     if scoped:
-        guard_scope = getattr(getattr(registry, "x4", None), "scopes", {}).get(scoped)
+        if not isinstance(query, Query) and (not items or items[0].adapter != "stellaris_live"):
+            raise ValueError("permission_denied")
+        owner = "stellaris" if items and items[0].adapter == "stellaris_live" else "x4"
+        scopes = getattr(getattr(registry, owner, None), "scopes", {})
+        guard_scope = scopes.get(scoped)
         if not guard_scope or not items:
             raise ValueError("permission_denied")
         guard_scope(query)
@@ -185,7 +192,7 @@ def execute(registry, query, *, delivery=True):
 
     def guard():
         if scoped:
-            if registry.x4.scopes.get(scoped) is not guard_scope:
+            if scopes.get(scoped) is not guard_scope:
                 raise ValueError("permission_denied")
             guard_scope(query)
         if not registry.active or registry.access.generation(registry.grant) != generation:
@@ -210,6 +217,10 @@ def execute(registry, query, *, delivery=True):
     if isinstance(query, Refresh):
         registry.refresh(items[0])
         data = Requested(source_id=items[0].source)
+    elif isinstance(query, Query) and query.stellaris:
+        if isinstance(query, History) or item.adapter != "stellaris_live" or query.schema_id or query.subject:
+            raise ValueError("invalid_argument")
+        data = registry.stellaris.read(item, query, generation)
     elif isinstance(query, (Catalogue, Query)):
         with registry.lock:
             data = registry.store.run(select)

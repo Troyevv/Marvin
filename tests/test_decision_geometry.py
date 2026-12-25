@@ -111,6 +111,19 @@ def exercise(directory):
         QTest.qWait(300)
         assert w.size() == manual and scroll.property("contentHeight") > scroll.height()
         assert visual_item(w, "declineDecision").isVisible()
+        for theme in ("marvin", "covas"):
+            panel.preference("assistant", theme)
+            step = dict(effect="stellaris_command", caption="Отправить флот", summary="Сол · 17", arguments_json=json.dumps(
+                dict(arguments=dict(params=dict(fleet_id=17, system_id=8, queue=True)))))
+            panel.set_dialog(dict(kind="plan", plan=dict(action="gaming_action", game="stellaris",
+                             operation_id="abc", steps=[step], expires=1900000000)))
+            QTest.qWait(240)
+            target = visual_item(w, "stellarTarget")
+            assert target and target.isVisible() and target.property("value") == "Сол · 17"
+            for key, value in (("fleet_id", "17"), ("system_id", "8"), ("queue", "Да")):
+                arg = visual_item(w, "stellarArgument-" + key)
+                assert arg and arg.property("value") == value, (theme, key)
+            assert visual_item(w, "approveDecision").isVisible()
     finally:
         panel.close()
         app.quit()

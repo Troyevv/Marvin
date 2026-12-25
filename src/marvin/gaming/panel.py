@@ -7,6 +7,8 @@ from .read import capabilities, filtered, status
 
 
 def configure(service, cmd):
+    if cmd.action.startswith("stellaris_"):
+        return service.stellaris.command(service, cmd)
     if cmd.action.startswith("x4_"):
         messages = {"x4_session":"Сеанс изменился. Откройте список заново.",
                     "x4_build":"Нужна отдельная установка Steam X4 9.00 Hotfix 1 (27093066). Проверьте папку и манифест Steam.",
@@ -148,6 +150,8 @@ def command(service, cmd):
     if not game:
         return reply
     key = game["game_id"]
+    if key == "stellaris" and cmd.tab == 2:
+        reply["stellaris"] = service.stellaris.panel(service)
     if key == "x4" and cmd.tab != 1:
         reply["x4"] = service.x4.panel(cmd)
     reply["folders"] = service.proposals.get(key, [])[:16]
