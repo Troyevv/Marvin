@@ -14,7 +14,7 @@ ColumnLayout {
     readonly property bool directReady: !!panel.state.settings?.tunnel_id && !!panel.state.settings?.connect_at_start
     readonly property bool viaServer: !!catalogue.connected_mode
     readonly property bool showServer: viaServer || browsing
-    readonly property bool working: busy || !!catalogue.action
+    readonly property bool working: busy || !!catalogue.action || !!catalogue.joining
     property string query: ""
     property string device: ""
     property int page: 0
@@ -45,7 +45,7 @@ ColumnLayout {
     Connections {
         target: panel
         function onChanged() {
-            if (root.pairing || panel.state.server_generation === undefined ||
+            if ((root.pairing && !root.busy && !root.catalogue.joining) || panel.state.server_generation === undefined ||
                 panel.state.server_generation === root.catalogue.generation) return
             if (root.busy) root.deferred = true
             else root.read(false)
@@ -66,13 +66,14 @@ ColumnLayout {
             if (operation !== "server_catalogue" && operation !== "server_refresh") root.device = ""
             if (operation === "server_mode" || operation === "server_forget" || result.connected_mode)
                 root.browsing = false
+            const quick = root.pairing && (root.catalogue.joining || operation === "server_pair_quick")
             root.catalogue = result
             root.page = result.page
-            if (again && result.generation !== panel.state.server_generation && !root.pairing)
+            if (again && result.generation !== panel.state.server_generation && (!root.pairing || quick))
                 Qt.callLater(root.read, false)
-            if (operation === "server_pair_confirm" || operation === "server_forget") {
+            if (operation === "server_pair_confirm" || operation === "server_forget" || (quick && root.paired && !result.joining)) {
                 root.pairing = false
-                root.browsing = operation === "server_pair_confirm" && !root.viaServer
+                root.browsing = (quick || operation === "server_pair_confirm") && !root.viaServer
                 root.query = ""
             }
         }

@@ -92,6 +92,13 @@ class ServerPairBegin(RetryComponent):
     label: str = Field(min_length=1, max_length=48)
 
 
+class ServerPairQuick(RetryComponent):
+    op: Literal["server_pair_quick"]
+    label: str = Field(min_length=1, max_length=48)
+    invite: str = Field(default="", max_length=512, repr=False)
+    pin: str = Field(default="", max_length=64)
+
+
 class ServerMode(RetryComponent):
     op: Literal["server_mode"]
     mode: Literal["standalone", "server"]
@@ -550,6 +557,7 @@ Command = Annotated[
     | ServerMode
     | ServerRename
     | ServerPairBegin
+    | ServerPairQuick
     | ServerPairInspect
     | ServerPairConfirm
     | ServerCatalogue
