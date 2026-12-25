@@ -397,7 +397,8 @@ class FileAnalytics:
                     import win32api
                     if win32api.GetVolumeInformation(guard.binding.root.anchor)[4].upper() == "NTFS":
                         options["protected_roots"] = guard.prepare_historical()
-                if guard.check()["visibility"] == "unverified":
+                initial = guard.check()
+                if initial["visibility"] == "unverified" and initial.get("reason") != "namespace_pending":
                     raise ValueError("snapshot_visibility_unavailable")
                 # historical describes the block reader, not the token that opened it.
                 ordinary = True
@@ -409,7 +410,7 @@ class FileAnalytics:
                     ordinary = False
                 created = time.time()
                 native = self.native_factory(self.scope, request["selection"], directory=request["directory"],
-                                             workers=min(4, os.cpu_count() or 2),
+                                             workers=min(8 if requested and options else 4, os.cpu_count() or 2),
                                              memory_limit_bytes=budget, requested=requested, **options)
                 if options:
                     guard.verify_node = native.verify
@@ -822,6 +823,9 @@ class FileAnalytics:
         result["progress"]["mode"] = status["mode"]
         visibility = snapshot.guard.check()
         result.update(fresh=visibility["fresh"], visibility=visibility["visibility"])
+        if visibility.get("reason") == "namespace_pending" and status["state"] == "running":
+            result.update(reason="namespace_pending", progress=None, coverage=None, revision=0)
+            return result
         if visibility["visibility"] not in {"verified", "partial"}:
             result.update(reason=visibility["reason"], state="unverified", progress=None, coverage=None)
             return result

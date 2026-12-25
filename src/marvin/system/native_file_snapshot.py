@@ -130,7 +130,7 @@ def _relative(value):
     return value
 
 
-def _decode_page(raw, limit):
+def _decode_page(raw, limit, *, totals_only=False):
     if not _PAGE.size <= len(raw) <= _MAX_CAPACITY:
         raise ValueError("invalid_snapshot_page")
     size, abi, count, more, revision, total, next_offset = _PAGE.unpack_from(raw)
@@ -146,7 +146,9 @@ def _decode_page(raw, limit):
         end = offset + units * 2
         if flags & ~63 or category >= len(_CATEGORIES) or not 0 < units <= 32767 or end > len(raw):
             raise ValueError("invalid_snapshot_page")
-        path = _relative(bytes(raw[offset:end]).decode("utf-16le"))
+        # Descendants in a summary contribute counters only. Their names
+        # stay in the native tree and are verified there using node IDs.
+        path = None if totals_only else _relative(bytes(raw[offset:end]).decode("utf-16le"))
         offset = end
         result.append({
             "node_id": node, "parent_id": None if parent == _UNKNOWN else parent, "file_id": str((high << 64) | low), "path": path,
@@ -252,8 +254,12 @@ class NativeFileSnapshot:
         return self._page(kind, parent_id, revision, offset, limit, name_contains,
                           min_bytes, candidates_only, summary=True)
 
+    def summary_children(self, parent_id, revision, offset, limit):
+        return self._page("children", parent_id, revision, offset, limit, "", 0, False,
+                          summary=False, totals_only=True)
+
     def _page(self, kind, parent_id, revision, offset, limit, name_contains,
-              min_bytes, candidates_only, *, summary):
+              min_bytes, candidates_only, *, summary, totals_only=False):
         if kind not in _KINDS or type(limit) is not int or not 1 <= limit <= _MAX_ROWS:
             raise ValueError("invalid_snapshot_query")
         if any(type(x) is not int or not 0 <= x < _UNKNOWN for x in (parent_id, revision, offset)):
@@ -280,7 +286,8 @@ class NativeFileSnapshot:
             _error(code)
             if not _PAGE.size <= size.value <= len(self._buffer):
                 raise ValueError("invalid_snapshot_page")
-            result = _decode_page(memoryview(self._buffer).cast("B")[:size.value], limit)
+            result = _decode_page(memoryview(self._buffer).cast("B")[:size.value], limit,
+                                  totals_only=totals_only)
             if summary:
                 result["summary"] = self._summary(value)
                 if result["summary"]["revision"] != result["revision"] or value.node_id != parent_id:
