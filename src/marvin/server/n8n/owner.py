@@ -28,6 +28,7 @@ WATCH = ADMIN + "/dot"
 FAMILY = ADMIN + "/family"
 PATH = "/v1/owner/registration-approvals/"
 COOKIE = "__Host-marvin-owner"
+LOGIN_REQUIRED = "X-Marvin-Owner-Login-Required"
 LIFETIME = 30 * 86400
 ACTIONS = {"create": "Зарегистрировать", "update": "Обновить", "disable": "Отключить",
            "pause": "Приостановить чтение", "refresh": "Подтвердить совместимость и включить",
@@ -514,4 +515,10 @@ class Owner:
             code = safe_error(exc)
             message = ERRORS.get(code, "Проверьте вход и откройте заявку заново.")
             response = page("Действие недоступно", f"<p>{message}</p>", 403)
+        # A reviewer may outlive Core. Distinguish stale login from a rejected plan
+        # without replaying decisions or changing the direct owner's login flow.
+        if (response.status_code == 403 or request.method == "GET") and (token := request.cookies.get(COOKIE)):
+            with self.reg.ops.core.lock:
+                if self.session(token) is None:
+                    response.headers[LOGIN_REQUIRED] = "1"
         await response(scope, receive, send)

@@ -43,8 +43,14 @@ async function start() {
     statusLine.textContent = "Отпечаток ключа · " + keyId;
     const registration = document.getElementById("register");
     if (registration) {
-        registration.elements.point.value = pub;
-        registration.hidden = false;
+        const panel = registration.closest("details");
+        if (panel.dataset.trusted?.split(" ").includes(keyId)) {
+            panel.hidden = true;
+            statusLine.textContent = "Этот браузер уже привязан. Отпечаток ключа · " + keyId;
+        } else {
+            registration.elements.point.value = pub;
+            registration.hidden = false;
+        }
     }
     if (!approve || !message) return;
     approve.disabled = false;

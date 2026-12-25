@@ -101,6 +101,8 @@ def upgrade(record, info, *, staged=None, progress=None):
     require(not os.path.lexists(pending), "Проверьте незавершённое обновление")
     credentials = running_tunnel()
     before = identity()
+    review = "marvin-review.service"
+    restart_review = read("admin-local") and core.query("-p", "ActiveState", review) == "active"
     if credentials:
         core.ctl("stop", core.TUNNEL)
     try:
@@ -112,6 +114,11 @@ def upgrade(record, info, *, staged=None, progress=None):
         shell_slots(previous, release)
         checkpoint("start_core")
         core.ctl("start", core.SERVER)
+        if restart_review:
+            checkpoint("mobile")
+            core.ctl("restart", review)
+            if network := read("mobile-network"):
+                wait_mobile(lan_address(network))
         checkpoint("identity")
         require(identity() == before, "Изменились профиль или доступ")
         checkpoint("start_tunnel")
@@ -132,6 +139,8 @@ def upgrade(record, info, *, staged=None, progress=None):
                 shell_slots(release, previous)
         core.ctl("start", core.SERVER)
         resume_tunnel(credentials)
+        if restart_review:
+            core.ctl("restart", review)
         raise
 
 
