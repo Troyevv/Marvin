@@ -21,6 +21,10 @@ class SteamFinding(BaseModel):
     kind: Literal["deal", "interesting_update", "return_to_game", "store_recommendation"]
     title: str = Field(min_length=1, max_length=140)
     summary: str = Field(min_length=1, max_length=360)
+    app_id: int | None = Field(
+        None, strict=True, ge=1, le=4294967295, exclude_if=lambda value: value is None,
+        description="Required only for steam.research_requested. Copy the verified Steam Store AppID.",
+    )
 
 
 class InitiativeCorrelation(BaseModel):

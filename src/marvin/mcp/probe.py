@@ -228,7 +228,9 @@ def create_server(
         """Supply message_id, title, source and at least one of content_markdown or rich_response (version 1). Use notification for proactive delivery to an approved category with an expiry. For a significant event, pass initiative copied from event data plus rich_response. Requires dot_proactive, dot_notify and source access. Only one message per event; an identical retry returns its receipt. For a marvin.request.created answer, supply dot_request from its webhook and return the normal reply through the user's popup/history preference. A game_assistant answer goes only to the overlay after retrieving its invited frame. Do not mix delivery modes. Never include reply_token in display content.
         Optional finding requires a Steam initiative already read with dot_investigate_event, a rich_response and current source access.
         Use deal for prices, interesting_update for releases/news, return_to_game or store_recommendation for a supported conclusion.
-        The same receipt links one discovery. A different retry conflicts."""
+        For steam.research_requested, include finding with kind store_recommendation, app_id, title,
+        summary and cite https://store.steampowered.com/app/<appid>/ in rich_response. Omit app_id
+        for other events. The same receipt links one discovery. A different retry conflicts."""
         if finding and not initiative:
             raise ValueError("invalid_argument")
         if content_markdown is None and rich_response is None:
@@ -260,6 +262,25 @@ def create_server(
                 raise ValueError("invalid_argument")
             engine = requests.proactive
             row = await anyio.to_thread.run_sync(engine.service.store.run, engine.correlated, initiative)
+            research = row["kind"] == "steam.research_requested"
+            if research:
+                if (not finding or finding.kind != "store_recommendation" or not finding.app_id
+                        or f"https://store.steampowered.com/app/{finding.app_id}/" not in rich_response.model_dump_json()):
+                    raise ValueError("invalid_argument")
+            elif finding and finding.app_id is not None:
+                raise ValueError("invalid_argument")
+            elif row["provider"] == "steam" and row["investigated_at"] and not finding:
+                # Earlier clients may return the actual Dot report without
+                # repeating its text in the optional discovery field.
+                summary = content_markdown or next(
+                    (b.text for b in rich_response.blocks if b.type == "markdown"), title
+                )
+                if title.strip() and summary.strip():
+                    finding = SteamFinding(
+                        kind="deal" if row["kind"] in {"steam.discount_started", "steam.price_dropped"}
+                        else "interesting_update",
+                        title=title.strip()[:140], summary=summary.strip()[:360],
+                    )
             if finding:
                 if row["provider"] != "steam" or not row["investigated_at"]:
                     raise ValueError("permission_denied")
@@ -278,6 +299,8 @@ def create_server(
                 engine.notification_budget(db)
                 def bind_executor(dot_db):
                     event = engine.correlated(dot_db, initiative)
+                    if research:
+                        engine.discoveries.check_recommendation(dot_db, event, finding.app_id)
                     # Runs under the serialized Core insert. A failed insert may retry
                     # with another executor. Only a committed receipt makes it a report.
                     dot_db.execute("UPDATE significant_events SET executor_source=? WHERE id=?",

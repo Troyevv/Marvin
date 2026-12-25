@@ -163,7 +163,24 @@ def history(db, c, q, start, end, paginate, *, expand=False):
         if low
         else None
     )
-    items, cursor = paginate(points)
+    # The panel starts at the current price. Older pages are prepended in time
+    # order. Bound gap payloads too (a year of checks can exceed the IPC limit).
+    if expand:
+        items, cursor = paginate(points[::-1])
+        items.reverse()
+        if items:
+            # The signed cursor has already been checked by paginate.
+            offset = int(q.cursor.split(".")[0]) if q.cursor else 0
+            stop = len(spans) - offset
+            if cursor:
+                start = spans[stop - len(items)][0]
+            if offset:
+                end = spans[stop][0]
+            # A request starts after TTL and completes slightly later. Treat
+            # scheduler/HTTP jitter as contiguous only for drawing the chart.
+            spans = [(a, b + 300) for a, b in spans[stop - len(items):stop]]
+    else:
+        items, cursor = paginate(points)
     return m.History(
         country=country,
         currency=currency,

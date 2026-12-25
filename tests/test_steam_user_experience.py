@@ -52,6 +52,45 @@ class ExperienceTests(unittest.IsolatedAsyncioTestCase):
                 release.set()
                 await jobs.stop()
 
+    async def test_history_starts_with_newest_checks_and_keeps_real_gaps(self):
+        self.now -= 8 * sync.HOUR
+        for delta in (0, 7205, 14410, 28000):
+            self.apply("store", fixtures.store_item(), 620, delta)
+        from marvin.steam.models import utc
+        options = {"from": utc(self.now - 1).isoformat(), "to": utc(self.now + 28100).isoformat(),
+                   "app_id": 620, "limit": 2, "panel": {}}
+
+        async def page():
+            return await self.service.command(SteamRequest(
+                op="steam", action="view", target="steam_get_price_history", options=options))
+
+        latest = await page()
+        self.assertEqual(latest["data"]["points"][-1]["observed_at"],
+                         utc(self.now + 28000).isoformat().replace("+00:00", "Z"))
+        options["cursor"] = latest["next_cursor"]
+        earlier = await page()
+        self.assertIsNone(earlier["next_cursor"])
+        self.assertEqual(len(earlier["data"]["points"]), 2)
+        self.assertTrue(any(g["to"].startswith(utc(self.now + 28000).isoformat()[:19])
+                            for g in latest["data"]["gaps"]))
+
+    async def test_background_achievements_for_visible_owned_game_respect_grants(self):
+        self.c = self.service.connection = self.c.model_copy(update={"sealed": "test"})
+        self.service.visible_apps = (900, 620)
+        self.assertEqual(self.db.run(self.service.due, self.c, "library"), [("schema", 620)])
+        self.apply("schema", {"game": {"availableGameStats": {"achievements": [{"name": "a"}]}}}, 620)
+        self.assertEqual(self.db.run(self.service.due, self.c, "library"), [("progress", 620)])
+        self.access.configure({WISHLIST, NEWS})
+        self.assertEqual(self.db.run(self.service.due, self.c, "library"), [])
+
+    async def test_background_refreshes_older_games_without_opening_panel(self):
+        games = [dict(appid=800 + n, rtime_last_played=self.now - n) for n in range(6)]
+        self.apply("library", {"response": {"game_count": len(games), "games": games}})
+        self.apply("wishlist", {"response": {"items": [], "count": 0}})
+        for app in [620, 800, 801, 802, 803]:
+            self.db.run(sync.record, self.c, "news", app, time.time())
+        self.assertIn(("news", 804), self.db.run(self.service.due, self.c, "news"))
+
     async def test_price_priority_and_region_ttl(self):
         self.apply("wishlist", {"response": {"items": [dict(appid=620), dict(appid=621)]}}, delta=1)
         raw = fixtures.store_item(300000, 50)["620"]
