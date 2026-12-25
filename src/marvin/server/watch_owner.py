@@ -10,7 +10,7 @@ from .watch_sources import UNITS
 
 
 def panel(owner, token, fields, path):
-    from .n8n.owner import ADMIN, HEADERS, page
+    from .n8n.owner import HEADERS, page
 
     challenges = owner.session(token)
     if challenges is None:
@@ -117,7 +117,7 @@ def panel(owner, token, fields, path):
             body += "<p>Право чтения изменилось. Выключите наблюдение и заново выберите источники.</p>"
         body += '<details><summary>Изменить источники или отключить</summary><p>Подписка и локальная история сервера будут удалены.</p>'
         body += button("disable", "Отключить и сбросить", "danger") + "</details>"
-    response = page("Dot на сервере", body + f'</form><p><a href="{path}">Обновить</a> · <a href="{ADMIN}">Назад</a></p>')
+    response = page("Dot на сервере", body + "</form>", active=path)
     if refresh:
         response.headers["Refresh"] = "4"
     return response

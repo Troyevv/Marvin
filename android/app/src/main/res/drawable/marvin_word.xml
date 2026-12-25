@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="136dp" android:height="28dp" android:viewportWidth="340" android:viewportHeight="70">
+    <path android:strokeColor="#a6d4ff" android:strokeWidth="6" android:strokeAlpha="1" android:strokeLineJoin="bevel" android:pathData="M8 58V12H14L35 40L56 12H62V58" />
+    <path android:strokeColor="#a6d4ff" android:strokeWidth="6" android:strokeAlpha="1" android:strokeLineJoin="bevel" android:pathData="M77 58L96 12H105L124 58M84 42H117" />
+    <path android:strokeColor="#a6d4ff" android:strokeWidth="6" android:strokeAlpha="1" android:strokeLineJoin="bevel" android:pathData="M139 58V12H172L181 21V32L172 40H139M162 40L183 58" />
+    <path android:strokeColor="#a6d4ff" android:strokeWidth="6" android:strokeAlpha="1" android:strokeLineJoin="bevel" android:pathData="M196 12L217 58H225L246 12" />
+    <path android:strokeColor="#a6d4ff" android:strokeWidth="6" android:strokeAlpha="1" android:strokeLineJoin="bevel" android:pathData="M261 12V58" />
+    <path android:strokeColor="#a6d4ff" android:strokeWidth="6" android:strokeAlpha="1" android:strokeLineJoin="bevel" android:pathData="M279 58V12H285L326 58H332V12" />
+    <path android:strokeColor="#a6d4ff" android:strokeWidth="1.5" android:strokeAlpha=".45" android:strokeLineJoin="bevel" android:pathData="M8 65H62M139 65H183M279 65H332" />
+</vector>

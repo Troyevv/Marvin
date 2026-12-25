@@ -104,7 +104,7 @@ class UnifiedRoot(RootFixture):
             await self.post(proof, 403)
             self.assertEqual((self.folder / "count").read_text(), "once\n")
 
-    async def signed_session(self):
+    async def signed_session(self, *, renew=False):
         import re
         from base64 import b64decode, urlsafe_b64decode
         from cryptography.hazmat.primitives import hashes
@@ -112,17 +112,56 @@ class UnifiedRoot(RootFixture):
         from marvin.server.root_worker import RootGrant
 
         page = await self.browser.get(ADMIN)
-        packet = re.search('name="session" value="([^"]+)"', page.text)[1]
+        field = "renew" if renew else "session"
+        packet = re.search(f'name="{field}" value="([^"]+)"', page.text)[1]
         grant = RootGrant.model_validate_json(urlsafe_b64decode(packet))
-        trusted = await self.trusted.post("/review", data={"session": packet})
+        trusted = await self.trusted.post("/review", data={field: packet})
         self.assertEqual(trusted.status_code, 200, trusted.text)
-        self.assertIn("Подписать доступ с root на 2 часа", trusted.text)
+        self.assertIn("Подписать продление" if renew else "Подписать доступ с root на 2 часа", trusted.text)
         message = b64decode(re.search('data-message="([^"]+)"', trusted.text)[1])
         self.assertEqual(message, grant.message())
         private, kid = self.pc
         r, s = utils.decode_dss_signature(private.sign(message, ec.ECDSA(hashes.SHA256())))
         fields = dict(re.findall('name="([a-z_]+)" value="([^"]+)"', trusted.text))
         return dict(fields, choice="approve", key_id=kid, signature=f"{r:064x}{s:064x}")
+
+    async def test_renew_while_running_preserves_queue_and_rejects_replay(self):
+        async with self.peer() as self.admin:
+            await self.post(await self.signed_session())
+            original = self.shell.root_access[0].grant
+            first = await self.call(PREPARE, **self.script("touch started; sleep 2", "run"))
+            async with asyncio.timeout(5):
+                while not (self.folder / "started").exists():
+                    await asyncio.sleep(.02)
+            queued = await self.call(PREPARE, **self.script())
+            self.assertEqual(queued["approve_by"], original.expires)
+            await asyncio.sleep(1.05)
+            fields = await self.signed_session(renew=True)
+            stale = await self.signed_session(renew=True)
+            await self.post(fields)
+            renewed = self.shell.root_access[0].grant
+            self.assertEqual(original.session, renewed.session)
+            self.assertGreater(renewed.expires, original.expires)
+            self.assertLessEqual(renewed.expires, time.time() + 7200)
+            await self.post(fields, 403)
+            await self.post(stale, 403)
+            self.assertEqual((await self.wait(first))["exit_code"], 0)
+            self.assertEqual((await self.wait(queued))["state"], "succeeded")
+            later = await self.call(PREPARE, **self.script(key="later"))
+            self.assertEqual(later["approve_by"], renewed.expires)
+            self.assertEqual((await self.wait(later))["state"], "succeeded")
+            self.assertEqual((self.folder / "count").read_text(), "once\nonce\n")
+
+    async def test_renew_cannot_reopen_after_revoke_or_expiry(self):
+        for revoke in (True, False):
+            await self.post(await self.signed_session())
+            fields = await self.signed_session(renew=True)
+            if revoke:
+                await self.form("stop_root")
+            else:
+                self.shell.root_deadline = time.monotonic() - 1
+            await self.post(fields, 403)
+            self.assertFalse(self.shell.root_active())
 
     async def test_signed_session_from_closed_replay_and_revoke(self):
         await self.form("close")
@@ -240,7 +279,7 @@ class UnifiedRoot(RootFixture):
         import ssl
         import httpx
         from marvin.server.mobile import Mobile, TRUST
-        from marvin.server.n8n.owner import SESSION, COOKIE
+        from marvin.server.n8n.owner import SESSION, COOKIE, RENEW
 
         with patch.object(ssl, "create_default_context"):
             app = Mobile("192.168.9.9/24", b"x"*48, "ca", self.folder)
@@ -255,6 +294,14 @@ class UnifiedRoot(RootFixture):
         with patch.object(app, "backend", backend):
             async with httpx.AsyncClient(base_url=app.origin, transport=local, headers={"Origin": app.origin},
                                          cookies={TRUST: "phone"}) as phone:
+                home = await phone.get(ADMIN)
+                self.assertIn("Перейти к подписи", home.text)
+                self.assertNotIn("data-remaining=", home.text)
+                self.assertIn("Доверенные браузеры", home.text)
+                self.assertIn('data-pin="' + self.pc[1] + '"', home.text)
+                self.assertNotIn('name="session_id"', home.text)
+                self.assertNotIn('src="https://', home.text)
+                self.assertIn("img-src data:", home.headers["Content-Security-Policy"])
                 page = await phone.get(SESSION)
                 self.assertEqual(page.status_code, 200)
                 self.assertIn("Подписать доступ с root на 2 часа", page.text)
@@ -262,9 +309,18 @@ class UnifiedRoot(RootFixture):
                 await self.post(await self.signed_session())
                 page = await phone.get(SESSION)
                 self.assertIn("Остановить только root", page.text)
+                self.assertIn('data-remaining="', page.text)
+                self.assertIn(RENEW, page.text)
+                self.assertIn('role="timer"', page.text)
+                self.assertNotIn('name="session_id"', page.text)
+                renewal = await phone.get(RENEW)
+                self.assertIn("Подписать продление", renewal.text)
+                self.assertIn("Подпишите до", renewal.text)
+                self.assertNotIn("img-src data:", renewal.headers["Content-Security-Policy"])
                 token = re.search('name="csrf" value="([^"]+)"', page.text)[1]
                 self.assertEqual((await phone.post(SESSION, data=dict(csrf=token, revoke="root"))).status_code, 303)
                 self.assertFalse(self.shell.root_active())
+                self.assertIn("Сессия уже завершена", (await phone.get(RENEW)).text)
 
     async def test_mobile_session_from_pending_link(self):
         import re

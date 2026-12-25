@@ -18,12 +18,15 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from ..operations import OwnerDecision, RegistrationPlan, WorkflowPlan
 from ..shell import DURATIONS
+from ..owner_ui import layout
 from ..root_worker import Proof, Review, RootGrant, SignedGrant
 from .management import safe_error
 
 ADMIN = "/v1/owner/shell"
 ROOT = ADMIN + "/decision"
 SESSION = ADMIN + "/session"
+RENEW = SESSION + "/renew"
+STATUS = SESSION + "/status"
 WATCH = ADMIN + "/dot"
 FAMILY = ADMIN + "/family"
 PATH = "/v1/owner/registration-approvals/"
@@ -44,26 +47,10 @@ ERRORS = {
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "same-origin",
            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
-STYLE = """
-*{box-sizing:border-box}body{margin:0;background:#edf3f2;color:#1d2930;font:16px/1.5 system-ui}
-main{margin:5vh auto;padding:clamp(18px,4vw,36px);max-width:610px;background:white;border-radius:16px;
-overflow-wrap:anywhere}h1{font-size:1.6rem;line-height:1.25}h2{font-size:1rem;margin-bottom:0}
-header,b,a{color:#075f54}header{font-weight:700}p{margin:10px 0}ul{margin:4px 0;padding-left:22px}
-aside{background:#ddf2eb;padding:12px;border-radius:8px}small{color:#465961}
-button,input,select{font:inherit;padding:12px 16px;border:1px solid #075f54;border-radius:8px;
-background:white;color:#075f54;margin:8px 4px 0 0;cursor:pointer}
-input{width:100%;color:#1d2930}button.primary{background:#075f54;color:white;font-weight:600}
-button.danger{background:#99372b;border-color:#99372b}button:hover{box-shadow:0 0 0 2px #6dbbb1}
-button.logout{border:0;text-decoration:underline;padding-left:0}details{margin:12px 0}
-@media(max-width:640px){main{margin:12px}button{width:100%}}
-"""
 
 
-def page(title, body="", status=200):
-    return HTMLResponse(f'''<!doctype html><html lang="ru"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Marvin · {title}</title><style>{STYLE}</style><main><header>MARVIN SERVER</header>
-<h1>{title}</h1>{body}</main></html>''', status, headers=HEADERS)
+def page(title, body="", status=200, *, active=None):
+    return HTMLResponse(layout(title, body, active=active), status, headers=HEADERS)
 
 
 def derive(secret, salt):
@@ -247,13 +234,13 @@ class Owner:
             <button type="submit">Проверить скрипт</button></form>"""
         return ""
 
-    def offer(self, token):
+    def offer(self, token, *, renew=False):
         shell = self.shell
         challenges = self.session(token)
         if challenges is None or not shell.unified or not shell.review_origin:
             raise ValueError("permission_denied")
         shell.current_permission()
-        if shell.root_active():
+        if shell.root_active() != renew:
             return None
         pending = next((oid for oid in list(shell.connections)
                         if shell.ops.get(oid).state == "awaiting_approval"), None)
@@ -328,11 +315,12 @@ class Owner:
             shell.change_session(fields["choice"], int(fields["minutes"]))
             return RedirectResponse(self.origin + ADMIN, 303, headers=HEADERS)
         review = self.root_form(token)
-        if shell.unified and shell.review_origin and (grant := self.offer(token)):
+        renewing = shell.root_active()
+        if shell.unified and shell.review_origin and (grant := self.offer(token, renew=renewing)):
             packet = urlsafe_b64encode(grant.model_dump_json().encode()).decode()
             review += f"""<form method="post" action="{escape(shell.review_origin)}/review">
-            <input type="hidden" name="session" value="{packet}">
-            <button type="submit">Обычные команды и root на 2 часа…</button></form>"""
+            <input type="hidden" name="{'renew' if renewing else 'session'}" value="{packet}">
+            <button type="submit">{'Продлить автономную сессию' if renewing else 'Обычные команды и root на 2 часа…'}</button></form>"""
         nonce = secrets.token_urlsafe(32)
         if len(challenges) >= 8:
             challenges.pop(next(iter(challenges)))
@@ -387,7 +375,7 @@ class Owner:
         <form method="post"><input type="hidden" name="challenge" value="{nonce}">
         <p><label>{"Срок разового и временного доступа" if shell.unified else "Срок от текущего момента"} <select name="minutes">{options}</select></label></p>
         {actions}<br><button class="logout" name="choice" value="logout">Выйти из Marvin</button>
-        </form><a href="{ADMIN}">Обновить состояние</a><p><a href="{FAMILY}">Профили и устройства</a></p><p><a href="{WATCH}">Dot на сервере</a></p>""")
+        </form>""", active=ADMIN)
 
         if review:
             response.headers["Referrer-Policy"] = "strict-origin"
@@ -455,7 +443,7 @@ class Owner:
         try:
             match = re.fullmatch(PATH + "([0-9a-f]{32})", request.url.path)
             mobile = re.fullmatch(ADMIN + "/([0-9a-f]{32})", request.url.path)
-            session_page = request.url.path == SESSION and request.method == "GET"
+            session_page = request.url.path in (SESSION, RENEW, STATUS) and request.method == "GET"
             dashboard = request.url.path in (WATCH, FAMILY)
             shell_page = (dashboard or request.url.path == ADMIN or session_page or mobile and request.method == "GET") and self.shell is not None
             decision = (request.url.path == ROOT and self.shell is not None
@@ -490,10 +478,15 @@ class Owner:
                 raise ValueError("permission_denied")
             elif session_page:
                 with self.reg.ops.core.lock:
-                    grant = self.offer(token)
+                    if self.session(token) is None or not self.shell.unified or not self.shell.review_origin:
+                        raise ValueError("permission_denied")
+                    self.shell.current_permission()
+                    grant = None if request.url.path == STATUS else self.offer(token, renew=request.url.path == RENEW)
                     active = self.shell.root_access
                     data = dict(offer=grant.model_dump() if grant else None,
-                                until=active[0].grant.expires if active else None)
+                                until=active[0].grant.expires if active else None,
+                                now=time(), admin=self.shell.access.permanent["server_admin"].value,
+                                commands=bool(self.shell.session))
                     response = Response(json.dumps(data), media_type="application/json", headers=HEADERS)
             elif mobile:
                 with self.reg.ops.core.lock:

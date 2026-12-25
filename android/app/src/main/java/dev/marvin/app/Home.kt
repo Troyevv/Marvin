@@ -11,8 +11,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,7 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
@@ -42,6 +39,7 @@ class Home : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var feedback by mutableStateOf("")
     private var offer by mutableStateOf<Offer?>(null)
+    private var generation by mutableIntStateOf(0)
     private var expanded by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,30 +47,47 @@ class Home : ComponentActivity() {
         paired = prefs().contains("device")
         if (paired) resumeLink()
         setContent {
+            InstallPrompt(this)
             var amber by remember { mutableStateOf(prefs().getBoolean("amber", false)) }
-            val accent = if (amber) Color(0xffffb95b) else Color(0xff9dd0ff)
-            val background = if (amber) Color(0xff16120f) else Color(0xff0c131d)
-            val card = if (amber) Color(0xff251e18) else Color(0xff172332)
-            MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = background,
-                surface = background, surfaceVariant = card, onSurfaceVariant = Color(0xffdfebf6))) {
+            val accent = if (amber) Color(0xffffbc63) else Color(0xffa6d4ff)
+            val background = if (amber) Color(0xff110e0c) else Color(0xff0c131d)
+            val card = if (amber) Color(0xff281f18) else Color(0xff172332)
+            val ink = if (amber) Color(0xfffff1df) else Color(0xffedf5ff)
+            val toggle = {
+                amber = !amber
+                prefs().edit().putBoolean("amber", amber).apply()
+            }
+            MaterialTheme(colorScheme = darkColorScheme(primary = accent, onPrimary = background,
+                background = background, surfaceContainerHigh = card,
+                surface = background, onSurface = ink, onBackground = ink, surfaceVariant = card,
+                onSurfaceVariant = if (amber) Color(0xffd9c6b3) else Color(0xffbfd1e2))) {
                 Surface(Modifier.fillMaxSize()) {
-                    BoxWithConstraints(Modifier.safeDrawingPadding()) {
-                        val wide = maxWidth >= 740.dp
-                        Column(Modifier.align(Alignment.TopCenter).widthIn(max = 1024.dp).fillMaxWidth()
-                            .verticalScroll(rememberScrollState()).imePadding().padding(if (wide) 32.dp else 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Image(painterResource(if (amber) R.drawable.covas else R.drawable.marvin),
-                                    contentDescription = null, modifier = Modifier.size(32.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (amber) "COVAS" else "MARVIN", color = accent,
-                                    fontSize = 23.sp, letterSpacing = 3.sp, modifier = Modifier.weight(1f))
-                                TextButton(onClick = {
-                                    amber = !amber
-                                    prefs().edit().putBoolean("amber", amber).apply()
-                                }) { Text("Сменить тему") }
+                    Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                        if (paired) {
+                            val state by live.collectAsState()
+                            LaunchedEffect(state.online) {
+                                if (state.online && !isFinishing && !isDestroyed) guide.offer()
                             }
-                            if (paired) Dashboard(wide) else Pairing()
+                            Dashboard(amber, state, generation) {
+                                Text("Оформление", style = MaterialTheme.typography.titleLarge)
+                                OutlinedButton(onClick = toggle) {
+                                    Text(if (amber) "Сменить на MARVIN" else "Сменить на COVAS")
+                                }
+                                UpdatePanel(full = true)
+                                Settings()
+                            }
+                        } else {
+                            Column(Modifier.widthIn(max = 610.dp).fillMaxWidth()
+                                .verticalScroll(rememberScrollState()).imePadding().padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Brand(amber)
+                                    Spacer(Modifier.weight(1f))
+                                    TextButton(onClick = toggle) { Text("Сменить тему") }
+                                }
+                                UpdatePanel(full = false)
+                                Pairing()
+                            }
                         }
                     }
                 }
@@ -82,6 +97,8 @@ class Home : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Updates.check(applicationContext)
+        generation++
         battery = guide.status()
         paired = prefs().contains("device")
     }
@@ -195,48 +212,7 @@ class Home : ComponentActivity() {
     }
 
     @Composable
-    private fun Dashboard(wide: Boolean) {
-        val state by live.collectAsState()
-        LaunchedEffect(state.online) {
-            if (state.online && !isFinishing && !isDestroyed) guide.offer()
-        }
-        Text("Мои устройства", style = MaterialTheme.typography.headlineMedium)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Marvin Server · Общее", style = MaterialTheme.typography.titleLarge)
-                Text(state.status, color = if (state.online) Color(0xff82deb1) else Color(0xffffc684))
-                Text(prefs().getString("host", "") ?: "")
-            }
-        }
-        state.files?.let { FileExchange(it, state.peers) }
-        if (state.online) {
-            val groups = state.peers.map { it.owner }.distinct()
-            var filter by remember(groups) { mutableStateOf(state.peers.firstOrNull { it.self }?.owner) }
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                OutlinedButton(onClick = { menu = true }) { Text((filter ?: "Все устройства") + "  ▾") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    (listOf<String?>(null) + groups).forEach { group ->
-                        DropdownMenuItem(text = { Text(group ?: "Все устройства") },
-                            onClick = { filter = group; menu = false })
-                    }
-                }
-            }
-            state.peers.filter { filter == null || it.owner == filter }.chunked(if (wide) 2 else 1).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    row.forEach { peer ->
-                        Card(Modifier.weight(1f)) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(peer.name, style = MaterialTheme.typography.titleMedium)
-                                Text(peer.owner + if (peer.self) " · Это устройство" else "")
-                                Text(if (peer.online) "В сети" else "Нет связи",
-                                    color = if (peer.online) Color(0xff82deb1) else Color.LightGray)
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    private fun Settings() {
         Text("Работа в фоне", style = MaterialTheme.typography.titleLarge)
         Text(battery)
         OutlinedButton(onClick = { guide.show() }) { Text("Настроить работу в фоне") }

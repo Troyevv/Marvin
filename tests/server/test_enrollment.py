@@ -105,7 +105,10 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await http.post(private_link.JOIN, json=cancelled)).status_code, 403)
             view = submit("offer", value=group)
             grant = link.ticket
-            self.assertIn("<svg", view)
+            # Navigation icons are also SVG. Only the invitation contains a pairing QR.
+            qr = re.search(r'<div class="qr">(<svg\b.*?</svg>)</div>', view, re.S)
+            self.assertIsNotNone(qr)
+            self.assertIn(grant.invitation, view)
             self.assertIn(grant.code, view)
             self.assertIn(link.pin, view)
             import json
@@ -137,6 +140,10 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
             session = (await post("open", first)).json()["session"]
             self.assertEqual((await post("close", first, session)).status_code, 200)
             self.assertNotEqual((await post("open", str(uuid4()))).json()["session"], session)
-            self.assertNotIn("<svg", submit("forget", target=device))
+            forgotten = submit("forget", target=device)
+            self.assertNotIn(qr[1], forgotten)
+            self.assertNotIn('class="qr"', forgotten)
+            self.assertNotIn("marvin://pair/", forgotten)
+            self.assertNotIn(grant.invitation, forgotten)
             self.assertEqual((await http.get("/v1/device", headers=headers)).status_code, 403)
             self.assertEqual((await post("open", str(uuid4()))).status_code, 403)
