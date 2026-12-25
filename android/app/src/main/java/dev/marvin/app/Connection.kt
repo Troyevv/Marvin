@@ -31,7 +31,8 @@ internal fun Context.resumeLink() {
 
 class Boot : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) context.resumeLink()
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED)
+            context.resumeLink()
     }
 }
 
@@ -55,6 +56,13 @@ class Connection : Service() {
         last = "Подключаемся…"
         live.value = Live(last)
         startForeground(1, notice(last), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        main.post(object : Runnable {
+            override fun run() {
+                if (!active()) return
+                Updates.check(applicationContext)
+                main.postDelayed(this, 6 * 60 * 60 * 1000L)
+            }
+        })
         worker.execute {
             var delay = 1L
             while (active()) {

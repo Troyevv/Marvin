@@ -47,6 +47,7 @@ class Home : ComponentActivity() {
         paired = prefs().contains("device")
         if (paired) resumeLink()
         setContent {
+            InstallPrompt(this)
             var amber by remember { mutableStateOf(prefs().getBoolean("amber", false)) }
             val accent = if (amber) Color(0xffffbc63) else Color(0xffa6d4ff)
             val background = if (amber) Color(0xff110e0c) else Color(0xff0c131d)
@@ -72,6 +73,7 @@ class Home : ComponentActivity() {
                                 OutlinedButton(onClick = toggle) {
                                     Text(if (amber) "Сменить на MARVIN" else "Сменить на COVAS")
                                 }
+                                UpdatePanel(full = true)
                                 Settings()
                             }
                         } else {
@@ -83,6 +85,7 @@ class Home : ComponentActivity() {
                                     Spacer(Modifier.weight(1f))
                                     TextButton(onClick = toggle) { Text("Сменить тему") }
                                 }
+                                UpdatePanel(full = false)
                                 Pairing()
                             }
                         }
@@ -94,6 +97,7 @@ class Home : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Updates.check(applicationContext)
         generation++
         battery = guide.status()
         paired = prefs().contains("device")

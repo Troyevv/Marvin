@@ -259,7 +259,10 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
                             Spacer(Modifier.height(14.dp))
                         }
                         when (tab) {
-                            0 -> DeviceList(state, profile, wide)
+                            0 -> {
+                                UpdatePanel(full = false)
+                                DeviceList(state, profile, wide)
+                            }
                             1 -> Modules(generation, filesOn) { enabled ->
                                 filesOn = enabled
                                 prefs.edit().putBoolean(FILES, enabled).apply()

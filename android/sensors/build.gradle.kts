@@ -19,6 +19,13 @@ android {
         manifestPlaceholders["host"] = "dev.marvin.app"
     }
     buildTypes {
+        create("home") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            manifestPlaceholders["host"] = "dev.marvin.app.debug"
+        }
         debug {
             applicationIdSuffix = ".debug"
             manifestPlaceholders["host"] = "dev.marvin.app.debug"

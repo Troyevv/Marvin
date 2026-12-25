@@ -16,16 +16,33 @@ android {
         applicationId = "dev.marvin.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-preview"
+        testInstrumentationRunner = "dev.marvin.app.UpdateTest"
+        versionCode = 3
+        versionName = "0.2.1"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
+        create("home") {
+            // Keep the installed preview's package and local certificate on upgrade.
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
     sourceSets["main"].aidl.srcDir("../module-api")
     buildFeatures {
         compose = true
+        buildConfig = true
         aidl = true
+    }
+}
+
+// Exercise a lower installed version only on the isolated CI emulator.
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    if (providers.gradleProperty("updateTest").isPresent) {
+        variant.outputs.forEach { it.versionCode.set(2) }
     }
 }
 

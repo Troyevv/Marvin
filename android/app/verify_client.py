@@ -183,6 +183,33 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await self.modules(row.device_id, read)
         await self.transfer(row.device_id)
         old = devices.sessions[row.device_id]
+
+        # Leave a non-default grant and theme on the paired debug installation.
+        async def click(text, attribute="text"):
+            await asyncio.to_thread(lambda: tap(find(attribute, text, exact=True, package=APP)))
+
+        await click("Модули")
+        await click("Доступ к системе", "content-desc")
+        async with asyncio.timeout(25):
+            while len(old.tools) != 2:
+                await asyncio.sleep(.2)
+        installed = await asyncio.to_thread(adb, "install", "-r", "android/app/build/outputs/apk/home/app-home.apk")
+        self.assertIn("Success", installed)
+        # No launcher, no new invitation. MY_PACKAGE_REPLACED must restore the link.
+        status = await read("marvin_get_status", old)
+        self.assertEqual(status["device_id"], row.device_id)
+        self.assertEqual(len(devices.enrolled()), 1)
+        self.assertEqual(len(devices.sessions[row.device_id].tools), 2)
+        await asyncio.to_thread(open_app)
+        await click("Настройки")
+        await asyncio.to_thread(lambda: find("text", "Сменить на MARVIN", exact=True, package=APP))
+        await click("Модули")
+        await click("Доступ к системе", "content-desc")
+        async with asyncio.timeout(25):
+            while len(devices.sessions[row.device_id].tools) != 7:
+                await asyncio.sleep(.2)
+        await read("android_get_battery")
+        old = devices.sessions[row.device_id]
         await asyncio.to_thread(adb, "shell", "am", "force-stop", APP)
         await asyncio.to_thread(open_app)
         status = await read("marvin_get_status", old)
