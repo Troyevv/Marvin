@@ -67,6 +67,9 @@ async def serve(core, port, systemd, directory=None, provision=False, admin=None
 
             await stack.enter_async_context(metadata_listener(server.config.app))
             await stack.enter_async_context(link_listener(server.config.app))
+            if active_shell and active_shell.unified and (cidr := os.environ.get("MARVIN_DEVICE_NETWORK")):
+                from .private_link import managed
+                await stack.enter_async_context(managed(server.config.app.gateway.devices, cidr, admin / "devices"))
 
         def stop(*_):
             server.should_exit = True

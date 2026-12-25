@@ -17,7 +17,7 @@ import httpx
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
-from .n8n.owner import ADMIN, COOKIE, HEADERS, LIFETIME, ROOT, SESSION, WATCH, derive, page
+from .n8n.owner import ADMIN, COOKIE, FAMILY, HEADERS, LIFETIME, ROOT, SESSION, WATCH, derive, page
 from .root_review import render, review_page, session_page
 from .root_worker import Review, RootGrant
 
@@ -51,6 +51,8 @@ class Mobile:
             response = await http.request("GET" if data is None else "POST", "https://127.0.0.1:18445" + path,
                                           headers=headers, data=data,
                                           extensions={"sni_hostname": "admin.marvin.localhost"})
+        if path == FAMILY and data is not None and response.status_code == 200:
+            return response
         if response.status_code != (200 if data is None or data.get("choice") == "logout" else 303):
             raise ValueError("denied")
         return response
@@ -97,7 +99,7 @@ class Mobile:
         if (request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
                 or ip_address(request.client.host) not in self.network.network
                 or request.scope["query_string"] or request.scope["raw_path"] != path.encode()
-                or request.method not in ("GET", "POST") or not (oid or path in (ADMIN, ROOT, SESSION, WATCH))
+                or request.method not in ("GET", "POST") or not (oid or path in (ADMIN, ROOT, SESSION, WATCH, FAMILY))
                 or any(k in ("forwarded", "authorization", "x-real-ip") or k.startswith("x-forwarded-")
                        for k in request.headers)):
             raise ValueError("denied")
@@ -126,10 +128,10 @@ class Mobile:
             return page("Вход владельца", """<form method="post"><label>Секрет Marvin
             <input type="password" name="secret" required autocomplete="current-password"></label>
             <button class="primary">Открыть</button></form>""")
-        if path == WATCH:
+        if path in (WATCH, FAMILY):
             result = await self.backend(path, cookie, fields or None)
-            if fields:
-                return RedirectResponse(self.origin + WATCH, 303, headers=HEADERS)
+            if fields and result.status_code == 303:
+                return RedirectResponse(self.origin + path, 303, headers=HEADERS)
             headers = dict(HEADERS)
             if result.headers.get("Refresh") == "4":
                 headers["Refresh"] = "4"
@@ -194,7 +196,7 @@ class Mobile:
         pins = "".join(f'<form method="post"><input type="hidden" name="csrf" value="{csrf}"><code>{p.name}</code>'
                        f'<button name="remove" value="{p.name}">Отозвать ключ</button></form>'
                        for p in self.folder.iterdir() if re.fullmatch("[0-9a-f]{64}", p.name))
-        return render("Доверенные устройства", f'<p><a href="{WATCH}">Dot на сервере</a></p><p><a href="{SESSION}">Автономная сессия · 2 часа с root</a></p>' + register + pins + f"""
+        return render("Доверенные устройства", f'<p><a href="{FAMILY}">Профили и устройства</a></p><p><a href="{WATCH}">Dot на сервере</a></p><p><a href="{SESSION}">Автономная сессия · 2 часа с root</a></p>' + register + pins + f"""
             <form method="post"><input type="hidden" name="csrf" value="{csrf}">
             <button name="revoke" value="admin" class="danger">Отозвать стандартное администрирование</button>
             <button name="logout" value="yes">Выйти</button></form>""", self.origin)

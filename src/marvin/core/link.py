@@ -27,6 +27,7 @@ class Frame(Model):
     action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close", "heartbeat"]
     label: Label | None = None
     revision: Digest | None = None
+    known_catalogues: dict[DeviceID, Digest] | None = Field(default=None, max_length=256)
     events: list[str] = Field(default_factory=list, max_length=3)
     tools: list[dict] | None = Field(default=None, max_length=512)
     result: dict | None = None
