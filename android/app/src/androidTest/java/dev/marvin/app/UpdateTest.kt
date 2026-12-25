@@ -30,6 +30,27 @@ class UpdateTest : Instrumentation() {
             }
             check(checkFeed(2) == candidate)
             check(checkFeed(candidate.code) == null)
+            val future = "android-" + (candidate.code + 1) + "-v9.0.0"
+            val timeline = JSONArray(refs).put(obj("ref" to "refs/tags/$future")).toString()
+            fun withNewer(status: Int) = latestRelease(2) { url ->
+                when {
+                    url.contains("matching-refs") -> timeline
+                    url.endsWith(future) -> throw GitHubError(status)
+                    else -> release.toString()
+                }
+            }
+            check(withNewer(404) == candidate)
+            for (status in listOf(403, 429, 500, 503)) {
+                val error = runCatching { withNewer(status) }.exceptionOrNull()
+                check(error is GitHubError && error.status == status)
+            }
+            check(runCatching { latestRelease(2) { throw GitHubError(404) } }.isFailure)
+            release.put("assets", JSONArray())
+            check(runCatching { checkFeed(2) }.isFailure)
+            release.put("assets", JSONArray().put(asset))
+            asset.put("digest", candidate.hash)
+            check(runCatching { checkFeed(2) }.isFailure)
+            asset.put("digest", "sha256:" + candidate.hash)
             release.put("prerelease", true)
             check(checkFeed(2) == null)
             release.put("prerelease", false)

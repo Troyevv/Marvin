@@ -23,6 +23,8 @@ internal data class Release(val code: Int, val version: String, val size: Long, 
     val url get() = "https://github.com/$REPO/releases/download/$tag/Marvin-Android.apk"
 }
 
+internal class GitHubError(val status: Int) : IOException("GitHub HTTP $status")
+
 private fun <T> github(address: String, read: (InputStream) -> T): T {
     var url = URL(address)
     repeat(5) {
@@ -35,10 +37,10 @@ private fun <T> github(address: String, read: (InputStream) -> T): T {
             http.useCaches = false
             http.setRequestProperty("User-Agent", "Marvin-Android")
             http.setRequestProperty("Accept-Encoding", "identity")
-            when (http.responseCode) {
+            when (val status = http.responseCode) {
                 200 -> return http.inputStream.use(read)
                 301, 302, 303, 307, 308 -> url = URL(url, requireNotNull(http.getHeaderField("Location")))
-                else -> throw IOException("GitHub unavailable")
+                else -> throw GitHubError(status)
             }
         } finally {
             http.disconnect()
@@ -68,14 +70,20 @@ internal fun latestRelease(current: Int, get: (String) -> String = ::metadata): 
     for (tag in tags) {
         val code = tag.groupValues[1].toInt()
         if (code <= current) break
-        val data = JSONObject(get("$API/releases/tags/" + tag.value))
+        // Git tags may be visible before the corresponding release is published.
+        val data = try {
+            JSONObject(get("$API/releases/tags/" + tag.value))
+        } catch (e: GitHubError) {
+            if (e.status == 404) continue
+            throw e
+        }
         require(data.getString("tag_name") == tag.value)
         if (data.getBoolean("draft") || data.getBoolean("prerelease")) continue
         val assets = data.getJSONArray("assets")
         val item = (0 until assets.length()).map { assets.getJSONObject(it) }
             .single { it.getString("name") == "Marvin-Android.apk" }
         val release = Release(code, tag.groupValues[2], item.getLong("size"),
-            item.getString("digest").removePrefix("sha256:"))
+            item.getString("digest").also { require(it.startsWith("sha256:")) }.removePrefix("sha256:"))
         require(release.size in 1..(128L * 1024 * 1024) && release.hash.matches(Regex("[0-9a-f]{64}")))
         require(item.getString("browser_download_url") == release.url)
         return release
