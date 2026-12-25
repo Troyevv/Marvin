@@ -8,6 +8,7 @@ from pydantic import Field
 from marvin.core.config import Model
 from marvin.core.metadata import DeviceID, Digest, Label
 from marvin.core.storage import audit
+from . import measurements
 
 
 class Assignment(Model):
@@ -36,6 +37,7 @@ def change(db, generation, credentials, action, target, value):
     current = read(db)
     if current.generation != generation:
         raise ValueError("stale_revision")
+    previous = current.assignments
     current.assignments = {key: item for key, item in current.assignments.items()
                            if credentials.get(key) == item.credential}
     if action in ("create", "rename"):
@@ -60,6 +62,9 @@ def change(db, generation, credentials, action, target, value):
             raise ValueError("invalid_argument")
     else:
         raise ValueError("invalid_argument")
+    for device, entry in previous.items():
+        if current.assignments.get(device) != entry:
+            measurements.discard(db, device)
     current.generation += 1
     checked = Household.model_validate(current.model_dump())
     db.execute("INSERT OR REPLACE INTO local_preferences VALUES ('server.household', ?)",

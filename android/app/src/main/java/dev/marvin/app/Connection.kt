@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.Executors
 
 internal data class Live(val status: String, val peers: List<Peer> = emptyList(), val online: Boolean = false,
-                         val files: Transfers? = null)
+                         val files: Transfers? = null, val serverMetrics: org.json.JSONObject? = null)
 internal val live = MutableStateFlow(Live("Связь остановлена"))
 
 internal fun Context.resumeLink() {
@@ -70,7 +70,7 @@ class Connection : Service() {
                     val channel = Channel(this)
                     var transfers: Transfers? = null
                     try {
-                        channel.run(::active) { peers, files, offer ->
+                        channel.run(::active) { peers, files, offer, serverMetrics ->
                             delay = 1L
                             if (files) {
                                 if (transfers == null || transfers?.closed == true) transfers = Transfers(this, channel)
@@ -79,7 +79,7 @@ class Connection : Service() {
                                 transfers?.close()
                                 transfers = null
                             }
-                            publish(Live("Сервер на связи", peers, true, transfers))
+                            publish(Live("Сервер на связи", peers, true, transfers, serverMetrics))
                         }
                     } finally {
                         transfers?.close()

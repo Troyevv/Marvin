@@ -144,7 +144,7 @@ private fun DeviceList(state: Live, profile: String, wide: Boolean) {
     val prefs = context.prefs()
     var laptops by remember { mutableStateOf(prefs.getStringSet("laptops", emptySet()).orEmpty()) }
     val group = filter?.takeIf { it in groups || it == "Общее" }
-    val server = Peer("Marvin Server", "Общее", state.online, false, "server", false, "server", null)
+    val server = Peer("Marvin Server", "Общее", state.online, false, "server", false, "server", null, state.serverMetrics)
     val rows = state.peers + server
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Heading("Устройства")
@@ -195,11 +195,13 @@ private fun DeviceList(state: Live, profile: String, wide: Boolean) {
                 }
                 Column(Modifier.weight(1f)) {
                     Tile(icon, peer.name, status, peer.online && !peer.self, { chosen = peer.id }) {
-                        if (peer.self && battery in 0..100 && !wide) {
+                        val power = if (peer.self) battery else peer.metrics?.takeIf { it.optBoolean("fresh") }
+                            ?.optJSONObject("latest")?.optInt("battery", -1) ?: -1
+                        if (power in 0..100 && !wide) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(painterResource(R.drawable.ic_battery_high), null,
                                     Modifier.size(21.dp), tint = mint)
-                                Text(" $battery%", style = MaterialTheme.typography.bodyMedium)
+                                Text(" $power%", style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                         Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.size(19.dp), tint = c.primary)
@@ -214,6 +216,7 @@ private fun DeviceList(state: Live, profile: String, wide: Boolean) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(peer.owner)
                 Text(if (peer.online) "В сети" else "Нет связи")
+                peer.metrics?.let { Measurements(it) }
                 if (peer == server) Text(context.prefs().getString("host", "").orEmpty())
                 else {
                     if (peer.kind == "windows") {

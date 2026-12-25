@@ -226,6 +226,8 @@ def _invalidate(db, mode, checksum, grants, digest, device_id):
     # Historical credentials cannot re-admit a device revoked after this backup.
     db.execute("DELETE FROM local_preferences WHERE name IN ('server.enrollment','server.device_network')")
     db.execute("UPDATE operation_steps SET state='observed_unknown' WHERE state='intent'")
+    from . import measurements
+    measurements.discard(db)
     invalidate_restored_jobs(db)
     # Even a consistent historical pair cannot prove continuity of later executions.
     db.execute("INSERT OR REPLACE INTO local_preferences VALUES (?,?)", (history.HOLD, checksum))

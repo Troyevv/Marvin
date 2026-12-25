@@ -71,6 +71,7 @@ jobs:
           name: android-screens
           path: |
             marvin-home.png
+            marvin-measurements.png
             android-modules.png
             covas-home.png
             covas-narrow.png

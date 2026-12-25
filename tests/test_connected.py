@@ -238,6 +238,36 @@ class Connected(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(client.connected_mode)
         self.assertFalse((client.path / "connected").exists())
 
+    async def test_device_measurements_opt_in_and_permission_loss(self):
+        from marvin.system.monitor_tools import device_measurement
+
+        client = self.manager.catalogue
+        link = Link(None, self.pair(client), client.key, client.instance, self.gateway)
+        link.session = str(uuid4())
+        monitor = SimpleNamespace(settings={}, permission=lambda name: 7, network_epoch=6,
+                                  reading=lambda: dict(measuredAt=55, ram=20, cpu=0, netRx=9, interfaces={"secret": 1}))
+        module = SimpleNamespace(check=Mock(return_value=4), monitor=monitor)
+        self.gateway.device_measurement = lambda due: device_measurement(module, due)
+        sent = []
+        async def catalogue():
+            return [dict(name="system_get_current_load")]
+        async def exchange(action, **fields):
+            sent.append(fields)
+            return dict(devices=[], measurement_generation=2, measurement_minute=12)
+        link.catalogue, link.exchange = catalogue, exchange
+        await link.announce("poll")
+        self.assertNotIn("measurement_generation", sent[-1])
+        link.measurements = True
+        await link.announce("poll")
+        await link.announce("poll")
+        self.assertEqual(sent[-1]["measurement"].model_dump(exclude_none=True),
+                         dict(observed=55, ram=20, cpu=0))
+        await link.announce("poll")
+        self.assertNotIn("measurement", sent[-1])
+        module.check.side_effect = ValueError("permission_denied")
+        await link.announce("poll")
+        self.assertTrue(sent[-1]["withdraw_measurements"])
+
     async def test_catalogue_reuse_is_per_device_and_session(self):
         client = self.manager.catalogue
         invite = self.pair(client)

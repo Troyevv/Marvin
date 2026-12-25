@@ -85,6 +85,57 @@ class Devices(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(checked.json()["verified"])
         return dict(device_id=device, tool_name=STATUS, expected_revision=rev, arguments={}), session
 
+    async def test_signed_measurement_and_separate_profile_history(self):
+        import time
+        from marvin.server import household
+        from marvin.server.addressed import METHODS
+        from jsonschema import Draft202012Validator
+
+        await self.app.status()
+        store = self.app.gateway.devices.store
+        credentials = {row.device_id: row.digest for row in self.rows}
+        store.run(household.change, 0, credentials, "create", "", "One")
+        profile, = store.run(household.read).profiles
+        device = self.rows[0].device_id
+        store.run(household.change, 1, credentials, "assign", device, profile)
+        tools = [dict(name=name, read=True, grant="read", schema={}, description="Read")
+                 for name in (STATUS, "system_get_current_load")]
+        args, session = await self.attach(0, tools)
+        moment = time.time()
+        response = await self.post(0, "poll", session, 3, revision=args["expected_revision"],
+                                   measurement_generation=2, measurement=dict(observed=moment, cpu=31.5),
+                                   result={"file_transfer": 1})
+        data = response.raise_for_status().json()
+        self.assertTrue(data["devices"][0]["files"])
+        self.assertEqual(data["metrics"][device]["latest"]["cpu"], 31.5)
+        self.assertNotIn("metrics", data["devices"][0])
+        target = dict(device_id=device, profile_id=profile)
+        for method in ("get_device_status", "get_device_history"):
+            fields = {} if method.endswith("status") else dict(start=moment-60, end=moment+60)
+            model, _ = METHODS["marvin_" + method]
+            example = dict(target, **fields)
+            Draft202012Validator(model.model_json_schema()).validate(example)
+            model.model_validate(example)
+            denied = await self.route(method, device_id=device, **fields)
+            self.assertEqual(denied.structuredContent["code"], "permission_denied")
+            result = await self.route(method, **example)
+            self.assertFalse(result.isError, result)
+            reply = result.structuredContent
+            if fields:
+                self.assertEqual([s["cpu"] for s in reply["samples"]], [31.5])
+            else:
+                self.assertNotIn("samples", reply)
+                self.assertNotIn("trend", reply)
+                self.assertTrue(reply["fresh"])
+        self.assertTrue((await self.route("get_device_status", **target, start=moment)).isError)
+        await self.post(0, "close", session, 4)
+        offline = await self.route("get_device_status", **target)
+        self.assertEqual(offline.structuredContent["reason"], "offline")
+        self.assertEqual(offline.structuredContent["latest"]["observed"], moment)
+        store.run(household.change, 2, credentials, "assign", device, "shared")
+        empty = await self.route("get_device_history", device_id=device, start=moment-60, end=moment+60)
+        self.assertEqual(empty.structuredContent["samples"], [])
+
     async def test_stable_discovery_and_correct_device_image(self):
         import asyncio
         from marvin.server.shell import admin_session

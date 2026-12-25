@@ -30,6 +30,25 @@ def filename(name):
     return name
 
 
+class Measurement(Model):
+    observed: float = Field(ge=0, le=253402300799)
+    battery: float | None = Field(None, ge=0, le=100)
+    charging: bool | None = None
+    ram: float | None = Field(None, ge=0, le=100)
+    cpu: float | None = Field(None, ge=0, le=100)
+    gpu: float | None = Field(None, ge=0, le=100)
+    disk: float | None = Field(None, ge=0, le=100)
+    battery_c: float | None = Field(None, ge=-80, le=250)
+    cpu_c: float | None = Field(None, ge=-80, le=250)
+    gpu_c: float | None = Field(None, ge=-80, le=250)
+    cpu_c_observed: float | None = Field(None, ge=0, le=253402300799)
+    disk_read_bps: float | None = Field(None, ge=0, le=1e15)
+    disk_write_bps: float | None = Field(None, ge=0, le=1e15)
+    rx_bps: float | None = Field(None, ge=0, le=1e15)
+    tx_bps: float | None = Field(None, ge=0, le=1e15)
+    network: Literal["wifi", "mobile", "vpn", "other", "offline"] | None = None
+
+
 class Frame(Model):
     version: Literal[1, 2] = 2
     server: DeviceID
@@ -41,6 +60,9 @@ class Frame(Model):
     action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close", "heartbeat", "files"]
     label: Label | None = None
     revision: Digest | None = None
+    measurement_generation: int | None = Field(None, ge=0)
+    measurement: Measurement | None = None
+    withdraw_measurements: bool | None = None
     known_catalogues: dict[DeviceID, Digest] | None = Field(default=None, max_length=256)
     events: list[str] = Field(default_factory=list, max_length=3)
     tools: list[dict] | None = Field(default=None, max_length=512)

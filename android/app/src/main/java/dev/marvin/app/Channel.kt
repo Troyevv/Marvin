@@ -16,7 +16,8 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 internal data class Peer(val name: String, val owner: String, val online: Boolean, val self: Boolean,
-                         val id: String, val files: Boolean, val kind: String, val toolCount: Int?)
+                         val id: String, val files: Boolean, val kind: String, val toolCount: Int?,
+                         val metrics: JSONObject? = null)
 
 internal class Channel(private val context: Context) {
     private val prefs = context.prefs()
@@ -29,6 +30,11 @@ internal class Channel(private val context: Context) {
     private var fileSequence = 0
     @Volatile private var session = ""
     private var revision = ""
+    private var measurements = false
+    private var generation = 0L
+    private var minute = -1L
+    private var sent = -1L
+    private var metrics = JSONObject()
     private val known = JSONObject()
     private val core = linkedMapOf(
         "marvin_get_status" to "Read Android device connection status",
@@ -77,6 +83,21 @@ internal class Channel(private val context: Context) {
         if (session.isNotEmpty()) frame.put("session", session)
         if (action == "check" || changed) frame.put("tools", tools).put("revision", revision)
         if (action == "poll") frame.put("revision", revision).put("known_catalogues", known)
+        if (action == "poll" && measurements) {
+            frame.put("measurement_generation", generation)
+            if (minute != sent && prefs.getBoolean(SYSTEM, true)) {
+                val sample = runCatching { sample() }.getOrNull()
+                if (sample != null && prefs.getBoolean(SYSTEM, true) && prefs.getBoolean("enabled", false)) {
+                    frame.put("measurement", sample)
+                    sent = minute
+                }
+            }
+            if (!prefs.getBoolean(SYSTEM, true)) {
+                frame.remove("measurement")
+                frame.put("withdraw_measurements", true)
+                sent = -1
+            }
+        }
         if (result != null) frame.put("result", result)
         val raw = frame.toString().toByteArray()
         val (body, mac) = target.post("link", raw, mapOf("X-Marvin-Proof" to Keys.sign(device, raw),
@@ -127,6 +148,31 @@ internal class Channel(private val context: Context) {
         else -> error("unsupported tool")
     }
 
+    private fun sample(): JSONObject {
+        val result = obj("observed" to System.currentTimeMillis() / 1000.0)
+        val power = read("android_get_battery")
+        if (!power.isNull("percent")) result.put("battery", power.getDouble("percent"))
+            .put("charging", power.getBoolean("charging"))
+        val temp = power.optDouble("temperature_c")
+        if (temp in -80.0..250.0) result.put("battery_c", temp)
+        val ram = read("android_get_system_load")
+        val total = ram.getLong("memory_bytes")
+        val available = ram.getLong("available_bytes")
+        if (total > 0 && available in 0..total) result.put("ram", 100.0 * (total - available) / total)
+        val storage = read("android_get_storage")
+        val capacity = storage.getLong("capacity_bytes")
+        val used = storage.getLong("used_bytes")
+        if (capacity > 0 && used in 0..capacity) result.put("disk", 100.0 * used / capacity)
+        val network = read("android_get_network")
+        return result.put("network", when {
+            !network.getBoolean("connected") -> "offline"
+            network.getBoolean("vpn") -> "vpn"
+            network.getBoolean("wifi") -> "wifi"
+            network.getBoolean("cellular") -> "mobile"
+            else -> "other"
+        })
+    }
+
     private fun respond(call: JSONObject, probe: Boolean = false): JSONObject {
         val result = obj("request_id" to call.getString("request_id"))
         val name = call.getString("name")
@@ -157,9 +203,10 @@ internal class Channel(private val context: Context) {
         return exchange("files", data).getJSONObject("transfer")
     }
 
-    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?) -> Unit) {
+    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?) -> Unit) {
         val hello = exchange("open")
         check(hello.getBoolean("addressed"))
+        measurements = hello.optInt("measurements") == 1
         val supportsFiles = hello.optInt("file_transfer") == 1
         catalogue()
         val probe = exchange("check").getJSONObject("call")
@@ -173,6 +220,11 @@ internal class Channel(private val context: Context) {
                 exchange("reply", respond(call))
                 continue
             }
+            if (measurements) {
+                generation = reply.getLong("measurement_generation")
+                minute = reply.getLong("measurement_minute")
+                metrics = reply.optJSONObject("metrics") ?: metrics
+            }
             val rows = reply.getJSONArray("devices")
             val owners = reply.getJSONObject("profiles")
             known.keys().asSequence().toList().forEach { known.remove(it) }
@@ -182,9 +234,11 @@ internal class Channel(private val context: Context) {
                 if (row.has("catalogue_revision")) known.put(peer, row.getString("catalogue_revision"))
                 val owner = if (row.optBoolean("shared")) "Общее" else owners.optString(row.optString("profile_id"), "Без профиля")
                 Peer(row.getString("label"), owner, row.getBoolean("online"), peer == device, peer, row.optBoolean("files"),
-                    row.optString("kind"), if (row.isNull("tools")) null else row.getInt("tools"))
+                    row.optString("kind"), if (row.isNull("tools")) null else row.getInt("tools"),
+                    metrics.optJSONObject(peer))
             }
-            update(peers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"))
+            update(peers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"),
+                metrics.optJSONObject(target.server))
         }
         exchange("close")
     }

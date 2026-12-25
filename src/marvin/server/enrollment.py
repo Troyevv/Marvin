@@ -13,6 +13,7 @@ from marvin.core.config import Model
 from marvin.core.link import encode
 from marvin.core.metadata import DeviceID, Digest, Label, checked_key
 from marvin.core.storage import audit
+from . import measurements
 
 
 def public_key(value):
@@ -98,6 +99,7 @@ def forget(db, device, digest):
     remaining = [row for row in peers if not (row.device_id == device and row.digest == digest)]
     if len(remaining) == len(peers):
         raise ValueError("stale_revision")
+    measurements.discard(db, device)
     save(db, remaining)
     audit(db, "device.unpaired", device)
 
