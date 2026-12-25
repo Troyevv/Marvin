@@ -24,6 +24,8 @@ from marvin.core.file_plan import (
 from . import atomic_text, cleanup_batch, recycling
 from .file_tree import tree_plan
 from .file_scope import (
+    FileTargetDenied,
+    check_add_file,
     file_info,
     stream_identity,
     open_file,
@@ -176,6 +178,7 @@ class FileOperations:
                 raise ValueError("invalid_argument")
             if method == "create_text":
                 absent(path)
+                check_add_file(path.parent)
                 before = None
             else:
                 before = file_info(path)
@@ -192,6 +195,31 @@ class FileOperations:
                 content_hash=digest(data) if writes else None,
                 bytes=len(data) if writes else before.size,
             ), data
+
+    def change_steps(self, change, root, token, scan, index):
+        try:
+            if not scan and change.method in ("copy", "move", "delete", "recycle"):
+                with self.scope.pinned(change.path, token) as path:
+                    directory = stat.S_ISDIR(path.lstat().st_mode)
+                if directory:
+                    return tree_plan(self.scope, change, token)
+            step, data = self.build_step(change, token)
+        except FileTargetDenied as exc:
+            exc.index = index
+            raise
+        except PermissionError as exc:
+            denied = FileTargetDenied("filesystem")
+            denied.index = index
+            raise denied from exc
+        except FileNotFoundError as exc:
+            raise ValueError("stale_target") from exc
+        if scan:
+            if self.analysis is None or step.before is None:
+                raise ValueError("source_unavailable")
+            self.analysis.candidate(scan, token, change.path, step.before)
+            if not temp_provider(root / change.path, step.before.modified_ns / 1e9, time.time()):
+                raise ValueError("stale_target")
+        return [(step, data)]
 
     @ordinary_access()
     def prepare(
@@ -256,32 +284,10 @@ class FileOperations:
                         )
                     items = [(s, None) for s in first]
             else:
-                for change in changes:
-                    if not scan and change.method in (
-                        "copy",
-                        "move",
-                        "delete",
-                        "recycle",
-                    ):
-                        with self.scope.pinned(change.path, token) as path:
-                            directory = stat.S_ISDIR(path.lstat().st_mode)
-                        if directory:
-                            items.extend(tree_plan(self.scope, change, token))
-                            if len(items) > 32:
-                                raise ValueError("queue_full")
-                            continue
-                    step, data = self.build_step(change, token)
-                    if scan:
-                        if self.analysis is None or step.before is None:
-                            raise ValueError("source_unavailable")
-                        self.analysis.candidate(scan, token, change.path, step.before)
-                        if not temp_provider(
-                            root / change.path,
-                            step.before.modified_ns / 1e9,
-                            time.time(),
-                        ):
-                            raise ValueError("stale_target")
-                    items.append((step, data))
+                for index, change in enumerate(changes):
+                    items.extend(self.change_steps(change, root, token, scan, index))
+                    if len(items) > 32:
+                        raise ValueError("queue_full")
             return self.save_plan(items, root, token, oid, profile, expires, key)
 
         fingerprint = [
@@ -389,10 +395,13 @@ class FileOperations:
         # Distinguish failures before the first external effect from uncertain post-effect outcomes.
         started = False
 
-        def effect():
+        def mark_started():
             nonlocal started
-            authorize()
             started = True
+
+        def effect():
+            authorize()
+            mark_started()
 
         outcome, detail, after, estimated = "applied", None, None, 0
         baseline = free(plan.scope)
@@ -452,7 +461,9 @@ class FileOperations:
                     authorize()
                     if create:
                         absent(path)
-                        effect()
+                        # CREATE_NEW can fail before creating anything. Mark the effect
+                        # immediately on acquiring the handle, before further checks.
+                        authorize()
                     if step.method == "replace_text":
                         stream, transaction = stack.enter_context(
                             atomic_text.source_file(path)
@@ -462,6 +473,7 @@ class FileOperations:
                             open_file(
                                 path,
                                 create=create,
+                                on_created=mark_started,
                                 write=create,
                                 shell=shell,
                                 delete_access=step.method in ("delete", "move"),
@@ -577,6 +589,8 @@ class FileOperations:
             )
             if code in (32, 33) and not started:
                 outcome, detail = "skipped", "locked"
+            elif not started and isinstance(exc, PermissionError):
+                outcome, detail = "skipped", "filesystem_access_denied"
             elif (
                 not started
                 and isinstance(exc, (ValueError, OSError))

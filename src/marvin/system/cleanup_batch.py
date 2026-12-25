@@ -279,6 +279,8 @@ def execute(files, plan, authorize):
                     "skipped",
                     "locked"
                     if code in (32, 33)
+                    else "filesystem_access_denied"
+                    if isinstance(exc, PermissionError)
                     else "stale_target"
                     if str(exc) == "stale_target"
                     else "unavailable",

@@ -730,6 +730,84 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse((self.root / dest).exists())
         self.assertEqual((self.root / "a.txt").read_text(encoding="utf8"), "данные")
 
+    @unittest.skipUnless(os.name == "nt", "requires Windows FILE_ADD_FILE")
+    async def test_mcp_creation_denied_before_approval_and_after_acl_change(self):
+        import win32security as security
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+
+        gateway = Gateway("review", probe=self.files.module.probe)
+        file_tools.register(gateway, self.files)
+        folder = self.root / "restricted"
+        folder.mkdir()
+        path = folder / "test.txt"
+        change = Change(method="create_text", path="restricted/test.txt", text="sample")
+        planned = self.plan(change)
+        flags = security.DACL_SECURITY_INFORMATION
+        original = security.GetFileSecurity(str(folder), flags)
+        acl = security.ACL()
+        everyone = security.CreateWellKnownSid(security.WinWorldSid, None)
+        acl.AddAccessDeniedAce(security.ACL_REVISION, 0x02, everyone)  # FILE_ADD_FILE
+        acl.AddAccessAllowedAce(security.ACL_REVISION, 0x1200a9, everyone)  # read and traverse
+        try:
+            security.SetNamedSecurityInfo(str(folder), security.SE_FILE_OBJECT,
+                flags | security.PROTECTED_DACL_SECURITY_INFORMATION, None, None, acl, None)
+            done = self.run_plan(planned)
+            self.assertEqual((done.state, done.steps), ("failed", ["skipped"]))
+            report = await gateway.call_tool("system_get_file_report", dict(operation_id=done.plan.operation_id))
+            self.assertEqual(report[1]["data"][0]["reason"], "filesystem_access_denied")
+            denied = await gateway.call_tool("system_prepare_file_changes",
+                dict(changes=[change.model_dump()], idempotency_key="new"))
+            self.assertEqual(denied.structuredContent["code"], "permission_denied")
+            self.assertIn("FILE_ADD_FILE", denied.structuredContent["message"])
+            self.assertNotIn("restricted", str(denied))
+            self.assertFalse(path.exists())
+            self.assertIsNone(self.ops.pending())
+        finally:
+            security.SetNamedSecurityInfo(str(folder), security.SE_FILE_OBJECT, flags,
+                None, None, original.GetSecurityDescriptorDacl(), None)
+
+    def test_created_file_still_needs_review_if_write_fails(self):
+        created = self.root / "created.txt"
+        op = self.plan(Change(method="create_text", path=created.name, text="new"))
+        with patch("marvin.system.file_operations.os.fsync", side_effect=PermissionError()):
+            done = self.run_plan(op)
+        self.assertTrue(created.exists())
+        self.assertEqual(done.state, "needs_review")
+        self.assertEqual(self.files.operations.report(done)[0]["outcome"], "error")
+
+    async def test_mcp_delete_denial_identifies_change_without_disclosing_paths(self):
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+
+        gateway = Gateway("review", probe=self.files.module.probe)
+        file_tools.register(gateway, self.files)
+        good = self.root / "regular.txt"
+        good.write_bytes(b"keep")
+        (self.root / ".private").write_bytes(b"hidden")
+        folder = self.root / "folder"
+        folder.mkdir()
+        (folder / ".private").write_bytes(b"hidden")
+        alias = self.root / "alias"
+        alias.write_bytes(b"linked")
+        os.link(alias, self.root / "other")
+        for path, reason in ((".private", "защищает"), ("folder", "защищает"), ("alias", "жёстких")):
+            args = dict(idempotency_key="test", scope_id=self.files.scope.selection,
+                        changes=[dict(method="delete", path=good.name), dict(method="recycle", path=path)])
+            reply = await gateway.call_tool("system_prepare_file_changes", args)
+            self.assertEqual(reply.structuredContent["code"], "permission_denied")
+            message = reply.structuredContent["message"]
+            self.assertIn("changes[1]", message)
+            self.assertIn(reason, message)
+            self.assertNotIn(path, message)
+            self.assertNotIn(good.name, message)
+            self.assertIsNone(self.ops.pending())
+        self.access.configure(self.grants - {"operations"})
+        denied = await gateway.call_tool("system_prepare_file_changes", args)
+        self.assertEqual(denied.structuredContent["code"], "permission_denied")
+        self.assertNotIn("changes[1]", denied.structuredContent["message"])
+        self.assertEqual(good.read_bytes(), b"keep")
+
     def test_partial_stale_no_replay_and_updated_rollback(self):
         a, b = self.root / "a.txt", self.root / "b.txt"
         a.write_text("before")
@@ -829,6 +907,42 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(data["plan"]["elevation"])
                 self.assertTrue(old.exists())
                 self.ops.decide(data["plan"]["operation_id"], data["digest"], False)
+
+    async def test_mcp_cleanup_stays_in_scan_scope_when_default_differs(self):
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+
+        gateway = Gateway("analysis", probe=self.files.module.probe)
+        file_tools.register(gateway, self.files)
+        scope = self.files.scope
+        selected = scope.selection
+        other = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        default = scope.select(other)
+        (other / "old.tmp").write_bytes(b"keep this one")
+        target = self.root / "old.tmp"
+        target.write_bytes(b"temp")
+        os.utime(target, (time.time() - 9 * 86400,) * 2)
+        with self.temporary_provider():
+            scan = await self.completed_scan(scope_id=selected)
+            for mode, paths in (("temporary", ["old.tmp"]), ("all_scan_candidates", [])):
+                args = dict(mode=mode, paths=paths, scan_id=scan, idempotency_key=mode)
+                wrong = await gateway.call_tool("system_prepare_cleanup", dict(args, scope_id=default))
+                self.assertEqual(wrong.structuredContent["code"], "permission_denied")
+                reply = await gateway.call_tool("system_prepare_cleanup", args)
+                self.assertIsInstance(reply, tuple, str(reply))
+                data = reply[1]["data"]
+                self.assertEqual(data["state"], "awaiting_approval")
+                self.assertEqual(data["plan"]["selection"], selected)
+                self.assertEqual(data["plan"]["steps"][0]["bytes"], 4)
+                retry = await gateway.call_tool("system_prepare_cleanup", dict(args, scope_id=selected))
+                self.assertEqual(retry[1]["data"]["digest"], data["digest"])
+                self.ops.decide(data["plan"]["operation_id"], data["digest"], False)
+            scope.revoke(selected)
+            denied = await gateway.call_tool("system_prepare_cleanup", args)
+            self.assertEqual(denied.structuredContent["code"], "permission_denied")
+        self.assertEqual(scope.selection, default)
+        self.assertEqual(target.read_bytes(), b"temp")
+        self.assertEqual((other / "old.tmp").read_bytes(), b"keep this one")
 
     async def test_scan_cleanup_and_exclusions(self):
         old = self.root / "old.tmp"

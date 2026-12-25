@@ -3,7 +3,7 @@
 import stat
 
 from marvin.core.file_plan import FileStep
-from .file_scope import file_info, is_link, stamp
+from .file_scope import FileTargetDenied, file_info, is_link, stamp
 
 
 def tree_plan(scope, change, token):
@@ -55,15 +55,15 @@ def tree_plan(scope, change, token):
             # The limit applies during enumeration, including a directory with many entries.
             children = []
             for item in folder.iterdir():
-                if len(children) >= 32 or scope.blocked(item):
-                    raise ValueError(
-                        "permission_denied" if scope.blocked(item) else "queue_full"
-                    )
+                if scope.blocked(item):
+                    raise FileTargetDenied("protected")
+                if len(children) >= 32:
+                    raise ValueError("queue_full")
                 children.append(item)
             for item in sorted(children):
                 info = item.lstat()
                 if is_link(info) or info.st_dev != original.device:
-                    raise ValueError("permission_denied")
+                    raise FileTargetDenied("link_or_special")
                 if stat.S_ISDIR(info.st_mode):
                     visit(item)
                 else:

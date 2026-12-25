@@ -195,7 +195,7 @@ class FileAnalytics:
                 raise ValueError("snapshot_visibility_unavailable")
 
     def external_access(self, identifier, selection):
-        """Check the scan before Operations even considers an idempotency hit."""
+        """Validate before an idempotency hit and bind cleanup to the scan's exact scope."""
         with self.pin(identifier, selection, completed=True) as (snapshot, plan):
             self._external_authority(plan, snapshot)
             ticket = snapshot.guard.begin()
@@ -209,6 +209,7 @@ class FileAnalytics:
                     raise ValueError("snapshot_visibility_unavailable") from None
             if not snapshot.guard.end(ticket):
                 raise ValueError("snapshot_visibility_unavailable")
+            return plan["selection"]
 
     def _idle_expired(self, snapshot):
         return (time.monotonic() - snapshot.accessed >= self.IDLE_SECONDS

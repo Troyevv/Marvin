@@ -25,6 +25,14 @@ class ArgumentIssue(ValueError):
         self.field, self.reason = field, reason
 
 
+class PermissionIssue(ValueError):
+    """Public guidance for an access boundary other than the local grant switch."""
+
+    def __init__(self, message):
+        super().__init__("permission_denied")
+        self.message = message
+
+
 class Failure(BaseModel):
     schema_version: str = "1"
     status: str = "error"
@@ -407,7 +415,11 @@ class Gateway(FastMCP):
             code = "source_unavailable"
             cause = exc
             problem = ""
+            guidance = None
             while cause is not None:
+                if isinstance(cause, PermissionIssue):
+                    code, guidance = "permission_denied", cause.message
+                    break
                 if isinstance(cause, ArgumentIssue):
                     problem = f" {cause.field} ({cause.reason})."
                     code = "invalid_argument"
@@ -440,7 +452,7 @@ class Gateway(FastMCP):
                 and code != "busy"
             ):
                 await asyncio.to_thread(self.dot.record, "tool." + code, name)
-            error = Failure(request_id=request_id, code=code, message=self.errors[code] + problem)
+            error = Failure(request_id=request_id, code=code, message=guidance or self.errors[code] + problem)
             if self.device_id is not None:
                 error = ServerFailure(**error.model_dump(), device_id=self.device_id)
             return error.as_result()
