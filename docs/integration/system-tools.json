@@ -3836,6 +3836,19 @@
                 "title": "Schema Version",
                 "type": "integer"
               },
+              "snapshot_reused": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "True if this request joined another request's running or completed scan. False for the original request, including retries with the same key. Null without a snapshot.",
+                "title": "Snapshot Reused"
+              },
               "created_at": {
                 "anyOf": [
                   {

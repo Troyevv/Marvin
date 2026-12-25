@@ -621,6 +621,124 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(reply, tuple, str(reply))
         return reply[1]["data"]
 
+    async def test_mcp_analysis_scope_paths_direct_and_via_server_link(self):
+        from marvin.core.link import revision
+        from marvin.desktop.link import Link
+
+        gateway = self.gateway()
+        invite = SimpleNamespace(client=SimpleNamespace(device_id=str(uuid4())),
+                                 device_id=str(uuid4()), link_token="test")
+        link = Link(None, invite, None, str(uuid4()), gateway)
+        link.session = str(uuid4())
+        catalogue = await link.catalogue()
+        rev = revision(catalogue, link.session)
+        request = "system_request_file_analysis"
+
+        async def call(forwarded, name, **args):
+            if not args.pop("use_default", False):
+                args["scope_id"] = self.selection
+            if forwarded:
+                # The Desktop end checks the advertised JSON schema before dispatch.
+                frame = await link.execute(dict(name=name, arguments=args, device_id=link.device,
+                                                request_id=uuid4().hex, revision=rev), lambda: True)
+                return frame["reply"]["structuredContent"]
+            result = await gateway.call_tool(name, args)
+            return result[1] if isinstance(result, tuple) else result.structuredContent
+
+        for forwarded in (False, True):
+            with patch.object(self.jobs, "submit_provider", wraps=self.jobs.submit_provider) as submit:
+                # With no scope_id the root is selected locally, never by directory.
+                error = await call(forwarded, request, use_default=True, directory="D:\\",
+                                   admission="immediate", refresh=False, idempotency_key=uuid4().hex)
+                self.assertEqual(error["code"], "invalid_argument")
+                self.assertIn('directory="."', error["message"])
+                for path in ("D:", "D:\\", "D:/private", "D:private", "\\private", r"\\host\private",
+                             "..", r"alpha\..\private", "alpha/../private"):
+                    with self.subTest(path=path, forwarded=forwarded):
+                        error = await call(forwarded, request, directory=path, idempotency_key=uuid4().hex)
+                        self.assertEqual(error["code"], "invalid_argument")
+                        for hint in ('directory="."', "scope_id", "system_list_file_scopes"):
+                            self.assertIn(hint, error["message"])
+                        self.assertNotIn(path, error["message"])
+                submit.assert_not_called()
+            for args in ({}, {"use_default": True}, {"directory": "."}, {"directory": "alpha"}):
+                reply = await call(forwarded, request, idempotency_key=uuid4().hex, **args)
+                self.assertEqual(reply["data"]["directory"], args.get("directory", "."))
+            for name, args in (("system_scan_disk", dict(idempotency_key=uuid4().hex)),
+                               ("system_get_file_analysis", dict(request_id=reply["data"]["request_id"]))):
+                error = await call(forwarded, name, directory="D:\\", **args)
+                self.assertEqual(error["code"], "invalid_argument")
+                self.assertIn('directory="."', error["message"])
+        for tool in catalogue:
+            if tool["name"] in (request, "system_get_file_analysis", "system_scan_disk"):
+                field = tool["schema"]["properties"]["directory"]
+                self.assertIn("scope_id", field["description"])
+                self.assertIn(".", field["examples"])
+
+    async def test_mcp_new_scan_after_changes_and_idempotent_refresh(self):
+        gateway = self.gateway()
+        request = "system_request_file_analysis"
+        first = await self.complete(local=True)
+        original = self.snapshot(first)
+        alias = await self.complete("reuse")
+        shared = await self.read_mcp(gateway, request_id=alias, view="files")
+        self.assertEqual(shared["snapshot_id"], original.identifier)
+        self.assertTrue(shared["snapshot_reused"])
+        original.guard.fresh = False
+        (self.root / "new.bin").write_bytes(b"x" * 256)
+        pending = await self.read_mcp(gateway, request, idempotency_key="after-write", refresh=False)
+        self.assertEqual(pending["state"], "queued")
+        identifier = await self.run_one()
+        page = await self.read_mcp(gateway, request_id=identifier, view="files", limit=1)
+        self.assertFalse(page["snapshot_reused"])
+        self.assertNotEqual(page["snapshot_id"], original.identifier)
+        self.assertEqual((page["items"][0]["path"], page["items"][0]["logical_bytes"]), ("new.bin", 256))
+        forced = await self.read_mcp(gateway, request, idempotency_key="manual", refresh=True)
+        self.assertEqual(await self.run_one(), forced["request_id"])
+        retry = await self.read_mcp(gateway, request, idempotency_key="manual", refresh=True)
+        self.assertEqual(forced["request_id"], retry["request_id"])
+        self.assertNotEqual(page["snapshot_id"], retry["snapshot_id"])
+        self.assertEqual(len(self.native), 3)
+
+    async def test_two_ntfs_volumes_keep_all_visible_files_and_sizes(self):
+        class Volume(OrdinaryNTFS):
+            volume_snapshot = True
+
+            def status(self):
+                return dict(super().status(), inaccessible_directories=1, visibility_excluded=1)
+
+        self.next_types.extend([Volume, Volume, Volume])
+        gateway = self.gateway()
+        other = self.files.scope.select(self.root / "beta")
+        first = await self.complete(local=True)
+        original = self.snapshot(first)
+        original.native.nodes[0].update(complete=False, partial=True)
+        second = await self.analysis.submit(".", "other", other, force=True)
+        self.assertEqual(await self.run_one(), second)
+        self.assertFalse(original.native.closed)
+        self.assertEqual(self.snapshot(second).native.limit,
+                         self.analysis.TARGET_BYTES - original.native.status()["memory_bytes"])
+        self.assertEqual(self.analysis.report(second, other)["summary"]["file_count"], 1)
+        local = self.analysis.report(first, self.selection, kind="files")
+        params = dict(request_id=first, scope_id=self.selection, view="files", limit=1)
+        files = []
+        while True:
+            result = (await gateway.call_tool("system_get_file_analysis", params))[1]
+            self.assertIn("inaccessible_directories", result["meta"]["limitations"])
+            self.assertNotIn("completed", result["meta"]["limitations"])
+            page = result["data"]
+            self.assertEqual(page["summary"]["logical_bytes"], local["summary"]["logical_bytes"])
+            files.extend(page["items"])
+            if page.get("next_offset") is None:
+                break
+            params.update(offset=page["next_offset"], revision=page["revision"])
+        self.assertEqual([(r["path"], r["logical_bytes"]) for r in files],
+                         [(r["path"], r["logical_bytes"]) for r in local["items"]])
+        self.assertEqual(len(files), 3)
+        await self.complete("replace", force=True)
+        self.assertTrue(original.native.closed)
+        self.assertFalse(self.snapshot(second).native.closed)
+
     async def test_mcp_ordinary_ntfs_request_discovery_reuse_and_dot(self):
         gateway = self.gateway()
         self.next_types.append(OrdinaryNTFS)

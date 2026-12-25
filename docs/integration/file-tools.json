@@ -2,7 +2,7 @@
   "tools": {
     "system_scan_disk": {
       "name": "system_scan_disk",
-      "description": "Compatibility name for immediate on-demand native analysis. Requires jobs and the separate\n        system_file_analysis permission. No per-call dialog with an effective grant.\n        Use task_id as request_id in system_get_file_analysis or scan_id in system_find_files.",
+      "description": "Compatibility name for immediate on-demand native analysis. Requires jobs and the separate\n        system_file_analysis permission. No per-call dialog with an effective grant.\n        Pick scope_id from system_list_file_scopes. Omit directory or use \".\" for the root.\n        For a subfolder pass a relative directory, never a drive letter or absolute path.\n        Use task_id as request_id in system_get_file_analysis or scan_id in system_find_files.",
       "inputSchema": {
         "properties": {
           "idempotency_key": {
@@ -12,6 +12,11 @@
           },
           "directory": {
             "default": ".",
+            "description": "Relative to scope_id from system_list_file_scopes. Use \".\" for its root or a subfolder such as \"Downloads\". Never pass a drive letter, an absolute path or a parent traversal.",
+            "examples": [
+              ".",
+              "Downloads"
+            ],
             "maxLength": 2048,
             "minLength": 1,
             "title": "Directory",
@@ -28,6 +33,7 @@
               }
             ],
             "default": null,
+            "description": "Use the id returned by system_list_file_scopes for the desired drive or folder. Omit only to use the locally selected default scope.",
             "title": "Scope Id"
           }
         },
@@ -518,6 +524,19 @@
                 "default": 3,
                 "title": "Schema Version",
                 "type": "integer"
+              },
+              "snapshot_reused": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "True if this request joined another request's running or completed scan. False for the original request, including retries with the same key. Null without a snapshot.",
+                "title": "Snapshot Reused"
               },
               "created_at": {
                 "anyOf": [
@@ -8840,7 +8859,7 @@
     },
     "system_request_file_analysis": {
       "name": "system_request_file_analysis",
-      "description": "Request a complete ordinary-token native RAM analysis of an approved folder/drive.\n        Immediate admission requires system_file_analysis in addition to metadata and jobs;\n        an effective standing grant requires no separate confirmation. when_idle waits for local\n        inactivity, no fullscreen app and acceptable load. Client assertions of user origin are\n        not accepted. Leave refresh=false to reuse a covering ordinary scan or snapshot, including\n        one created in the panel. Check fresh and the scan interval. Only request refresh=true\n        for a deliberate new scan with a new key. Active scans are shared. Results expire after\n        30 idle minutes, eviction, release or session end. Elevated snapshots are local only.\n        Read progress/results with system_get_file_analysis; cancel with system_cancel_file_analysis.\n        This grants no permission to read content or change files.",
+      "description": "Request a complete ordinary-token native RAM analysis of an approved folder/drive.\n        For a whole drive, get its id from system_list_file_scopes, pass it as scope_id\n        and omit directory or use directory=\".\". Without scope_id the local default is used.\n        directory must be relative to that scope. Never pass a drive letter or absolute path.\n        Immediate admission requires system_file_analysis in addition to metadata and jobs;\n        an effective standing grant requires no separate confirmation. when_idle waits for local\n        inactivity, no fullscreen app and acceptable load. Client assertions of user origin are\n        not accepted. For cleanup or a new analysis use refresh=true with a new idempotency_key.\n        Repeating a key retrieves that request. Active scans are shared. With refresh=false an\n        immediate request skips a known stale completed scan of the same root. A subfolder may\n        reuse a historical parent. Check snapshot_reused and the scan interval. Results expire after\n        30 idle minutes, eviction, release or session end. Elevated snapshots are local only.\n        Read progress/results with system_get_file_analysis; cancel with system_cancel_file_analysis.\n        This grants no permission to read content or change files.",
       "inputSchema": {
         "properties": {
           "idempotency_key": {
@@ -8859,10 +8878,16 @@
               }
             ],
             "default": null,
+            "description": "Use the id returned by system_list_file_scopes for the desired drive or folder. Omit only to use the locally selected default scope.",
             "title": "Scope Id"
           },
           "directory": {
             "default": ".",
+            "description": "Relative to scope_id from system_list_file_scopes. Use \".\" for its root or a subfolder such as \"Downloads\". Never pass a drive letter, an absolute path or a parent traversal.",
+            "examples": [
+              ".",
+              "Downloads"
+            ],
             "maxLength": 2048,
             "minLength": 1,
             "title": "Directory",
@@ -8879,6 +8904,7 @@
           },
           "refresh": {
             "default": false,
+            "description": "For a new scan use true with a NEW idempotency_key. Retry the same key only for the same request. False allows reuse. Active scans are shared.",
             "title": "Refresh",
             "type": "boolean"
           }
@@ -9062,7 +9088,7 @@
     },
     "system_get_file_analysis": {
       "name": "system_get_file_analysis",
-      "description": "Read a bounded v3 page and native subtree summary from the shared session snapshot.\n        Requires system_file_metadata. Pass the request_id from a request, a Dot completion or\n        system_get_file_index. This never scans. directory is scope-relative and must stay within\n        the request. Use children for a tree, files for recursive search by name_contains,\n        min_bytes or candidates_only, directories for folder sizes. Follow next_offset with the\n        same filters and revision. Restart at zero on snapshot_revision_changed.\n        After requesting a scan use view=summary and wait_seconds=8 to wait for the result.\n        A ready snapshot returns immediately. On timeout read again with the same request_id.\n        NTFS returns state only until completed. Values reflect the scan interval. Logical and\n        allocated sizes count names, root allocated_unique_bytes deduplicates hard links.\n        For a whole NTFS drive scan every page includes scan-time totals for the requested\n        subtree. Use view=summary without filters to get them immediately with the largest\n        immediate folders. Returned names are checked live. Totals can include entries\n        no longer accessible or omitted from the page. For separate large folder scans,\n        page_only counts just this page. Request view=summary for checked subtree totals.\n        For summary_in_progress repeat with the same request, directory, view and limit,\n        passing revision and opaque next_offset as offset within 60 seconds. Null means\n        unavailable. Partial results cannot establish that a directory is empty.\n        fresh means no change detected. Never infer current free space or permission to delete.\n        Revocation, lost visibility evidence or elevation blocks publication.",
+      "description": "Read a bounded v3 page and native subtree summary from the shared session snapshot.\n        Requires system_file_metadata. Pass the request_id from a request, a Dot completion or\n        system_get_file_index. This never scans. Omit directory to read the requested subtree.\n        A supplied directory is relative to scope_id, never an absolute path, and must stay within\n        the request. Use children for a tree, files for recursive search by name_contains,\n        min_bytes or candidates_only, directories for folder sizes. Follow next_offset with the\n        same filters and revision. Restart at zero on snapshot_revision_changed.\n        After requesting a scan use view=summary and wait_seconds=8 to wait for the result.\n        A ready snapshot returns immediately. On timeout read again with the same request_id.\n        NTFS returns state only until completed. Values reflect the scan interval. Logical and\n        allocated sizes count names, root allocated_unique_bytes deduplicates hard links.\n        For a whole NTFS drive scan every page includes scan-time totals for the requested\n        subtree. Use view=summary without filters to get them immediately with the largest\n        immediate folders. Returned names are checked live. Totals can include entries\n        no longer accessible or omitted from the page. For separate large folder scans,\n        page_only counts just this page. Request view=summary for checked subtree totals.\n        For summary_in_progress repeat with the same request, directory, view and limit,\n        passing revision and opaque next_offset as offset within 60 seconds. Null means\n        unavailable. Partial results cannot establish that a directory is empty.\n        For cleanup use view=files with candidates_only=false for all accessible names and sizes.\n        Summary lists only top folders. coverage counts exclusions and can overlap. A completed\n        scan can have partial coverage. fresh=false means changes were detected even during a new\n        scan. Check snapshot_reused and created_at before requesting another scan. Never infer\n        current free space or permission to delete.\n        Revocation, lost visibility evidence or elevation blocks publication.",
       "inputSchema": {
         "properties": {
           "request_id": {
@@ -9095,6 +9121,11 @@
               }
             ],
             "default": null,
+            "description": "Relative to scope_id. Omit for the requested subtree. Use \".\" only for a root scan.",
+            "examples": [
+              ".",
+              "Downloads"
+            ],
             "title": "Directory"
           },
           "view": {
@@ -9442,6 +9473,19 @@
                 "default": 3,
                 "title": "Schema Version",
                 "type": "integer"
+              },
+              "snapshot_reused": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "True if this request joined another request's running or completed scan. False for the original request, including retries with the same key. Null without a snapshot.",
+                "title": "Snapshot Reused"
               },
               "created_at": {
                 "anyOf": [
@@ -10327,8 +10371,8 @@
     "system_request_file_analysis": {
       "idempotency_key": "analysis-example",
       "scope_id": "11111111111111111111111111111111",
-      "directory": "downloads",
-      "refresh": false
+      "directory": ".",
+      "refresh": true
     },
     "system_get_file_analysis": {
       "request_id": "22222222222222222222222222222222",
