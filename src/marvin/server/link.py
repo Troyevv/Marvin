@@ -22,7 +22,7 @@ from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, encode, proo
 from marvin.core.metadata import LINK_HOST, LINK_PORT
 from marvin.core.models import now
 from marvin.core.storage import audit
-from . import addressed
+from . import addressed, household
 from .n8n.runtime import serve
 from .pairing import devices
 from .shell import admin_session
@@ -164,7 +164,9 @@ class Devices:
     def valid(self, row):
         return row in self.clients() and self.store.run(record, row)["admitted"]
 
-    def roster(self):
+    def roster(self, family=None):
+        if family is None:
+            family = self.store.run(household.read)
         result = []
         try:
             rows = self.clients()
@@ -181,8 +183,9 @@ class Devices:
             live = self.sessions.get(row.device_id)
             online = bool(live and live.row == row and live.active and live.fresh())
             result.append(dict(device_id=row.device_id, label=entry["label"], online=online,
+                               busy=online and (live.waiting or live.answer is not None),
                                last_seen=live.last_seen if live and live.row == row else entry["last_seen"],
-                               tools=len(live.tools) if online else None))
+                               tools=len(live.tools) if online else None, **family.group(row)))
         return result
 
     def dispatch(self, device_id, name, expected_revision, arguments, *, probe=False):
@@ -305,8 +308,10 @@ class Devices:
             return response
         if self.sessions.get(frame.device) is not live or not self.valid(row):
             raise PermissionError
-        response["devices"] = self.roster()
+        family = self.store.run(household.read)
+        response["devices"] = self.roster(family)
         if live.active and frame.action == "poll" and not response.get("call"):
+            response["profiles"] = family.profiles
             response["server_watch"] = self.watch.share(row)
             for entry in response["devices"]:
                 if entry["online"]:
