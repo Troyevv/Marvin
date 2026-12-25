@@ -53,6 +53,9 @@ class AnalysisSummary(Model):
 
 class AnalysisView(AnalysisReceipt):
     schema_version: Literal[3] = 3
+    snapshot_reused: bool | None = Field(None, description=(
+        "True if this request joined another request's running or completed scan. "
+        "False for the original request, including retries with the same key. Null without a snapshot."))
     created_at: float | None = None
     completed_at: float | None = None
     revision: int = 0

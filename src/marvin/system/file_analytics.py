@@ -239,6 +239,11 @@ class FileAnalytics:
                 continue
             if state == "completed" and self._idle_expired(snapshot):
                 continue
+            # A new immediate MCP scan of this root must not silently return
+            # known stale data. Keep navigation into an existing tree cheap.
+            if (state == "completed" and not visibility["fresh"] and not request["local"]
+                    and request["admission"] == "immediate" and request["directory"] == snapshot.directory):
+                continue
             if state not in TERMINAL or (state == "completed" and not request["force"]):
                 return snapshot
         return None
@@ -352,6 +357,11 @@ class FileAnalytics:
             for old in tuple(self.snapshots.values()):
                 if isinstance(old.native, NativeFileSnapshot) or getattr(old.native, "historical", False):
                     state = old.native.status()
+                    # A sealed volume on another scope needs no traversal slot.
+                    # The normal retention and remaining RAM limits below apply.
+                    if (state["state"] == "completed" and getattr(old.native, "volume_snapshot", False)
+                            and old.selection != request["selection"]):
+                        continue
                     paused = state["state"] == "paused" and not state["active_workers"]
                     if old.pins or not (paused or state["state"] in TERMINAL):
                         raise ValueError("analysis_busy")
@@ -762,6 +772,9 @@ class FileAnalytics:
 
             value = self.snapshot_page(snapshot, status, identifier, plan, authorize,
                                        cancelled, external=self._bind_delivery, **query)
+            # The opening request is attached first and lives until tree release.
+            with self.lock:
+                value["snapshot_reused"] = next(iter(snapshot.requests)) != identifier
             if value["state"] == "unverified" or (value["state"] == "completed" and value["visibility"] == "unverified"):
                 raise ValueError("snapshot_visibility_unavailable")
             if value["summary"] is None and value["reason"] != "summary_in_progress":

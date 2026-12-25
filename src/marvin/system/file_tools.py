@@ -8,15 +8,37 @@ from mcp.types import ToolAnnotations
 from marvin.core.config import Model
 from marvin.core.file_plan import FileAction, Identifier, ShortPath
 from marvin.core.operations import Operation
+from marvin.mcp.gateway import ArgumentIssue
 from marvin.mcp.probe import Key, READ, WRITE, Result, TaskId, result
 from . import cleanup_batch
+from .analysis_contracts import AnalysisReceipt, AnalysisView
+from .file_analytics import canonical
 from .file_operations import Change
+from .native_file_snapshot import SnapshotChanged
+
 
 ANALYSIS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
+AnalysisScope = Annotated[Identifier | None, Field(description=(
+    "Use the id returned by system_list_file_scopes for the desired drive or folder. "
+    "Omit only to use the locally selected default scope."))]
+AnalysisDirectory = Annotated[ShortPath, Field(description=(
+    'Relative to scope_id from system_list_file_scopes. Use "." for its root or a subfolder '
+    'such as "Downloads". Never pass a drive letter, an absolute path or a parent traversal.'),
+    examples=[".", "Downloads"])]
 
-from .analysis_contracts import AnalysisReceipt, AnalysisView
-from .native_file_snapshot import SnapshotChanged
+
+def analysis_directory(directory):
+    # Validate just the caller's path before queueing or waiting. An invalid
+    # path encountered later inside a snapshot is not a caller error.
+    try:
+        return canonical(directory)
+    except ValueError as exc:
+        if str(exc) != "invalid_snapshot_path":
+            raise
+        raise ArgumentIssue("directory", 'нужен относительный путь. Выберите id диска или папки '
+                            'из system_list_file_scopes и передайте его как scope_id. '
+                            'Для корня укажите directory=".", для подпапки — directory="Downloads"') from None
 
 
 class FileBytes(Model):
@@ -80,9 +102,20 @@ def register(gateway, files):
         data = AnalysisView.model_validate(value)
         observed = datetime.fromtimestamp(data.completed_at or data.created_at, UTC).isoformat() if data.created_at else None
         reply = result(data, "system_file_analysis", observed, str(data.revision))
-        if data.state != "completed" or not data.fresh or data.visibility != "verified" or (data.summary and data.summary.partial):
+        limitations = []
+        if data.reason or data.state != "completed":
+            limitations.append(data.reason or data.state)
+        if data.state == "completed" and data.summary:
+            if not data.fresh:
+                limitations.append("changes_detected")
+            if data.visibility != "verified" and not data.reason:
+                limitations.append("partial_visibility")
+            if data.summary.partial or not data.summary.complete:
+                limitations.append("partial_coverage")
+                limitations.extend(key for key, count in (data.coverage or {}).items() if count)
+        if limitations:
             reply.meta.completeness = "partial"
-            reply.meta.limitations.extend([data.reason or data.state, "point_in_time_observation"])
+            reply.meta.limitations.extend([*limitations, "point_in_time_observation"])
         return reply
 
     @gateway.guarded("system_file_metadata", annotations=ANALYSIS,
@@ -90,22 +123,29 @@ def register(gateway, files):
                                  ("admission is immediate", "system_file_analysis", "additional")))
     async def system_request_file_analysis(
         idempotency_key: Key,
-        scope_id: Identifier | None = None,
-        directory: ShortPath = ".",
+        scope_id: AnalysisScope = None,
+        directory: AnalysisDirectory = ".",
         admission: Literal["immediate", "when_idle"] = "immediate",
-        refresh: bool = False,
+        refresh: Annotated[bool, Field(description=(
+            "For a new scan use true with a NEW idempotency_key. Retry the same key only for "
+            "the same request. False allows reuse. Active scans are shared."))] = False,
     ) -> Result[AnalysisReceipt]:
         """Request a complete ordinary-token native RAM analysis of an approved folder/drive.
+        For a whole drive, get its id from system_list_file_scopes, pass it as scope_id
+        and omit directory or use directory=".". Without scope_id the local default is used.
+        directory must be relative to that scope. Never pass a drive letter or absolute path.
         Immediate admission requires system_file_analysis in addition to metadata and jobs;
         an effective standing grant requires no separate confirmation. when_idle waits for local
         inactivity, no fullscreen app and acceptable load. Client assertions of user origin are
-        not accepted. Leave refresh=false to reuse a covering ordinary scan or snapshot, including
-        one created in the panel. Check fresh and the scan interval. Only request refresh=true
-        for a deliberate new scan with a new key. Active scans are shared. Results expire after
+        not accepted. For cleanup or a new analysis use refresh=true with a new idempotency_key.
+        Repeating a key retrieves that request. Active scans are shared. With refresh=false an
+        immediate request skips a known stale completed scan of the same root. A subfolder may
+        reuse a historical parent. Check snapshot_reused and the scan interval. Results expire after
         30 idle minutes, eviction, release or session end. Elevated snapshots are local only.
         Read progress/results with system_get_file_analysis; cancel with system_cancel_file_analysis.
         This grants no permission to read content or change files."""
-        identifier = await files.submit(directory, idempotency_key, scope_id, admission=admission, force=refresh)
+        identifier = await files.submit(analysis_directory(directory), idempotency_key, scope_id,
+                                        admission=admission, force=refresh)
         return result(AnalysisReceipt(**await asyncio.to_thread(files.analysis.receipt, identifier, scope_id)),
                       "system_file_analysis")
 
@@ -113,7 +153,9 @@ def register(gateway, files):
     async def system_get_file_analysis(
         request_id: Identifier,
         scope_id: Identifier | None = None,
-        directory: ShortPath | None = None,
+        directory: Annotated[ShortPath | None, Field(
+            description='Relative to scope_id. Omit for the requested subtree. Use "." only for a root scan.',
+            examples=[".", "Downloads"])] = None,
         view: Literal["children", "directories", "files", "summary"] = "directories",
         revision: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         offset: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
@@ -125,7 +167,8 @@ def register(gateway, files):
     ) -> Result[AnalysisView]:
         """Read a bounded v3 page and native subtree summary from the shared session snapshot.
         Requires system_file_metadata. Pass the request_id from a request, a Dot completion or
-        system_get_file_index. This never scans. directory is scope-relative and must stay within
+        system_get_file_index. This never scans. Omit directory to read the requested subtree.
+        A supplied directory is relative to scope_id, never an absolute path, and must stay within
         the request. Use children for a tree, files for recursive search by name_contains,
         min_bytes or candidates_only, directories for folder sizes. Follow next_offset with the
         same filters and revision. Restart at zero on snapshot_revision_changed.
@@ -141,8 +184,14 @@ def register(gateway, files):
         For summary_in_progress repeat with the same request, directory, view and limit,
         passing revision and opaque next_offset as offset within 60 seconds. Null means
         unavailable. Partial results cannot establish that a directory is empty.
-        fresh means no change detected. Never infer current free space or permission to delete.
+        For cleanup use view=files with candidates_only=false for all accessible names and sizes.
+        Summary lists only top folders. coverage counts exclusions and can overlap. A completed
+        scan can have partial coverage. fresh=false means changes were detected even during a new
+        scan. Check snapshot_reused and created_at before requesting another scan. Never infer
+        current free space or permission to delete.
         Revocation, lost visibility evidence or elevation blocks publication."""
+        if directory is not None:
+            directory = analysis_directory(directory)
         if wait_seconds:
             loop = asyncio.get_running_loop()
             deadline = loop.time() + wait_seconds
@@ -227,13 +276,15 @@ def register(gateway, files):
         conditions=(("scan task", "jobs", "additional"), ("immediate scan", "system_file_analysis", "additional")),
     )
     async def system_scan_disk(
-        idempotency_key: Key, directory: ShortPath = ".", scope_id: Identifier | None = None
+        idempotency_key: Key, directory: AnalysisDirectory = ".", scope_id: AnalysisScope = None
     ) -> Result[TaskId]:
         """Compatibility name for immediate on-demand native analysis. Requires jobs and the separate
         system_file_analysis permission. No per-call dialog with an effective grant.
+        Pick scope_id from system_list_file_scopes. Omit directory or use "." for the root.
+        For a subfolder pass a relative directory, never a drive letter or absolute path.
         Use task_id as request_id in system_get_file_analysis or scan_id in system_find_files."""
         return result(
-            TaskId(task_id=await files.submit(directory, idempotency_key, scope_id)),
+            TaskId(task_id=await files.submit(analysis_directory(directory), idempotency_key, scope_id)),
             "task_manager",
         )
 
