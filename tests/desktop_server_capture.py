@@ -52,8 +52,8 @@ def capture(output):
                      effect="read" if i != 3 else "change", permissions=["server_read"], inputs=[])
                 for i, (name, title, description) in enumerate(items)])
             catalogue.update("connected")
-        if op == "server_mode":
-            catalogue.connected_mode = fields["mode"] == "server"
+        if op in ("server_mode", "server_pair_confirm"):
+            catalogue.connected_mode = op == "server_pair_confirm" or fields["mode"] == "server"
             catalogue.snapshot.devices = [
                 dict(device_id=client.device_id, label=client.label, online=True, tools=27, last_seen=now(),
                      catalogue=[dict(name="marvin_get_status", title="Состояние модулей",
@@ -62,7 +62,7 @@ def capture(output):
                 dict(device_id=str(uuid4()), label="Рабочий ПК", online=True, tools=35, last_seen=now())]
             catalogue.update("connected")
         if op == "server_forget":
-            catalogue.update("unpaired")
+            catalogue.clear_pair()
         result = catalogue.view(fields.get("query", ""), fields.get("page", 0), fields.get("device", ""))
         if fields.get("query") == "журналы" and not paused.is_set():
             paused.set()
@@ -89,8 +89,9 @@ def capture(output):
 
     def check_modes():
         card = item("mode-card")
-        buttons = [item("mode-tab-" + str(i)) for i in range(2)]
-        assert [b.property("text") for b in buttons] == ["Автономный", "Через сервер"]
+        buttons = [item("switch") if catalogue.connection else item("connect")]
+        if catalogue.connection:
+            assert buttons[0].property("text") == ("Включить резерв" if catalogue.connected_mode else "Вернуться на сервер")
         for button in buttons:
             origin = button.mapToItem(card, QPointF())
             assert button.width() + 1 >= button.implicitWidth(), button.width()
@@ -124,8 +125,8 @@ def capture(output):
             window.go("settings", "", 0)
             shot("unpaired")
             check_modes()
-            press("mode-tab-1")
-            QTest.qWait(250)
+            panel.snapshot["settings"] = Settings(tunnel_id="tunnel_" + "1"*32, connect_at_start=True).model_dump()
+            panel.changed.emit()
             press("connect")
             item("label").setProperty("text", client.label)
             press("begin")
@@ -141,8 +142,7 @@ def capture(output):
             item("fingerprint").setProperty("text", "SHA256:"+"x"*43)
             press("confirm")
             panel.preference("assistant", "marvin")
-            press("switch")
-            press("switch")
+            assert catalogue.connected_mode
             panel.snapshot.update(server_connected=True, server_state="connected",
                                   tunnel={"phase": "connecting", "channel": "connecting"})
             panel.changed.emit()
@@ -161,7 +161,13 @@ def capture(output):
                 check_modes()
                 window.resize(470, 350)
                 QTest.qWait(240)
-                click(window, "server-mode-tab-1")
+                click(window, "server-switch")
+                ready()
+                assert not catalogue.connected_mode
+                check_modes()
+                click(window, "server-switch")
+                ready()
+                assert catalogue.connected_mode
                 shot(theme + "-minimum")
                 check_modes()
                 window.resize(1330, 980)
@@ -170,12 +176,23 @@ def capture(output):
             press("catalogue-" + client.device_id)
             shot("device-tools")
             press("catalogue-back")
-            press("mode-tab-0")
-            press("switch")
-            press("switch")
-            press("mode-tab-1")
-            panel.snapshot["server_connected"] = False
+            catalogue.update("offline", "network")
+            panel.snapshot.update(server_generation=catalogue.generation, server_state="offline")
             panel.changed.emit()
+            wait(lambda: item("state").property("text") == "Нет связи")
+            press("switch")
+            assert not catalogue.connected_mode
+            panel.snapshot.update(server_connected=False, server_generation=catalogue.generation, server_state="connected")
+            panel.changed.emit()
+            for theme in ("marvin", "covas"):
+                panel.preference("assistant", theme)
+                shot(theme + "-backup")
+                check_modes()
+            press("switch")
+            assert catalogue.connected_mode
+            press("switch")
+            assert not catalogue.connected_mode
+            press("browse")
             shot("connected")
             assert visual_item(window, "activeConnectionStatus").property("text") == "Подключение…"
             assert item("state").property("text") == "Подключён"

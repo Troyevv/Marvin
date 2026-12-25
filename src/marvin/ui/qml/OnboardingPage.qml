@@ -15,6 +15,7 @@ ColumnLayout {
     onStepChanged: if (step !== "key") key.clear()
     property string completion: ""
     property bool leaving: false
+    property bool openingServer: false
     property bool checkedLocally: false
     property bool replacing: false
     property string routeMode: "direct"
@@ -51,6 +52,7 @@ ColumnLayout {
     Connections {
         target: panel
         function onSetupMoved(value) {
+            if (value.mode === "paused" && wizard.openingServer) { shell.go("settings", "", 0); return; }
             if (value.mode === "paused" && wizard.leaving) { shell.go("overview"); return; }
             wizard.step = value.step;
             wizard.completion = value.mode;
@@ -105,7 +107,15 @@ ColumnLayout {
         }
         Flow {
             Layout.fillWidth: true; spacing: 12
-            MarvinButton { objectName: "startSetupChat"; text: "Подключить ChatGPT"; variant: "primary"; enabled: !panel.action && !!panel.state.settings && !panel.state.onboarding?.unsupported_windows; onClicked: wizard.visit(wizard.online ? "plugin" : "account") }
+            MarvinButton {
+                objectName: "startSetupServer"
+                text: "Через Marvin Server"
+                glyph: "stack"
+                variant: "primary"
+                enabled: !panel.action && !!panel.state.settings
+                onClicked: { wizard.openingServer = true; panel.setupStep("welcome", "pause") }
+            }
+            MarvinButton { objectName: "startSetupChat"; visible: !shell.viaServer; text: "Напрямую к ChatGPT"; enabled: !panel.action && !!panel.state.settings && !panel.state.onboarding?.unsupported_windows; onClicked: wizard.visit(wizard.online ? "plugin" : "account") }
             MarvinButton { objectName: "finishSetupLocal"; text: "Пользоваться на этом ПК"; enabled: !panel.action; onClicked: panel.setupStep("ready", "local") }
         }
     }

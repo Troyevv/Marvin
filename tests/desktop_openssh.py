@@ -196,13 +196,15 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((self.client.state, self.client.reason), ("offline", "host"))
             self.assertFalse(self.workspaces[0].exists())
             self.assertIsNone(self.client.snapshot)
+            self.manager.tunnel.stop.assert_not_called()
             return
         await self.wait(lambda: self.client.state == "connected")
         self.assertEqual(self.client.snapshot.items[0]["name"], "marvin_server_get_info")
         self.assertEqual(len(self.workspaces), 1)
         self.assertFalse((self.workspaces[0] / "identity").exists())
         self.assertTrue((self.workspaces[0] / "ssh.log").is_file())
-        self.manager.tunnel.stop.assert_not_called()
+        if version == 1:
+            self.manager.tunnel.stop.assert_not_called()
 
     @unittest.skipUnless(os.name == "nt", "Windows security descriptors")
     def test_acl_failure_prevents_plaintext_write(self):
@@ -241,8 +243,8 @@ class OpenSSH(unittest.IsolatedAsyncioTestCase):
             # A launcher may have filtered the parent environment as well.
             os.environ.pop("ProgramData", None)
         await self.pair(2)
-        await self.client.command(SimpleNamespace(op="server_mode", mode="server"))
-        await self.wait(lambda: self.client.connected_mode and not self.client.action)
+        self.assertTrue(self.client.connected_mode)
+        self.assertFalse(self.client.action)
         self.manager.tunnel.stop.assert_called_once()
         await self.client.command(SimpleNamespace(op="server_mode", mode="standalone"))
         self.assertFalse(self.client.connected_mode)

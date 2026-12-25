@@ -28,7 +28,7 @@ ColumnLayout {
         shell.go("modules","dot")
     }
     MarvinButton {
-        visible: panel.state.onboarding?.mode === "paused"
+        visible: !shell.viaServer && panel.state.onboarding?.mode === "paused"
         text: "Продолжить настройку Marvin"
         onClicked: shell.go("onboarding")
     }
@@ -39,7 +39,7 @@ ColumnLayout {
         Badge { text: panel.state.pid && !panel.errorText ? "На связи" : "Нет связи"; ink: panel.state.pid && !panel.errorText ? Theme.green : Theme.muted }
         Item { Layout.fillWidth: true }
         MarvinButton {
-            objectName: "overviewPrimary"; visible: !!panel.state.settings && !panel.state.settings.tunnel_id
+            objectName: "overviewPrimary"; visible: !shell.viaServer && !!panel.state.settings && !panel.state.settings.tunnel_id
             text: overview.width < 630 ? "" : "Подключить ChatGPT"; glyph: "plug"; hint: "Подключить ChatGPT"; variant: "link"
             onClicked: shell.go("settings","",0)
         }
