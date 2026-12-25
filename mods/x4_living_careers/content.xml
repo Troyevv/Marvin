@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<content id="x4_living_careers" name="X4: Living Careers" version="150" author="Marvin Gaming" enabled="false" save="false">
+  <text language="7" name="X4: Living Careers" description="Военная служба в действующих подразделениях X4."/>
+  <text language="44" name="X4: Living Careers" description="Military service alongside active X4 units."/>
+  <dependency version="900"/>
+</content>
