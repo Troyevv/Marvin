@@ -22,7 +22,9 @@ async function start() {
     if (!pair) {
         statusLine.textContent = "У этого браузера пока нет ключа.";
         if (!enroll) return;
-        enroll.closest("details").open = true;
+        // The separate reviewer has a standalone button without a disclosure.
+        const panel = enroll.closest("details");
+        if (panel) panel.open = true;
         enroll.disabled = false;
         enroll.onclick = async event => {
             if (!event.isTrusted) return;
