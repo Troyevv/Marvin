@@ -12,15 +12,19 @@ def adb(*args):
     return check_output(["adb", "-s", "emulator-5582", *args], timeout=30).decode()
 
 
-def find(attribute, value):
+def find(attribute, value, *, button=False):
     for _ in range(12):
         adb("shell", "uiautomator", "dump", "/data/local/tmp/lab.xml")
         root = ElementTree.fromstring(adb("exec-out", "cat", "/data/local/tmp/lab.xml"))
         for node in root.iter("node"):
+            if button and node.get("class") != "android.widget.Button":
+                continue
             if node.get("package") == "dev.marvin.lab" and value.lower() in node.get(attribute, "").lower():
                 return node
         time.sleep(1)
-    raise RuntimeError(f"Element unavailable: {value}")
+    controls = [node.get("text") for node in root.iter("node")
+                if node.get("package") == "dev.marvin.lab" and node.get("class") == "android.widget.Button"]
+    raise RuntimeError(f"Element unavailable: {value}, visible buttons: {controls}")
 
 
 def tap(node):
@@ -48,14 +52,14 @@ if __name__ == "__main__":
             tap(find("class", "EditText"))
             adb("shell", "input", "text", server.pair.code)
             tap(find("text", "Подключиться"))
-            tap(find("text", "Позже"))
+            tap(find("text", "Позже", button=True))
             find("text", "Ключ устройства подтверждён")
             assert server.pair.done
             print("Android Keystore and visible delivery verified")
             adb("shell", "am", "force-stop", "dev.marvin.lab")
             adb("shell", "am", "start", "-W", "-n", "dev.marvin.lab/.LabActivity")
             tap(find("text", "Работа в фоне"))
-            tap(find("text", "Позже"))
+            tap(find("text", "Позже", button=True))
             tap(find("text", "Связь со стендом"))
             wait_for_status(server.pair, 0)
             adb("shell", "input", "keyevent", "KEYCODE_HOME")
