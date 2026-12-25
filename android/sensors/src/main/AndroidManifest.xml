@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Marvin · Датчики" android:allowBackup="false">
+        <service android:name=".Sensors" android:exported="true"
+            android:permission="${host}.permission.READ_MODULE">
+            <intent-filter>
+                <action android:name="dev.marvin.module.READ_V1" />
+            </intent-filter>
+            <meta-data android:name="marvin.title" android:value="Датчики" />
+            <meta-data android:name="marvin.id" android:value="sensors" />
+            <meta-data android:name="marvin.tools" android:value="available_sensors" />
+        </service>
+    </application>
+</manifest>

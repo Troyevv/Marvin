@@ -11,19 +11,27 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
-internal fun FileExchange(files: Transfers, peers: List<Peer>) {
+internal fun FileExchange(files: Transfers, peers: List<Peer>, page: Int) {
     val state by files.state.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) files.select(uri)
     }
-    if (!state.busy) {
-        Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Отправить файл")
+    if (page == 2 && state.message.isEmpty()) {
+        Text("Активных передач нет", Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (!state.busy && (page == 0 || page == 2)) {
+        Button(onClick = { picker.launch(arrayOf("*/*")) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp).heightIn(min = 52.dp)) {
+            Icon(painterResource(R.drawable.ic_upload_simple), null, Modifier.size(23.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Отправить файл", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
     }
-    if (state.message.isNotEmpty()) {
+    if (state.message.isNotEmpty() && (page == 0 || page == 2)) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(state.message)

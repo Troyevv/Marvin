@@ -6,6 +6,7 @@ from ipaddress import IPv4Interface, IPv4Address
 from pathlib import Path
 import socket
 import tempfile
+import subprocess
 import unittest
 
 from marvin.core.link import STATUS
@@ -78,6 +79,64 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
+    async def modules(self, device, read):
+        session = self.app.gateway.devices.sessions[device]
+        initial = session.revision
+
+        async def click(text, attribute="text"):
+            await asyncio.to_thread(lambda: tap(find(attribute, text, exact=True, package=APP)))
+
+        async def expect(test):
+            async with asyncio.timeout(25):
+                while not test():
+                    await asyncio.sleep(.2)
+            self.assertIs(self.app.gateway.devices.sessions[device], session)
+
+        async def snapshot(name):
+            await asyncio.sleep(.7)
+            data = await asyncio.to_thread(subprocess.check_output,
+                ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15)
+            Path(name + ".png").write_bytes(data)
+
+        tool = "android_ext_sensors_available_sensors"
+        self.assertNotIn(tool, session.tools)
+        await snapshot("marvin-home")
+        await click("Модули")
+        await click("Доступ к системе", "content-desc")
+        await expect(lambda: len(session.tools) == 2 and session.revision != initial)
+        stale = await self.route("call_device_tool", device_id=device, tool_name="android_get_battery",
+                                 expected_revision=initial, arguments={})
+        self.assertTrue(stale.isError)
+        await click("Доступ к системе", "content-desc")
+        await expect(lambda: session.revision == initial)
+        await click("Обмен файлами", "content-desc")
+        await expect(lambda: not session.files)
+        await click("Обмен файлами", "content-desc")
+        await expect(lambda: session.files)
+        await click("Датчики")
+        self.assertNotIn(tool, session.tools)
+        await click("Подключить")
+        await expect(lambda: tool in session.tools)
+        sensors = await read(tool)
+        self.assertIsInstance(sensors["gyroscope"], bool)
+        await snapshot("android-modules")
+        await click("Расширение Датчики", "content-desc")
+        await expect(lambda: tool not in session.tools)
+        await click("Датчики")
+        await click("Подключить")
+        await expect(lambda: tool in session.tools)
+        await asyncio.to_thread(adb, "uninstall", "dev.marvin.sensors.debug")
+        await expect(lambda: tool not in session.tools)
+        await click("Настройки")
+        await click("Сменить на COVAS")
+        await click("Обзор")
+        await snapshot("covas-home")
+        await asyncio.to_thread(adb, "shell", "wm", "size", "900x1980")
+        try:
+            await snapshot("covas-narrow")
+        finally:
+            await asyncio.to_thread(adb, "shell", "wm", "size", "reset")
+
     async def test_real_android(self):
         devices = self.app.gateway.devices
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -117,6 +176,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                      "android_get_network", "android_get_device_info"):
             self.assertIn(name, tools)
             await read(name)
+        await self.modules(row.device_id, read)
         await self.transfer(row.device_id)
         old = devices.sessions[row.device_id]
         await asyncio.to_thread(adb, "shell", "am", "force-stop", APP)

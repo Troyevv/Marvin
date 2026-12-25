@@ -46,7 +46,7 @@ jobs:
           emulator -avd MarvinPhone -port 5582 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -no-metrics > "$RUNNER_TEMP/boot.log" 2>&1 &
           echo "EMU_PID=$!" >> "$GITHUB_ENV"
       - name: Build and lint
-        run: "$RUNNER_TEMP/gradle-8.11.1/bin/gradle -p android :lab:assembleDebug :lab:lintDebug :app:assembleDebug :app:lintDebug --no-daemon"
+        run: "$RUNNER_TEMP/gradle-8.11.1/bin/gradle -p android :lab:assembleDebug :lab:lintDebug :app:assembleDebug :app:lintDebug :sensors:assembleDebug :sensors:lintDebug --no-daemon"
       - name: Verify real Android key and pairing response
         run: |
           timeout 240 bash -ec 'until adb -s emulator-5582 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do kill -0 "$EMU_PID"; sleep 2; done'
@@ -58,7 +58,19 @@ jobs:
           adb -s emulator-5582 shell input keyevent 224
           adb -s emulator-5582 shell wm dismiss-keyguard
           adb -s emulator-5582 install android/app/build/outputs/apk/debug/app-debug.apk
+          adb -s emulator-5582 install android/sensors/build/outputs/apk/debug/sensors-debug.apk
           PYTHONPATH=tests/server:android/lab "$RUNNER_TEMP/headless/bin/python" android/app/verify_client.py -v
+      - name: Save synthetic Android screens
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-screens
+          path: |
+            marvin-home.png
+            android-modules.png
+            covas-home.png
+            covas-narrow.png
+          retention-days: 5
       - if: failure()
         run: |
           tail -30 "$RUNNER_TEMP/boot.log" || true

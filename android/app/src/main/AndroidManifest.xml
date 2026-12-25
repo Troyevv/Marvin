@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <permission android:name="${applicationId}.permission.READ_MODULE" android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.READ_MODULE" />
+    <queries>
+        <intent><action android:name="dev.marvin.module.READ_V1" /></intent>
+    </queries>
     <application android:label="Marvin" android:allowBackup="false" android:fullBackupContent="false" android:icon="@drawable/marvin" android:dataExtractionRules="@xml/data_rules" android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".Home" android:exported="true">

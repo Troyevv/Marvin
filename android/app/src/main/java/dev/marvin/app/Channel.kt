@@ -16,7 +16,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 internal data class Peer(val name: String, val owner: String, val online: Boolean, val self: Boolean,
-                         val id: String, val files: Boolean)
+                         val id: String, val files: Boolean, val kind: String, val toolCount: Int?)
 
 internal class Channel(private val context: Context) {
     private val prefs = context.prefs()
@@ -30,19 +30,39 @@ internal class Channel(private val context: Context) {
     @Volatile private var session = ""
     private var revision = ""
     private val known = JSONObject()
-    private val names = linkedMapOf(
+    private val core = linkedMapOf(
         "marvin_get_status" to "Read Android device connection status",
-        "marvin_get_capabilities" to "Read enabled Android tools",
+        "marvin_get_capabilities" to "Read enabled Android tools"
+    )
+    private val system = linkedMapOf(
         "android_get_device_info" to "Read model, manufacturer, Android version and device type",
         "android_get_battery" to "Read battery level, charging state and temperature in Celsius",
         "android_get_system_load" to "Read available and total RAM in bytes, CPU and thermal availability",
         "android_get_storage" to "Read data partition capacity and available space in bytes",
         "android_get_network" to "Read active network type and internet validation status"
     )
-    private val tools = JSONArray(names.map { (name, description) ->
-        obj("name" to name, "description" to description, "grant" to "read", "read" to true,
-            "schema" to obj("type" to "object", "properties" to JSONObject(), "additionalProperties" to false))
-    })
+    private var names = core
+    private var modules = emptyList<Extension>()
+    private var tools = JSONArray()
+
+    private fun catalogue(): Boolean {
+        val active = context.activeExtensions()
+        val next = LinkedHashMap(core)
+        if (prefs.getBoolean(SYSTEM, true)) next.putAll(system)
+        for (module in active) for (tool in module.tools) {
+            next[module.fullName(tool)] = "Read " + tool.replace('_', ' ') + " from Android extension " +
+                module.id + " (" + module.identity.toByteArray().digest().hex().take(16) + ")"
+        }
+        if (revision.isNotEmpty() && names == next && modules == active) return false
+        modules = active
+        names = next
+        tools = JSONArray(names.map { (name, description) ->
+            obj("name" to name, "description" to description, "grant" to "read", "read" to true,
+                "schema" to obj("type" to "object", "properties" to JSONObject(), "additionalProperties" to false))
+        })
+        revision = canonical(JSONArray().put(session).put(tools)).toByteArray().digest().hex()
+        return true
+    }
 
     private fun proof(bytes: ByteArray, request: ByteArray = byteArrayOf()) = Mac.getInstance("HmacSHA256").run {
         init(SecretKeySpec(secret, "HmacSHA256"))
@@ -51,11 +71,11 @@ internal class Channel(private val context: Context) {
         doFinal(bytes).hex()
     }
 
-    private fun exchange(action: String, result: JSONObject? = null): JSONObject {
+    private fun exchange(action: String, result: JSONObject? = null, changed: Boolean = false): JSONObject {
         val frame = obj("action" to action, "version" to 2, "server" to target.server, "device" to device,
             "instance" to instance, "sequence" to (if (action == "files") ++fileSequence else sequence), "nonce" to id())
         if (session.isNotEmpty()) frame.put("session", session)
-        if (action == "check") frame.put("tools", tools).put("revision", revision)
+        if (action == "check" || changed) frame.put("tools", tools).put("revision", revision)
         if (action == "poll") frame.put("revision", revision).put("known_catalogues", known)
         if (result != null) frame.put("result", result)
         val raw = frame.toString().toByteArray()
@@ -115,26 +135,38 @@ internal class Channel(private val context: Context) {
             !prefs.getBoolean("enabled", false) || probe && name != "marvin_get_status") {
             return result.put("error", "permission_denied")
         }
-        val value = read(name).put("observed_at", System.currentTimeMillis())
+        val provider = modules.singleOrNull { m -> m.tools.any { m.fullName(it) == name } }
+        fun allowed() = prefs.getBoolean("enabled", false) && prefs.getString("device", null) == device &&
+            (name !in system || prefs.getBoolean(SYSTEM, true)) &&
+            (provider == null || provider in context.activeExtensions())
+        if (!allowed()) return result.put("error", "permission_denied")
+        val value = try {
+            if (provider == null) read(name) else context.readExtension(provider, name)
+        } catch (_: Exception) {
+            return result.put("error", "source_unavailable")
+        }
+        if (!allowed()) return result.put("error", "permission_denied")
+        value.put("observed_at", System.currentTimeMillis())
         if (probe) return result.put("ok", value.getString("status") == "ok")
         val content = JSONArray().put(obj("type" to "text", "text" to value.toString()))
         return result.put("reply", obj("content" to content, "structuredContent" to value, "isError" to false))
     }
 
     fun file(data: JSONObject): JSONObject {
-        check(prefs.getBoolean("enabled", false) && field("device") == device)
+        check(prefs.getBoolean("enabled", false) && prefs.getBoolean(FILES, true) && field("device") == device)
         return exchange("files", data).getJSONObject("transfer")
     }
 
     fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?) -> Unit) {
         val hello = exchange("open")
         check(hello.getBoolean("addressed"))
-        val files = hello.optInt("file_transfer") == 1
-        revision = canonical(JSONArray().put(session).put(tools)).toByteArray().digest().hex()
+        val supportsFiles = hello.optInt("file_transfer") == 1
+        catalogue()
         val probe = exchange("check").getJSONObject("call")
         check(exchange("reply", respond(probe, true)).getBoolean("verified"))
         while (active()) {
-            val reply = exchange("poll", if (files) obj("file_transfer" to 1) else null)
+            val files = supportsFiles && prefs.getBoolean(FILES, true)
+            val reply = exchange("poll", if (files) obj("file_transfer" to 1) else null, catalogue())
             if (!active()) break
             val call = reply.optJSONObject("call")
             if (call != null) {
@@ -149,9 +181,10 @@ internal class Channel(private val context: Context) {
                 val peer = row.getString("device_id")
                 if (row.has("catalogue_revision")) known.put(peer, row.getString("catalogue_revision"))
                 val owner = if (row.optBoolean("shared")) "Общее" else owners.optString(row.optString("profile_id"), "Без профиля")
-                Peer(row.getString("label"), owner, row.getBoolean("online"), peer == device, peer, row.optBoolean("files"))
+                Peer(row.getString("label"), owner, row.getBoolean("online"), peer == device, peer, row.optBoolean("files"),
+                    row.optString("kind"), if (row.isNull("tools")) null else row.getInt("tools"))
             }
-            update(peers, files, reply.optJSONObject("incoming_file"))
+            update(peers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"))
         }
         exchange("close")
     }

@@ -60,15 +60,21 @@ class Connection : Service() {
             while (active()) {
                 try {
                     val channel = Channel(this)
-                    val transfers = Transfers(this, channel)
+                    var transfers: Transfers? = null
                     try {
                         channel.run(::active) { peers, files, offer ->
                             delay = 1L
-                            if (files) transfers.poll(offer)
-                            publish(Live("Сервер на связи", peers, true, if (files) transfers else null))
+                            if (files) {
+                                if (transfers == null || transfers?.closed == true) transfers = Transfers(this, channel)
+                                transfers?.poll(offer)
+                            } else {
+                                transfers?.close()
+                                transfers = null
+                            }
+                            publish(Live("Сервер на связи", peers, true, transfers))
                         }
                     } finally {
-                        transfers.close()
+                        transfers?.close()
                     }
                 } catch (_: Refused) {
                     main.post {
