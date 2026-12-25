@@ -88,7 +88,8 @@ def compile_catalogue(adapters):
 
 ADAPTERS = {
     "save": Adapter("Сохранение","jobs"),
-    "journal": Adapter("Журнал","lines",standard.ENTITIES | {xcom2.War: xcom2.summary},standard.EVENTS),
+    "journal": Adapter("Журнал","lines",standard.ENTITIES | {
+        xcom2.War: xcom2.summary, xcom2.Theater: xcom2.theater_summary},standard.EVENTS),
     "telemetry": Adapter("Телеметрия","lines",standard.ENTITIES,standard.EVENTS),
     "producer": Adapter("Внешний источник","private",standard.ENTITIES,standard.EVENTS,standard.EFFECTS),
     "api": gw2.adapter(),

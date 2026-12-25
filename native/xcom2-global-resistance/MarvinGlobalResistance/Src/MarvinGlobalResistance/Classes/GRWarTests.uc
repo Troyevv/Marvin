@@ -65,7 +65,76 @@ static function Run()
     bPassed = bPassed && Second.ConflictId == 0 && Second.LastWinner == 1 &&
         Second.LastConflictId == 1 && Second.Control == First.Control + 20;
 
+    if (`XCOMHQ != none && class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.CanStart())
+        bPassed = CheckOpening() && bPassed;
     CHReleaseLog("MARVIN_GR_TEST_RULES " $ (bPassed ? "PASS" : "FAIL"), 'MarvinGlobalResistance');
+}
+
+// Run the actual new-game initializer against the loaded world's region
+// references, then discard the entire transaction without publishing it.
+static function bool CheckOpening()
+{
+    local XComGameState Scratch;
+    local GRWarState W;
+    local GRWarState.GRRegion R;
+    local GRWarState.GRSector S;
+    local int I, Cells, Troops, Occupied, Base;
+    local bool Valid;
+
+    Scratch = class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("GR: opening regression");
+    W = class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.CreateWar(Scratch, true);
+    Valid = class'GRFronts'.static.Bootstrap(W, class'XComGameState_GeoscapeEntity'.static.GetCurrentTime());
+    for (I=0; I<W.Sectors.Length; ++I)
+    {
+        R = W.Regions[I];
+        S = W.Sectors[I];
+        Cells += W.Ready(R.Resistance.Id) + W.Ready(S.Militia.Reserve.Id);
+        Troops += W.Ready(R.Advent.Id) + W.Ready(S.Garrison.Reserve.Id);
+        if (R.Control <= -25 && S.ReportControl == -1) ++Occupied;
+        Valid = Valid && W.Ready(R.Resistance.Id) >= W.Rules.Minimum &&
+            S.ReportR == W.CellSize + W.CellReserve && S.ReportA == W.Rules.Initial * 2;
+    }
+    Base = class'GRFronts'.static.Muster(W,R,S,0,0);
+    Valid = Valid && W.bOccupiedStart && Occupied == W.Regions.Length && Cells + Troops == W.Roster.Length &&
+        class'GRFronts'.static.Muster(W,R,S,1,0) > Base && class'GRFronts'.static.Muster(W,R,S,0,1) > Base &&
+        !class'GRFronts'.static.Bootstrap(W, W.NextStepTime);
+    if(Valid) Valid=CheckInfluence(W);
+    CHReleaseLog("MARVIN_GR_OPENING " $ Occupied @ Cells @ Troops @ W.Roster.Length @ int(Valid), 'MarvinGlobalResistance');
+    `XCOMHISTORY.CleanupPendingGameState(Scratch);
+    return Valid;
+}
+
+// Mutates only the disposable opening test state. No campaign awards.
+static function bool CheckInfluence(GRWarState W)
+{
+    local GRWarState.GREntry Failure,Again;
+    local int UntilStep;
+    W.Step=10;
+    W.Regions[0].Control=-70;
+    W.Sectors[0].DisruptedUntil=11;
+    if(class'GRInfluence'.static.SupplySignal(W,0)!=-10*(100-Clamp(class'GRInfluence'.default.SignalReliefPct,0,50))) return false;
+    W.Step=11;
+    if(class'GRInfluence'.static.SupplySignal(W,0)!=-1000) return false;
+    W.Regions[0].Control=0;
+    W.Regions[0].ConflictId=8;
+    W.Regions[0].bResistanceInitiated=false;
+    if(class'GRInfluence'.static.SupplySignal(W,0)!=0) return false;
+    Failure.Kind=4;
+    Failure.Outcome=-1;
+    class'GRInfluence'.static.Pressure(W,0,Failure);
+    UntilStep=W.Districts[0].PressureUntil;
+    if(UntilStep!=W.Step+Failure.Earned || class'GRInfluence'.static.LocalRate(W,0)>=0) return false;
+    ++W.Step;
+    class'GRInfluence'.static.Pressure(W,0,Again);
+    if(Again.Earned!=0 || UntilStep!=W.Districts[0].PressureUntil) return false;
+    W.Step=UntilStep;
+    if(class'GRInfluence'.static.LocalRate(W,0)!=0) return false;
+    class'GRInfluence'.static.Pressure(W,0,Again);
+    if(Again.Earned!=0) return false;
+    W.Step+=8;
+    class'GRInfluence'.static.Pressure(W,0,Again);
+    return Again.Earned>0 && Again.Earned<=Failure.Earned &&
+        class'GRInfluence'.static.ContactHours(72)<72;
 }
 
 // Optional evidence for native acceptance only. Never change the game state,

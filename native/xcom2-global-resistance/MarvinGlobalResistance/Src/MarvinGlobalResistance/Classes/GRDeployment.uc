@@ -12,8 +12,21 @@ struct GRSlot
 var int SiteId;
 var int ConflictId;
 var bool bMagnetic;
+var int WeaponLevel, ArmorLevel, EnemyLevel;
 var array<GRSlot> Slots;
 var bool bBound;
+// Only newly bound deployments opt in. Loaded A4 battles retain their AI state.
+var bool bNativeContact;
+
+// A deployment object alone is not authority to change a tactical battle.
+// Match the current battle, the real GR source and the same conflict.
+function bool OwnsBattle(XComGameState_BattleData Battle)
+{
+    local GRMissionSite Site;
+    if(Battle==none || SiteId<=0 || ConflictId<=0 || Battle.m_iMissionID!=SiteId) return false;
+    Site=GRMissionSite(`XCOMHISTORY.GetGameStateForObjectID(SiteId));
+    return Site!=none && Site.Source=='GRIntervention' && Site.ConflictId==ConflictId;
+}
 
 static function Prepare(XComGameState StartState, GRMissionSite Site, GRWarState War)
 {
@@ -23,7 +36,7 @@ static function Prepare(XComGameState StartState, GRMissionSite Site, GRWarState
     local GRSlot Slot;
     local int i;
 
-    if (Site == none || War == none)
+    if (StartState == none || Site == none || Site.Source != 'GRIntervention' || Site.ConflictId <= 0 || War == none)
         return;
     i = War.Regions.Find('ConflictId', Site.ConflictId);
     if (i == INDEX_NONE || War.Regions[i].Site.ObjectID != Site.ObjectID)
@@ -36,8 +49,12 @@ static function Prepare(XComGameState StartState, GRMissionSite Site, GRWarState
     Deployment.SiteId = Site.ObjectID;
     Deployment.ConflictId = Site.ConflictId;
     Deployment.bMagnetic = Site.bMagnetic;
+    Deployment.WeaponLevel=Site.WeaponLevel;
+    Deployment.ArmorLevel=Site.ArmorLevel;
+    Deployment.EnemyLevel=Site.EnemyLevel;
     foreach War.Roster(Member)
     {
+        if (War.SchemaVersion==2 && Member.Wounds>0) continue;
         if (Member.Formation != Front.Resistance.Id && Member.Formation != Front.Advent.Id)
             continue;
         Slot.Member = Member;
@@ -58,7 +75,16 @@ function bool BindUnit(XComGameState StartState, XComGameState_Unit Unit, bool b
         return false;
     Weapon = Unit.GetItemInSlot(eInvSlot_PrimaryWeapon, StartState);
     ExpectedWeapon = bAlly ? class'GRWarRules'.static.ResistanceWeapon(bMagnetic) : 'AdvTrooperM1_WPN';
-    ExpectedTemplate = bAlly ? (bMagnetic ? 'CivilianMilitiaM2' : 'CivilianMilitia') : 'AdvTrooperM1';
+    ExpectedTemplate = bAlly ? class'GRCombat'.static.Fighter(WeaponLevel) : 'AdvTrooperM1';
+    if(bAlly && WeaponLevel==2)
+    {
+        ExpectedWeapon='MilitiaRifle_BM';
+    }
+    if(!bAlly && EnemyLevel>0)
+    {
+        ExpectedTemplate=EnemyLevel==2 ? 'AdvTrooperM3' : 'AdvTrooperM2';
+        ExpectedWeapon=EnemyLevel==2 ? 'AdvTrooperM3_WPN' : 'AdvTrooperM2_WPN';
+    }
     if (Weapon == none || Weapon.GetMyTemplateName() != ExpectedWeapon || Unit.GetMyTemplateName() != ExpectedTemplate)
     {
         CHReleaseLog("MARVIN_GR_LOADOUT_MISMATCH " $ Unit.GetMyTemplateName() @ ExpectedWeapon, 'MarvinGlobalResistance');
@@ -71,9 +97,9 @@ function bool BindUnit(XComGameState StartState, XComGameState_Unit Unit, bool b
             continue;
         Member = Slots[i].Member;
         Slots[i].UnitRef = Unit.GetReference();
-        if (bAlly && Member.bIdentified)
+        if (bAlly && Member.FirstName!="")
         {
-            Unit.SetTAppearance(Member.Appearance);
+            if(Member.bIdentified) Unit.SetTAppearance(Member.Appearance);
             Unit.SetCharacterName(Member.FirstName, Member.LastName, "");
         }
         if (bAlly && class'X2DownloadableContentInfo_MarvinGlobalResistance'.default.bTraceAcceptance)
@@ -84,10 +110,10 @@ function bool BindUnit(XComGameState StartState, XComGameState_Unit Unit, bool b
                     Member.FirstName == Unit.GetFirstName() && Member.LastName == Unit.GetLastName()), 'MarvinGlobalResistance');
         }
         // M2 also doubles default HP. Magnetic research grants a rifle only.
-        if (bAlly && bMagnetic)
+        if (bAlly && (bMagnetic || ArmorLevel>0))
         {
             Health = class'X2CharacterTemplateManager'.static.GetCharacterTemplateManager().FindCharacterTemplate('CivilianMilitia').GetCharacterBaseStat(eStat_HP);
-            Unit.SetBaseMaxStat(eStat_HP, Health);
+            Unit.SetBaseMaxStat(eStat_HP, Health+ArmorLevel*2);
         }
         Health = Max(1, int(Unit.GetMaxStat(eStat_HP)) - Member.Wounds);
         Unit.SetCurrentStat(eStat_HP, Health);
@@ -106,15 +132,18 @@ function Bind(XComGameState StartState)
     local XComGameState_Unit Unit;
     local StateObjectReference Ref;
     local int Count;
+    local GRLanding Layout;
     local bool bValid;
+    local XComGameState_BattleData Battle;
 
-    if (bBound)
-        return;
+    if (StartState==none || bBound) return;
+    foreach StartState.IterateByClassType(class'XComGameState_BattleData', Battle) break;
+    if (!OwnsBattle(Battle)) return;
     bValid = true;
     foreach StartState.IterateByClassType(class'XComGameState_AIGroup', Group)
     {
-        if (Group.TeamName != eTeam_Resistance && Group.TeamName != eTeam_Alien)
-            continue;
+        if (!((Group.TeamName == eTeam_Resistance && Group.EncounterID == 'GRMilitia') ||
+              (Group.TeamName == eTeam_Alien && Group.EncounterID == 'GRAdvent'))) continue;
         foreach Group.m_arrMembers(Ref)
         {
             Unit = XComGameState_Unit(StartState.GetGameStateForObjectID(Ref.ObjectID));
@@ -124,6 +153,20 @@ function Bind(XComGameState StartState)
         }
     }
     bBound = bValid && Count == Slots.Length && Count > 0;
+    if (bBound)
+    {
+        // PostAliensSpawned is still building the start state. No load or
+        // begin-play callback is allowed to reposition either formation.
+        Layout=new class'GRLanding';
+        Layout.Arrange(StartState,self,Battle);
+        bNativeContact = true;
+        foreach StartState.IterateByClassType(class'XComGameState_AIGroup', Group)
+        {
+            if ((Group.TeamName == eTeam_Resistance && Group.EncounterID == 'GRMilitia') ||
+                (Group.TeamName == eTeam_Alien && Group.EncounterID == 'GRAdvent'))
+                Group.bProcessedScamper = true;
+        }
+    }
     CHReleaseLog("MARVIN_GR_BOUND " $ ConflictId @ Count @ Slots.Length @ int(bBound), 'MarvinGlobalResistance');
 }
 
@@ -185,7 +228,64 @@ function bool LegacyTurretOnly()
     return true;
 }
 
-function bool Collect(out GRWarState.GRRegion Front, GRWarState War)
+// Highlander #221 records victim references even for non-soldier killers.
+// Credit only a unique killer from the original squad or the bound militia.
+// Never infer kills from changes to the strength of the opposing formation.
+function AttributeLoss(int Victim, XComGameState_HeadquartersXCom HQ, out GRWarState.GRDebriefData Report)
+{
+    local XComGameState_Unit Killer;
+    local array<StateObjectReference> Victims;
+    local GRSlot Slot;
+    local int SourceId;
+    foreach `XCOMHISTORY.IterateByClassType(class'XComGameState_Unit',Killer)
+    {
+        Victims=Killer.GetKills();
+        if(Victims.Find('ObjectID',Victim)==INDEX_NONE) continue;
+        if(SourceId!=0) return;
+        SourceId=Killer.ObjectID;
+    }
+    if(SourceId<=0) return;
+    foreach Slots(Slot)
+    {
+        if(Slot.UnitRef.ObjectID!=SourceId) continue;
+        if(Slot.bAlly) ++Report.ByMilitia;
+        return;
+    }
+    if(HQ!=none && HQ.Squad.Find('ObjectID',SourceId)!=INDEX_NONE) ++Report.BySquad;
+}
+
+function Capture(GRWarState War,GRWarState.GRRegion Front,XComGameState_BattleData Battle)
+{
+    local GRWarState.GRDebriefData Report;
+    local XComGameState_HeadquartersXCom HQ;
+    local XComGameState_Unit Unit;
+    local GRSlot Slot;
+    local int I;
+    Report.Battle=ConflictId;
+    Report.SiteId=SiteId;
+    Report.BeforeR=Front.Resistance.Strength;
+    Report.BeforeA=Front.Advent.Strength;
+    Report.ReadyR=War.Ready(Front.Resistance.Id);
+    Report.ReadyA=War.Ready(Front.Advent.Id);
+    Report.InitialEdge=Front.Advantage;
+    HQ=XComGameState_HeadquartersXCom(`XCOMHISTORY.GetSingleGameStateObjectForClass(class'XComGameState_HeadquartersXCom',true));
+    foreach Slots(Slot)
+    {
+        if(Slot.bAlly) continue;
+        Unit=XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(Slot.UnitRef.ObjectID));
+        if(Unit.IsDead()) AttributeLoss(Unit.ObjectID,HQ,Report);
+    }
+    for(I=0;I<Battle.MapData.ActiveMission.MissionObjectives.Length;++I)
+    {
+        if(!Battle.MapData.ActiveMission.MissionObjectives[I].bIsStrategyObjective &&
+            !Battle.MapData.ActiveMission.MissionObjectives[I].bIsTacticalObjective) continue;
+        ++Report.Tasks;
+        if(Battle.MapData.ActiveMission.MissionObjectives[I].bCompleted) ++Report.Completed;
+    }
+    War.Debrief=Report;
+}
+
+function bool Collect(XComGameState_BattleData Battle,out GRWarState.GRRegion Front, GRWarState War, out int Hurt, out int Earned)
 {
     local GRSlot Slot;
     local XComGameState_Unit Unit;
@@ -194,7 +294,7 @@ function bool Collect(out GRWarState.GRRegion Front, GRWarState War)
     local array<int> Seen;
 
     if ((!bBound && !LegacyTurretOnly()) || ConflictId != Front.ConflictId || Front.LastIntervention == ConflictId ||
-        SiteId != Front.Site.ObjectID || Slots.Length != Front.Resistance.Strength + Front.Advent.Strength)
+        SiteId != Front.Site.ObjectID || Slots.Length != (War.SchemaVersion==2 ? War.Ready(Front.Resistance.Id)+War.Ready(Front.Advent.Id) : Front.Resistance.Strength + Front.Advent.Strength))
         return false;
 
     // Validate the entire transfer before touching the strategic roster.
@@ -207,6 +307,7 @@ function bool Collect(out GRWarState.GRRegion Front, GRWarState War)
         Seen.AddItem(Slot.UnitRef.ObjectID);
     }
 
+    if(War.SchemaVersion==2) Capture(War,Front,Battle);
     foreach Slots(Slot)
     {
         Unit = XComGameState_Unit(`XCOMHISTORY.GetGameStateForObjectID(Slot.UnitRef.ObjectID));
@@ -222,12 +323,19 @@ function bool Collect(out GRWarState.GRRegion Front, GRWarState War)
                 class'GRWarRules'.static.LoseMember(Front.Resistance);
             else
                 class'GRWarRules'.static.LoseMember(Front.Advent);
+            if(War.SchemaVersion==2) War.Memorial(War.Roster[i],ConflictId);
             War.Roster.Remove(i, 1);
             continue;
         }
 
         Member = War.Roster[i];
         Member.Wounds = Max(0, int(Unit.GetMaxStat(eStat_HP) - Unit.GetCurrentStat(eStat_HP)));
+        if(War.SchemaVersion==2 && Member.Wounds>0)
+        {
+            Member.Wounds=Member.Wounds<=2 ? 4 : (Member.Wounds<=4 ? 8 : 16);
+            if(Slot.bAlly) ++Hurt;
+        }
+        if(Slot.bAlly) Earned+=1+Kills;
         Member.Experience += 1 + Kills;
         if (Slot.bAlly)
         {
@@ -247,6 +355,7 @@ function bool Collect(out GRWarState.GRRegion Front, GRWarState War)
 // No nested submission and no second award from strategy mission delegates.
 static function Settle(XComGameState Pending)
 {
+    local int Hurt, Earned;
     local XComGameStateHistory History;
     local XComGameState Archive;
     local GRDeployment Deployment;
@@ -267,7 +376,7 @@ static function Settle(XComGameState Pending)
         return;
     }
     CHReleaseLog("MARVIN_GR_SETTLE " $ Deployment.ConflictId @ Deployment.SiteId @ Battle.m_iMissionID @ int(Deployment.bBound) @ Deployment.Slots.Length, 'MarvinGlobalResistance');
-    if (Battle.m_iMissionID != Deployment.SiteId)
+    if (!Deployment.OwnsBattle(Battle))
         return;
 
     War = GRWarState(History.GetSingleGameStateObjectForClass(class'GRWarState', true));
@@ -287,7 +396,10 @@ static function Settle(XComGameState Pending)
         CHReleaseLog("MARVIN_GR_REJECTED missing strategy", 'MarvinGlobalResistance');
         return;
     }
-    War = GRWarState(Pending.ModifyStateObject(class'GRWarState', War.ObjectID));
+    if (Pending.GetGameStateForObjectID(War.ObjectID)!=none)
+        War=GRWarState(Pending.GetGameStateForObjectID(War.ObjectID));
+    else
+        War=GRWarState(Pending.ModifyStateObject(class'GRWarState', War.ObjectID));
     if (War == none)
     {
         CHReleaseLog("MARVIN_GR_REJECTED missing mutable war", 'MarvinGlobalResistance');
@@ -297,12 +409,14 @@ static function Settle(XComGameState Pending)
     if (i == INDEX_NONE || War.Regions[i].LastIntervention == Deployment.ConflictId)
         return;
     Front = War.Regions[i];
-    if (!Deployment.Collect(Front, War))
+    if (!Deployment.Collect(Battle,Front, War, Hurt, Earned))
     {
         CHReleaseLog("MARVIN_GR_REJECTED " $ Deployment.ConflictId @ Front.Site.ObjectID @ Front.Resistance.Strength @ Front.Advent.Strength, 'MarvinGlobalResistance');
         return;
     }
-    class'GRWarRules'.static.FinishIntervention(Front, War.Step);
+    if(War.SchemaVersion==2)
+        class'GRFronts'.static.Intervention(War,i,Front,Battle.bMissionAborted ? 0 : (Battle.bLocalPlayerWon ? 1 : -1),Hurt,Earned);
+    else class'GRWarRules'.static.FinishIntervention(Front, War.Step);
     War.Regions[i] = Front;
     CHReleaseLog("MARVIN_GR_RETURN " $ Deployment.ConflictId @ int(Battle.bMissionAborted) @ int(Battle.bLocalPlayerWon) @ Front.Resistance.Strength @ Front.Advent.Strength @ Front.ConflictId, 'MarvinGlobalResistance');
 }

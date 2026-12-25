@@ -112,7 +112,8 @@ def next_batch(reader, offset, size, point, item, seen):
             if gr:
                 if len(raw) > 4096:
                     raise ValueError("resource_limit")
-                frame = xcom2.Frame.model_validate_json(raw)
+                model = xcom2.FrameV2 if marker[1] == b"2" else xcom2.Frame
+                frame = model.model_validate_json(raw)
             else:
                 return batch_from(raw), end, invalid
         except (ValueError, RecursionError):
