@@ -87,7 +87,9 @@ class StandardTests(RootFixture):
         async with httpx.AsyncClient(base_url=app.origin, transport=remote) as client:
             self.assertEqual((await client.get(ADMIN)).status_code, 403)
         with patch.object(app, "backend") as login:
-            login.return_value.cookies = {COOKIE: "owner-session"}
+            login.return_value = httpx.Response(200, headers={"set-cookie": f"{COOKIE}=owner-session"},
+                                               request=httpx.Request("GET", app.origin),
+                                               json=dict(until=None, admin=False, commands=False))
             async with httpx.AsyncClient(base_url=app.origin, transport=local, headers={"Origin": app.origin}) as client:
                 self.assertEqual((await client.post(ADMIN, data={"secret": "wrong"})).status_code, 403)
                 self.assertEqual((await client.post(ADMIN, data={"secret": "owner"})).status_code, 303)

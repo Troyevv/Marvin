@@ -9,7 +9,7 @@ from . import enrollment, household
 
 
 def panel(owner, token, fields, path):
-    from .n8n.owner import ADMIN, HEADERS, page
+    from .n8n.owner import HEADERS, page
 
     challenges = owner.session(token)
     if challenges is None:
@@ -70,7 +70,7 @@ def panel(owner, token, fields, path):
     def name_field(value=""):
         return f'<label>Имя профиля<input name="value" value="{escape(value)}" maxlength="48" required></label>'
 
-    body = f"""<p><a href="{ADMIN}">К управлению сервером</a></p>
+    body = f"""
     <aside>Назначьте личную технику членам семьи, а общую оставьте для всех.
     ChatGPT видит все профили. Разрешения устройств сохраняются.</aside>
     <h2>Профили семьи · {len(family.profiles)}</h2>"""
@@ -99,7 +99,7 @@ def panel(owner, token, fields, path):
         options = "".join(f'<option value="{key}"{" selected" if key == selected else ""}>{escape(name)}</option>'
                           for key, name in choices.items())
         status = "Занято" if row["busy"] else "В сети" if row["online"] else "Не в сети"
-        body += f"""<section style="border-top:1px solid #c8dbd8;margin-top:18px;padding-top:12px">
+        body += f"""<section style="border-top:1px solid var(--line);margin-top:18px;padding-top:12px">
         <b>{escape(row['label'])}</b> · {status}<br><small>{row['device_id']}</small>"""
         controls = f'<label>Кто пользуется<select style="width:100%" name="value">{options}</select></label>'
         body += form("assign", row["device_id"], controls, "Сохранить")
@@ -110,7 +110,7 @@ def panel(owner, token, fields, path):
     if network and network.enabled:
         body += "<details><summary>Отключить частное подключение</summary><p>Все устройства, добавленные по коду, потеряют связь до повторного включения. Привязки сохранятся.</p>"
         body += form("disable", "", empty, "Отключить", "danger") + "</details>"
-    return page("Профили и устройства", body + f'<p><a href="{path}">Обновить список</a></p>')
+    return page("Профили и устройства", body, active=path)
 
 
 def invitations(link, network, family, form, empty):
@@ -136,7 +136,7 @@ def invitations(link, network, family, form, empty):
     svg = segno.make(url, micro=False).svg_inline(scale=4, omitsize=True)
     group = family.profiles.get(ticket.group, "Общее устройство")
     return heading + f"""<p>{escape(group)} · осталось {seconds} с на момент открытия страницы</p>
-        <div style="width:min(100%,290px);margin:auto">{svg}</div>
+        <div class="qr">{svg}</div>
         <aside>Одноразовый код <b style="font-size:1.6rem;letter-spacing:3px">{ticket.code}</b><br>
         Откройте Marvin на новом устройстве. Отсканируйте QR-код или используйте ссылку подключения.
         При ручном вводе сначала сверьте отпечаток сервера <code>{link.pin[:16]}</code>.

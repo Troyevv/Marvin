@@ -1,7 +1,6 @@
 """Private LAN front end of the independent reviewer. No MCP, Docker or root socket."""
 import asyncio
 from collections import deque
-from datetime import datetime, timezone
 from hashlib import sha256
 from ipaddress import ip_address, ip_interface
 import os
@@ -17,7 +16,8 @@ import httpx
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
-from .n8n.owner import ADMIN, COOKIE, FAMILY, HEADERS, LIFETIME, LOGIN_REQUIRED, ROOT, SESSION, WATCH, derive, page
+from .n8n.owner import ADMIN, COOKIE, FAMILY, HEADERS, LIFETIME, LOGIN_REQUIRED, RENEW, ROOT, SESSION, STATUS, WATCH, derive, page
+from .owner_ui import dashboard, icon
 from .root_review import render, review_page, session_page
 from .root_worker import Review, RootGrant
 
@@ -112,7 +112,7 @@ class Mobile:
         if (request.url.scheme != "https" or request.headers.getlist("host") != [self.host]
                 or ip_address(request.client.host) not in self.network.network
                 or request.scope["query_string"] or request.scope["raw_path"] != path.encode()
-                or request.method not in ("GET", "POST") or not (oid or path in (ADMIN, ROOT, SESSION, WATCH, FAMILY))
+                or request.method not in ("GET", "POST") or not (oid or path in (ADMIN, ROOT, SESSION, RENEW, WATCH, FAMILY))
                 or any(k in ("forwarded", "authorization", "x-real-ip") or k.startswith("x-forwarded-")
                        for k in request.headers)):
             raise ValueError("denied")
@@ -185,19 +185,14 @@ class Mobile:
           <input name="point" type="hidden"><label>Подтвердите секрет владельца
           <input name="password" type="password" autocomplete="current-password" required></label>
           <button class="primary">Доверять этому устройству</button></form></details>"""
-        if path == SESSION:
-            state = (await self.backend(SESSION, cookie)).json()
+        state = None
+        if path in (SESSION, RENEW):
+            state = (await self.backend(path, cookie)).json()
             if state["offer"]:
-                return session_page(RootGrant.model_validate(state["offer"]), self.origin, register)
-            if state["until"]:
-                end = datetime.fromtimestamp(state["until"], timezone.utc)
-                body = f"""<aside>Обычные команды и root разрешены до {end:%d.%m %H:%M:%S UTC}.</aside>
-                  <form method="post"><input type="hidden" name="csrf" value="{csrf}">
-                  <button name="revoke" value="root" class="danger">Остановить только root</button>
-                  <button name="revoke" value="all" class="danger">Отозвать все права команд</button></form>"""
-            else:
-                body = "<p>Сначала завершите разовое разрешение на команду.</p>"
-            return page("Автономная сессия", body + f'<p><a href="{ADMIN}">Назад</a></p>')
+                return session_page(RootGrant.model_validate(state["offer"]), self.origin, register,
+                                    renew=path == RENEW)
+            if path == RENEW:
+                return page("Сессия уже завершена", f'<a href="{SESSION}">Открыть новую сессию</a>')
         if oid:
             result = await self.backend(path, cookie)
             packet = Review.model_validate_json(result.content)
@@ -205,12 +200,11 @@ class Mobile:
                 raise ValueError("conflict")
             return review_page(packet, self.origin,
                                f'<p><a href="{SESSION}">Разрешить также следующие команды и root на 2 часа…</a></p>' + register)
-        pins = "".join(f'<form method="post"><input type="hidden" name="csrf" value="{csrf}"><code>{pin}</code>'
-                       f'<button name="remove" value="{pin}">Отозвать ключ</button></form>' for pin in trusted)
-        return render("Доверенные устройства", f'<p><a href="{FAMILY}">Профили и устройства</a></p><p><a href="{WATCH}">Dot на сервере</a></p><p><a href="{SESSION}">Автономная сессия · 2 часа с root</a></p>' + register + pins + f"""
-            <form method="post"><input type="hidden" name="csrf" value="{csrf}">
-            <button name="revoke" value="admin" class="danger">Отозвать стандартное администрирование</button>
-            <button name="logout" value="yes">Выйти</button></form>""", self.origin)
+        if state is None:
+            state = (await self.backend(STATUS, cookie)).json()
+        logout = f"""<form method="post" action="{ADMIN}"><input type="hidden" name="csrf" value="{csrf}">
+            <button class="logout" name="logout" value="yes">{icon("power")}Выйти</button></form>"""
+        return render("Управление доступом", dashboard(state, trusted, csrf, register), self.origin, logout=logout)
 
     async def __call__(self, scope, receive, send):
         request = Request(scope, receive)
@@ -224,5 +218,6 @@ class Mobile:
                 response = page("Вход завершён", f'<p>Откройте заявку заново или <a href="{ADMIN}">войдите снова</a>.</p>', 403)
             response.delete_cookie(TRUST, secure=True, httponly=True, samesite="lax")
         except (ValueError, KeyError, TypeError, OSError, httpx.HTTPError):
-            response = page("Действие недоступно", "<p>Проверьте вход, адрес и срок заявки.</p>", 403)
+            response = page("Действие недоступно", f'<p>Проверьте вход, адрес и срок заявки.</p>'
+                            f'<a href="{ADMIN}">Вернуться к управлению доступом</a>', 403)
         await response(scope, receive, send)

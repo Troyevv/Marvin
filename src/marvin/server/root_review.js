@@ -11,6 +11,7 @@ function requestResult(request) {
     });
 }
 function fail() {
+    statusLine.hidden = false;
     statusLine.textContent = "Ключ недоступен. Проверьте HTTPS и разрешение браузера хранить ключ на этом устройстве.";
 }
 async function start() {
@@ -21,6 +22,7 @@ async function start() {
     if (!pair) {
         statusLine.textContent = "У этого браузера пока нет ключа.";
         if (!enroll) return;
+        enroll.closest("details").open = true;
         enroll.disabled = false;
         enroll.onclick = async event => {
             if (!event.isTrusted) return;
@@ -39,17 +41,31 @@ async function start() {
     if (enroll) enroll.hidden = true;
     const pub = hex(await crypto.subtle.exportKey("raw", pair.publicKey));
     const keyId = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pub)));
-    document.getElementById("public").textContent = pub;
+    const publicKey = document.getElementById("public");
+    if (publicKey) publicKey.textContent = pub;
     statusLine.textContent = "Отпечаток ключа · " + keyId;
     const registration = document.getElementById("register");
     if (registration) {
         const panel = registration.closest("details");
         if (panel.dataset.trusted?.split(" ").includes(keyId)) {
             panel.hidden = true;
-            statusLine.textContent = "Этот браузер уже привязан. Отпечаток ключа · " + keyId;
+            statusLine.textContent = "Этот браузер уже привязан.";
+            const row = document.querySelector('[data-pin="' + keyId + '"]');
+            if (row) {
+                for (const other of document.querySelectorAll(".pin .name")) other.textContent = "Другой браузер";
+                row.querySelector(".name").textContent = "Этот браузер";
+                row.querySelector(".verified").hidden = false;
+                row.querySelector(".public code").textContent = pub;
+                row.querySelector(".public").hidden = false;
+                row.parentElement.prepend(row);
+                statusLine.hidden = true;
+            }
         } else {
+            panel.open = true;
             registration.elements.point.value = pub;
             registration.hidden = false;
+            statusLine.textContent = "Для подписи привяжите этот браузер.";
+            return;
         }
     }
     if (!approve || !message) return;
@@ -72,4 +88,59 @@ async function start() {
         } catch { fail(); }
     };
 }
+function countdown(timer) {
+    const end = Date.now() + Number(timer.dataset.remaining) * 1000;
+    const ctx = timer.querySelector("canvas").getContext("2d");
+    const output = timer.querySelector("strong");
+    const session = timer.closest(".session");
+    const two = n => String(n).padStart(2, "0");
+    let task;
+    function tick() {
+        clearTimeout(task);
+        if (document.hidden) return;
+        const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+        output.textContent = [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60].map(two).join(":");
+        if (ctx) {
+            ctx.clearRect(0, 0, 540, 540);
+            ctx.save();
+            ctx.translate(270, 270);
+            ctx.strokeStyle = "#83b2d2";
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 60; i++) {
+                ctx.beginPath();
+                ctx.moveTo(0, i % 5 ? -233 : -224);
+                ctx.lineTo(0, -246);
+                ctx.stroke();
+                ctx.rotate(Math.PI / 30);
+            }
+            ctx.lineCap = "round";
+            ctx.lineWidth = 14;
+            ctx.strokeStyle = "#83d5ff";
+            ctx.beginPath();
+            ctx.arc(0, 0, 260, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * left / 7200);
+            ctx.stroke();
+            ctx.restore();
+        }
+        if (left > 0) {
+            task = setTimeout(tick, 1000);
+        } else {
+            session.querySelector(".live").hidden = true;
+            session.querySelector(".expired").hidden = false;
+            session.querySelector(".badge").classList.remove("good");
+            session.querySelector(".badge").textContent = "Завершена";
+        }
+    }
+    document.addEventListener("visibilitychange", tick);
+    tick();
+}
 start().catch(fail);
+for (const el of document.querySelectorAll("time[datetime]")) {
+    el.textContent = new Date(el.dateTime).toLocaleString("ru-RU", {
+        day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit", timeZoneName:"short"
+    });
+}
+const timer = document.querySelector(".timer");
+if (timer) countdown(timer);
+window.addEventListener("pageshow", event => {
+    if (event.persisted && document.querySelector("#pins")) location.reload();
+});
