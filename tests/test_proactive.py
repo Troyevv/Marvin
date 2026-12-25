@@ -587,6 +587,106 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
         await publish("tomorrow", 15)
         quiet()
 
+    async def test_dot_requests_independent_steam_research_and_links_verified_game(self):
+        from marvin.core.modules import EventBus, Registry
+        from marvin.steam import sync
+        from marvin.steam.profile import Connection, Profile
+
+        db = Store(self.core.path.parent, "steam")
+        self.addCleanup(db.close)
+        registry = Registry({"core": self.core, "steam": db}, EventBus(), self.access)
+        await registry.change("steam", True)
+        steam = registry.modules["steam"]
+        self.addAsyncCleanup(steam.stop)
+        self.service.steam_source = lambda: steam
+        registry.observation_receiver = self.engine.receive
+        self.engine.source_access = registry.authorize_observation
+        self.access.configure(self.grants | {"steam_wishlist_read", "steam_library_read", "dot_discovery"})
+        await self.subscribe()
+        self.engine.configure(dict(categories=["games"], sources=["steam"], research_per_day=1))
+        steam.connection = c = Connection(
+            profile=Profile(steam_id="76561198000000001", wishlist=True, library=True, store=True),
+            configured=time.time(), scope="test")
+        db.run(sync.apply, c, "library", 0, time.time(),
+               {"response": {"game_count": 1, "games": [dict(appid=620)]}}, steam.grant)
+        db.run(sync.apply, c, "wishlist", 0, time.time(),
+               {"response": {"items": [dict(appid=621)]}}, steam.grant)
+        queue = self.engine.discoveries
+        queue.request_steam()
+        self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+        self.engine.configure({"discovery": True})
+        queue.request_steam()
+        queue.request_steam()
+        batch = self.store.run(self.engine.claim, self.engine.sub)
+        self.assertIsNotNone(batch)
+        self.assertEqual(batch["data"]["kind"], "steam.research_requested")
+        self.assertEqual(queue.scope().remaining_today, 0)
+        token = Correlation(**{k: batch["data"][k] for k in Correlation.model_fields})
+        evidence = self.engine.investigate(token)
+        self.assertIn("task", [f["name"] for f in evidence["facts"]])
+
+        async def submit(app):
+            return await self.server.call_tool("marvin_show_message", dict(
+                message_id="steam-research", source="Dot", title="Новая игра",
+                initiative=token.model_dump(), finding=dict(kind="store_recommendation",
+                app_id=app, title="Новая игра", summary="Сходство с любимой игрой"),
+                rich_response={"version": 1, "blocks": [{"type": "markdown",
+                    "text": f"Советую проверить https://store.steampowered.com/app/{app}/"}]}))
+
+        for app in (620, 621):
+            self.assertTrue((await submit(app)).isError)
+        for _ in range(2):
+            reply = await submit(730)
+            self.assertFalse(getattr(reply, "isError", False), reply)
+        item, = queue.findings("steam")["items"]
+        self.assertEqual(item["app_id"], 730)
+        self.assertTrue(item["report_message_id"].startswith("notify:"))
+        queue.request_steam()
+        self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+        self.access.set_grant("steam_library_read", False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            self.engine.investigate(token)
+
+    async def test_steam_interval_waits_then_groups_same_source_without_duplicate_push(self):
+        await self.subscribe()
+        self.access.module("steam", True)
+        self.access.set_grant("steam_wishlist_read", True)
+        self.engine.source_access = lambda *args: None
+        self.engine.configure(dict(categories=["games", "development"], sources=["steam", "codex"], interval=300))
+        self.sink(self.observation())
+        self.assertTrue(self.store.run(self.engine.claim, self.engine.sub))
+        sink = CATALOG.events.bind("steam", self.engine.receive)
+        for app in (620, 621):
+            sink(self.observation(kind="steam.price_dropped", source_event_id=str(app),
+                 expires_at=datetime.now(UTC) + timedelta(hours=24),
+                 subject_id=f"account.{app}", facts=dict(
+                     app_id=app, country="KZ", currency="KZT", episode_id="sample",
+                     previous=dict(minor=50000, currency="KZT", scale=2),
+                     current=dict(minor=40000, currency="KZT", scale=2),
+                     previous_observed_at=datetime.now(UTC).isoformat(),
+                     evidence=dict(source="steam_store", observed_at=datetime.now(UTC).isoformat()))))
+        self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+        # The previous answer arrived one minute after the task was delivered.
+        answered = datetime.now(UTC) + timedelta(seconds=60)
+        self.core.run(lambda db: db.execute(
+            "INSERT INTO audit(at,event,object_id) VALUES (?,'message.accept','notify:previous')",
+            (answered.isoformat(),)))
+        with patch("marvin.dot.proactive.time.time", return_value=time.time() + 301):
+            self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+        with patch("marvin.dot.proactive.time.time", return_value=time.time() + 361):
+            batch = self.store.run(self.engine.claim, self.engine.sub)
+            self.assertIsNotNone(batch)
+            token = Correlation(**{k: batch["data"][k] for k in Correlation.model_fields})
+            facts = self.engine.investigate(token)["facts"]
+            self.assertEqual({f["value"] for f in facts if f["name"].endswith("app_id")}, {620, 621})
+            self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+            reply = await self.server.call_tool("marvin_show_message", dict(
+                message_id="steam-sale", title="Скидки", source="Dot", initiative=token.model_dump(),
+                rich_response={"version": 1, "blocks": [{"type": "markdown", "text": "Игры подешевели"}]}))
+            self.assertFalse(getattr(reply, "isError", False), reply)
+            saved, = self.engine.discoveries.findings("steam")["items"]
+            self.assertEqual((saved["kind"], saved["summary"]), ("deal", "Игры подешевели"))
+
     async def test_steam_to_finding_to_local_briefing(self):
         await self.steam_to_briefing("edition")
 
@@ -1199,6 +1299,8 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             json.loads((docs / "significant-event.schema.json").read_text()), DEFINITION
         )
         tools = {t.name: t for t in await self.server.list_tools()}
+        messages = json.loads((docs / "message-tools.schema.json").read_text(encoding="utf8"))
+        self.assertEqual(messages["marvin_show_message"], tools["marvin_show_message"].inputSchema)
         schemas = json.loads((docs / "dot-tools.schema.json").read_text())
         for name in (
             "dot_get_latest_briefing",

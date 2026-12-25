@@ -30,6 +30,18 @@ ColumnLayout {
             }
         }
     }
+    SteamNote {
+        visible: shell.dotEnabled && steam.findingSource !== 2 && !!page.policy
+        text: !page.policy?.sources?.includes("steam") ? "" :
+              !page.policy?.categories?.includes("games") ? "Для находок Steam включите категорию «Игры» в инициативе Dot." :
+              !page.policy.discovery || !["active", "companion"].includes(page.policy.level) ?
+              "Для поиска новых игр включите самостоятельные исследования Dot в активном режиме или режиме компаньона." :
+              "Dot ищет новые игры с учётом библиотеки и желаемого. Для поиска нужны свежие списки и доступ к витрине."
+    }
+    SteamNote {
+        visible: steam.connected && steam.findingSource !== 2 && !steam.profile.news
+        text: "Новости отключены. Чтобы отслеживать обновления игр, включите «Официальные новости» в настройках Steam."
+    }
     Flow {
         Layout.fillWidth: true
         spacing: 6
@@ -63,7 +75,7 @@ ColumnLayout {
         }
     }
     SteamNote {
-        text: steam.pending.findings ? "Читаем находки…" : !shell.dotEnabled || !steam.dataSet.findings ? "" : !page.list.length ? "В этом разделе нет находок на загруженных страницах." : ""
+        text: steam.pending.findings && !steam.dataSet.findings ? "Читаем находки…" : !shell.dotEnabled || !steam.dataSet.findings ? "" : !page.list.length ? "В этом разделе нет находок на загруженных страницах." : ""
     }
     Repeater {
         model: page.list

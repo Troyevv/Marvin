@@ -26,6 +26,7 @@ function operationTitle(op) {
 var eventTitles = {
     "server.resources":"Сервер · Высокая нагрузка", "server.services":"Сервер · Сбой службы",
     "server.n8n":"Сервер · n8n не готов", "server.devices":"Сервер · Потеря связи с ПК",
+    "steam.research_requested":"Поиск игр в Steam",
     "steam.discount_started":"Началась скидка", "steam.price_dropped":"Цена снизилась",
     "steam.wishlist_released":"Игра вышла", "steam.official_news_published":"Новость Steam",
     "system.resource_alert":"Нагрузка на компьютер", "system.process_growth":"Рост памяти процесса",

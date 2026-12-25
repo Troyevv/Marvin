@@ -169,6 +169,9 @@ ColumnLayout {
             if (more === "refresh") {
                 if (rows.length > opts.limit && !detail && body.item?.visibleApps) {
                     opts.panel.focus = visibleApps();
+                    if (key === "wishes" && wishKey)
+                        opts.panel.focus.unshift(Number(wishKey.slice(6)));
+                    opts.limit = Math.max(opts.limit, opts.panel.focus.length);
                     opts.panel.shown = rows.map(g => g.metadata.app_id);
                 }
                 more = false;
@@ -225,7 +228,7 @@ ColumnLayout {
         view("history", "get_price_history", Object.assign({
             app_id: Number(wishKey.slice(6)),
             panel: {},
-            limit: 80
+            limit: 100
         }, pricePeriod), more);
     }
     function selectWish(key) {
@@ -498,9 +501,10 @@ ColumnLayout {
             } else if (request.append && previous && (key === "findings" || result.data)) {
                 if (key === "game")
                     result.data.achievements.items = previous.data.achievements.items.concat(result.data.achievements.items);
-                else if (key === "history")
-                    result.data.points = previous.data.points.concat(result.data.points);
-                else if (key === "findings")
+                else if (key === "history") {
+                    result.data.points = result.data.points.concat(previous.data.points);
+                    result.data.gaps = result.data.gaps.concat(previous.data.gaps);
+                } else if (key === "findings")
                     result.items = previous.items.concat(result.items);
                 else {
                     result.data = previous.data.concat(result.data || []);
@@ -517,18 +521,23 @@ ColumnLayout {
                 if (!pending.articles && dataSet.articles && JSON.stringify(status.news) !== JSON.stringify(result.data?.news))
                     articlesPage();
             }
-            if (loadingGames && previous?.data && (key === "library" || key === "wishes") &&
+            if (previous?.data && (key === "library" || key === "wishes" || key === "articles") &&
                     JSON.stringify(result.data) === JSON.stringify(previous.data))
                 result.data = previous.data;
-            const list = loadingGames && (key === "library" || key === "wishes") && !detail ? body.item?.list : null;
+            if (key === "findings" && previous && JSON.stringify(result) === JSON.stringify(previous))
+                return;
+            const list = !detail && ((key === "library" && tab === 1) || (key === "wishes" && tab === 2)) ? body.item?.list : null;
             const y = list?.contentY;
             put(key, result);
             if (list && y > 0) list.contentY = Math.min(y, Math.max(0, list.contentHeight - list.height));
+            if (key === "game" && detail === "game" && wishKey === gameKey && !pending.history &&
+                    game.price?.value?.observed_at !== previous?.data?.price?.value?.observed_at)
+                price();
             if (key === "wishes" && tab === 2 && !detail && !request.append) {
                 const chosen = wish ? wishKey : result.data?.[0]?.metadata?.game_key || "";
                 const old = previous?.data?.find(g => g.metadata.game_key === chosen);
-                if (chosen !== wishKey || !loadingGames || !dataSet.history ||
-                        wish?.price?.value?.observed_at !== old?.price?.value?.observed_at)
+                if (chosen !== wishKey || (!pending.history && (!dataSet.history ||
+                        wish?.price?.value?.observed_at !== old?.price?.value?.observed_at)))
                     selectWish(chosen);
             }
         }
@@ -580,16 +589,22 @@ ColumnLayout {
             }
             // Re-read persisted primary projections even while a secondary job
             // is active. This timer does not perform network requests.
-            if (steam.detail === "game" && !steam.pending.game && !steam.showAchievements)
+            if (steam.detail === "game" && !steam.pending.game &&
+                    (!steam.showAchievements || (steam.game.achievements?.items.length || 0) <= 15))
                 steam.gamePage();
             if (!steam.detail && [0, 2].includes(steam.tab) && !steam.pending.wishes)
                 steam.wishes("refresh");
-            if (!steam.detail && [0, 4].includes(steam.tab) && !steam.pending.articles)
+            if (!steam.detail && steam.tab === 1 && !steam.pending.library)
+                steam.library("refresh");
+            if (!steam.detail && [0, 5].includes(steam.tab) && shell.dotEnabled &&
+                    !steam.pending.findings && steam.findings.length <= 20)
+                steam.discoveries();
+            if (!steam.detail && [0, 4].includes(steam.tab) && !steam.pending.articles && steam.articles.length <= 15)
                 steam.articlesPage();
             if (steam.busy) return;
             if (steam.profile.activity && !steam.pending.sessions && (steam.detail === "game" || steam.tab === 0 || steam.tab === 3) && steam.sessions.length <= 20)
                 steam.activity();
-            if (!steam.pending.status && !steam.detail && (steam.tab === 0 || steam.tab === 6))
+            if (!steam.pending.status && !steam.detail && [0, 1, 2, 6].includes(steam.tab))
                 steam.loadStatus();
         }
     }

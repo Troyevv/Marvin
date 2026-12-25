@@ -665,6 +665,21 @@
                 "minLength": 1,
                 "title": "Summary",
                 "type": "string"
+              },
+              "app_id": {
+                "anyOf": [
+                  {
+                    "maximum": 4294967295,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Required only for steam.research_requested. Copy the verified Steam Store AppID.",
+                "title": "App Id"
               }
             },
             "required": [

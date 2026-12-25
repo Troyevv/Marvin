@@ -110,13 +110,13 @@ ColumnLayout {
                 id: store
                 objectName: "steamStoreOption"
                 title: "Витрина и цены"
-                note: "По вашей команде. Обложки загружаются с серверов Steam."
+                note: "Цены проверяются в фоне. Обложки загружаются с серверов Steam."
                 checked: !!steam.profile.store
             }
             SteamOption {
                 id: wishlist
                 title: "Список желаемого"
-                note: "Разовая синхронизация зависит от видимости списка в Steam."
+                note: "Фоновая синхронизация зависит от видимости списка в Steam."
                 checked: !!steam.profile.wishlist
             }
             SteamOption {
@@ -304,7 +304,7 @@ ColumnLayout {
                 size: 16
             }
             Repeater {
-                model: [lib.checked ? "Библиотека и достижения" : "", store.checked ? "Витрина · " + country.currentText + " · " + S.currencies[country.currentIndex] : "", store.checked && country.currentIndex === 0 && rate.checked ? (steam.profile.fx?.mode === "manual" ? "Оценка RUB · вручную" : "Оценка RUB · ежедневно по курсу НБК") : "", wishlist.checked ? "Список желаемого по запросу" : "", news.checked ? "Официальные новости" : "", local.checked ? "Папок наблюдения — " + setup.folders.length : ""].filter(Boolean)
+                model: [lib.checked ? "Библиотека и достижения" : "", store.checked ? "Витрина · " + country.currentText + " · " + S.currencies[country.currentIndex] : "", store.checked && country.currentIndex === 0 && rate.checked ? (steam.profile.fx?.mode === "manual" ? "Оценка RUB · вручную" : "Оценка RUB · ежедневно по курсу НБК") : "", wishlist.checked ? "Список желаемого" : "", news.checked ? "Официальные новости" : "", local.checked ? "Папок наблюдения — " + setup.folders.length : ""].filter(Boolean)
                 RowLayout {
                     required property string modelData
                     Layout.fillWidth: true
