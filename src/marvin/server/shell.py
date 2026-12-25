@@ -228,6 +228,7 @@ class Shell(Linux):
         self.session_check = Lock()
         self.proofs = {}
         self.root_access = None
+        self.root_cycle = None
         self.root_deadline = 0
         self.delegated = {}
         self.awaiting_access = {}
@@ -336,7 +337,9 @@ class Shell(Linux):
         grant = permit.grant
         with self.access.lock:
             self.current_permission()
-            if (not self.unified or self.root_access or self.revision != revision
+            renewing = self.root_active()
+            if (not self.unified or self.revision != revision
+                    or renewing and (grant.pending or grant.expires <= self.root_access[0].grant.expires)
                     or self.state != "running" or self.core.jobs.stopping or not self.admin_valid()
                     or grant.device_id != self.core.device_id or grant.instance_id != self.core.instance_id
                     or self.session and self.session != grant.session
@@ -352,7 +355,11 @@ class Shell(Linux):
                 self.core.set_policy("server_command", "session")
                 self._bind("open", self.access.require("server_command"), deadline, grant.session)
             self.check()
-            self.ops.core.run(audit, "shell.root_session.open", self.session)
+            self.ops.core.run(audit, "shell.root_session.renew" if renewing else "shell.root_session.open", self.session)
+            if not renewing:
+                # Renewal keeps the same cancellation boundary. Reopening after
+                # revoke must never make a previous operation eligible again.
+                self.root_cycle = grant.nonce
             if self.mode == "once":
                 self.mode, self.consumed = "open", None
                 self._published = None
@@ -374,7 +381,8 @@ class Shell(Linux):
         if not self.root_active():
             raise ValueError("permission_denied")
         oid = op.plan.operation_id
-        self.delegated[oid] = self.root_access[0].grant
+        # A queued plan keeps the original signature, key and start deadline.
+        self.delegated[oid] = (self.root_cycle, *self.root_access)
         self.ops.core.run(audit, "shell.root_session.authorized", oid)
         self.ops._decide(OwnerDecision(**op.binding(), allow=True))
 
@@ -487,7 +495,7 @@ class Shell(Linux):
         self.check()
         grants = self.grants
         if plan.operation_id in self.delegated and (
-                not self.root_active() or self.delegated[plan.operation_id] is not self.root_access[0].grant):
+                not self.root_active() or self.delegated[plan.operation_id][0] != self.root_cycle):
             raise ValueError("permission_denied")
         if isinstance(plan, AdminPlan):
             self.require_permanent()
@@ -515,8 +523,8 @@ class Shell(Linux):
         return "unknown"
 
     def root_start_by(self, plan):
-        grant = self.delegated.get(plan.operation_id)
-        return grant.start_by(plan) if grant else plan.approve_by
+        entry = self.delegated.get(plan.operation_id)
+        return entry[1].grant.start_by(plan) if entry else plan.approve_by
 
     def apply(self, plan, index, check):
         oid = plan.operation_id
@@ -573,9 +581,10 @@ class Shell(Linux):
                 if isinstance(command, Script):
                     with self.access.lock:
                         check_current()
-                        if not self.root_active() or self.delegated.get(oid) is not self.root_access[0].grant:
+                        entry = self.delegated.get(oid)
+                        if not self.root_active() or not entry or entry[0] != self.root_cycle:
                             raise ValueError("permission_denied")
-                        permit, key = self.root_access
+                        _, permit, key = entry
                         proof = Delegated(permit=permit, signature=key.sign(delegated_bytes(plan, connection.challenge)).hex())
                         command = SignedScript(plan=plan, command=command, proof=proof)
             if isinstance(command, Batch):
@@ -590,7 +599,7 @@ class Shell(Linux):
             output = Output(status="needs_review")
         with self.access.lock:
             if (oid in self.delegated and output.status == "approval_invalid" and self.root_access
-                    and self.delegated[oid] is self.root_access[0].grant):
+                    and self.delegated[oid][1] is self.root_access[0]):
                 self.root_access = None
                 self.revision = uuid4().hex
                 self.ops.core.run(audit, "shell.root_session.invalid", self.session)
