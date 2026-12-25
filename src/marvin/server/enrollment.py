@@ -99,6 +99,8 @@ def forget(db, device, digest):
     remaining = [row for row in peers if not (row.device_id == device and row.digest == digest)]
     if len(remaining) == len(peers):
         raise ValueError("stale_revision")
+    from . import editions, household
+    editions.detach(db, device, household.read(db).group(next(r for r in peers if r.device_id == device))["profile_id"])
     measurements.discard(db, device)
     save(db, remaining)
     audit(db, "device.unpaired", device)

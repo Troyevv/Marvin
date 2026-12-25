@@ -116,9 +116,13 @@ GridLayout {
                 Layout.fillWidth: true
                 color: Theme.muted
                 size: 13
-                text: pane.values.length ? "От " + pane.format(pane.field, Math.min(...pane.values))
-                    + " до " + pane.format(pane.field, Math.max(...pane.values))
-                    + " · последний замер каждых 6 ч. Пробелы означают отсутствие данных." : ""
+                text: {
+                    if (!pane.values.length) return ""
+                    const low = Math.min(...pane.values), high = Math.max(...pane.values)
+                    const range = low === high ? pane.format(pane.field, high) :
+                        "От " + pane.format(pane.field, low) + " до " + pane.format(pane.field, high)
+                    return range + " · последний замер каждых 6 ч. Пробелы означают отсутствие данных."
+                }
             }
         }
     }

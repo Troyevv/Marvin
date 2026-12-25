@@ -14,8 +14,12 @@ import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.Executors
 
+internal data class ReaderState(val supported: Boolean = false, val profile: String? = null,
+                                val revision: String? = null, val edition: org.json.JSONObject? = null)
+
 internal data class Live(val status: String, val peers: List<Peer> = emptyList(), val online: Boolean = false,
-                         val files: Transfers? = null, val serverMetrics: org.json.JSONObject? = null)
+                         val files: Transfers? = null, val serverMetrics: org.json.JSONObject? = null,
+                         val briefing: ReaderState = ReaderState())
 internal val live = MutableStateFlow(Live("Связь остановлена"))
 
 internal fun Context.resumeLink() {
@@ -70,7 +74,7 @@ class Connection : Service() {
                     val channel = Channel(this)
                     var transfers: Transfers? = null
                     try {
-                        channel.run(::active) { peers, files, offer, serverMetrics ->
+                        channel.run(::active) { peers, files, offer, serverMetrics, briefing ->
                             delay = 1L
                             if (files) {
                                 if (transfers == null || transfers?.closed == true) transfers = Transfers(this, channel)
@@ -79,7 +83,7 @@ class Connection : Service() {
                                 transfers?.close()
                                 transfers = null
                             }
-                            publish(Live("Сервер на связи", peers, true, transfers, serverMetrics))
+                            publish(Live("Сервер на связи", peers, true, transfers, serverMetrics, briefing))
                         }
                     } finally {
                         transfers?.close()

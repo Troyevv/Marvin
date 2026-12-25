@@ -43,7 +43,7 @@ internal fun FileExchange(files: Transfers, peers: List<Peer>, page: Int) {
     val incoming = state.incoming
     val file = incoming ?: state.selected ?: return
     val size = Formatter.formatFileSize(LocalContext.current, file.size)
-    val recipients = peers.filter { !it.self && it.online && it.files }
+    val recipients = peers.filterNot { it.self }.sortedByDescending { it.online && it.files }
     key(file) {
         AlertDialog(
             onDismissRequest = { if (incoming == null) files.cancel() },
@@ -55,11 +55,23 @@ internal fun FileExchange(files: Transfers, peers: List<Peer>, page: Int) {
                     if (incoming != null) {
                         Text("Файл сохранится в папке «Загрузки».")
                     } else {
-                        if (recipients.isEmpty()) Text("Нет доступных устройств. Проверьте подключение к Marvin на втором устройстве.")
+                        if (recipients.isEmpty()) Text("Подключите ещё одно устройство к этому серверу.")
                         recipients.forEach { peer ->
                             key(peer.id) {
-                                OutlinedButton(onClick = { files.send(file, peer) }, modifier = Modifier.fillMaxWidth()) {
-                                    Text(peer.name + " · " + peer.owner)
+                                if (peer.online && peer.files) {
+                                    OutlinedButton(onClick = { files.send(file, peer) }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(peer.name + " · " + peer.owner)
+                                    }
+                                } else {
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                        Text(peer.name + " · " + peer.owner, fontWeight = FontWeight.SemiBold)
+                                        Text(when {
+                                            !peer.online -> "Нет связи. Откройте Marvin на устройстве."
+                                            peer.kind == "windows" -> "ПК в сети. Для приёма файлов нужен Marvin 0.1.186 или новее. Проверьте обновления на ПК."
+                                            else -> "Устройство в сети. Проверьте модуль «Обмен файлами» и обновления Marvin."
+                                        }, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodyMedium)
+                                    }
                                 }
                             }
                         }

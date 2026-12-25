@@ -97,6 +97,13 @@ def register(mcp, service, requests, probe):
         if server is not None or steam is not None:
             before_publication(verify)
 
+    async def share_edition():
+        check = guard("dot_briefing_read", "dot_read")
+        edition = await asyncio.to_thread(briefing_editions.for_profile, service, check)
+        check()
+        return edition
+
+    mcp.share_edition = share_edition
     engine = requests.proactive
 
     @mcp.guarded("dot_proactive", annotations=WRITE,

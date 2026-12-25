@@ -1,5 +1,6 @@
 """Temporary headless Marvin Server with the emulator's 10.0.2.2 host alias."""
 import asyncio
+import time
 import base64
 import hashlib
 from ipaddress import IPv4Interface, IPv4Address
@@ -113,6 +114,10 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Показать как ноутбук")
         await click("Готово")
         await snapshot("marvin-home")
+        await click("Dot", "content-desc")
+        await asyncio.to_thread(lambda: find("text", "Домашний компьютер", exact=True, package=APP))
+        await snapshot("marvin-reader")
+        await click("Мой дом")
         await click("Это устройство")
         await asyncio.to_thread(lambda: find("text", "За 7 дней", exact=True, package=APP))
         await snapshot("marvin-measurements")
@@ -149,6 +154,10 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Сменить на COVAS")
         await click("Обзор")
         await snapshot("covas-home")
+        await click("Брифинг Dot")
+        await asyncio.to_thread(lambda: find("text", "Домашний компьютер", exact=True, package=APP))
+        await snapshot("covas-reader")
+        await click("Мой дом")
         await asyncio.to_thread(adb, "shell", "wm", "size", "900x1980")
         try:
             await snapshot("covas-narrow")
@@ -167,7 +176,13 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         link.host = "10.0.2.2:8769"
         devices.private_link = link
         await self.enterAsyncContext(serve(link, sock, limit_concurrency=48, ssl_certfile=str(file)))
-        ticket = link.offer("shared")
+        from marvin.server import household
+        pc = self.rows[0]
+        credentials = {item.device_id: item.digest for item in self.rows}
+        devices.store.run(household.change, 0, credentials, "create", "", "Дом")
+        profile, = devices.store.run(household.read).profiles
+        devices.store.run(household.change, 1, credentials, "assign", pc.device_id, profile)
+        ticket = link.offer(profile)
         url = f"marvin://pair/{link.host}#{pin}/{ticket.server}/{ticket.invitation}/{ticket.code}"
         await asyncio.to_thread(enter_link, url)
         row, = devices.enrolled()
@@ -195,6 +210,20 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                      "android_get_network", "android_get_device_info"):
             self.assertIn(name, tools)
             await read(name)
+        # Signed Desktop publication, then disconnect it before opening Dot on Android.
+        catalogue = [dict(name=name, read=True, grant="read", schema={}, description="Read")
+                     for name in (STATUS, "dot_get_latest_briefing", "dot_get_context")]
+        args, session = await self.attach(0, catalogue)
+        stamp = time.time() - 15
+        edition = dict(briefing_id="reader-ci", generated=stamp, valid_until=stamp+3600, cards=[
+            dict(category="system", title="Домашний компьютер", text="Загрузка процессора в норме.",
+                 provenance="Система", observed=stamp, availability="available", severity="info",
+                 rich_response=dict(version=1, blocks=[dict(type="metrics", items=[dict(label="CPU", value=12, unit="%")])])),
+            dict(category="server", title="Сервер на связи", text="Службы работают.",
+                 provenance="Marvin Server", observed=stamp, availability="available", severity="info")])
+        publication = dict(generation=devices.store.run(household.read).generation, profile_id=profile, edition=edition)
+        (await self.post(0, "poll", session, 3, revision=args["expected_revision"], publication=publication)).raise_for_status()
+        (await self.post(0, "close", session, 4)).raise_for_status()
         await self.modules(row.device_id, read)
         await self.transfer(row.device_id)
         old = devices.sessions[row.device_id]

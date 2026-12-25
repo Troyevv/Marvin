@@ -5,7 +5,10 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from .contracts import LatestBriefing, Published, Report
+from pysqlite3 import Error as StorageError
+
+from marvin.core.link import Edition, ReaderCard
+from .contracts import Card, LatestBriefing, Published, Report
 from .service import allowed_categories, encode_report, observation_limits, prune, saved_observations, visible_briefing
 
 # Initiatives and Daily Briefing have distinct category vocabularies.
@@ -46,6 +49,53 @@ def latest(service, check, *, include_steam=True):
         return LatestBriefing(revision=revision(row), report=report)
 
     return service.store.run(read)
+
+
+def for_profile(service, check):
+    """Project only cards from the current local head. Never fall back to another edition."""
+    from .service import prefs, PRIORITY
+
+    def read(db):
+        check()
+        settings = prefs(db)
+        row = head(db)
+        if not row or not settings.monitoring or not settings.briefing:
+            return None
+        report = Report.model_validate_json(row["report"])
+        allowed = set(settings.allowed) & set(settings.categories)
+        limits = saved_observations(db, row)
+        cards = list(report.cards)
+        if limits.get("_server") and not any(c.category == "server" for c in cards):
+            cards.append(Card.model_validate(limits["_server"]))
+        result = []
+        for card in sorted(cards, key=lambda c: PRIORITY[c.severity]):
+            if card.category == "steam":
+                if service.steam_revision(db) != card.source_revision:
+                    continue
+            elif card.category == "server":
+                if service.server_revision(db) != card.source_revision:
+                    continue
+            elif card.category not in allowed:
+                continue
+            observed = card.observed_at.timestamp() if card.observed_at else None
+            expires = observed + card.fresh_for_seconds if observed is not None else None
+            bound = limits.get(card.category)
+            deadlines = ([item.get("expires") for item in bound] if isinstance(bound, list) else [bound])
+            for deadline in deadlines:
+                if isinstance(deadline, (float, int)):
+                    expires = min(deadline, expires) if expires is not None else deadline
+            result.append(ReaderCard(category=card.category, title=card.title, text=card.text,
+                                     severity=card.severity, provenance=card.provenance, availability=card.availability,
+                                     observed=observed, expires=expires, rich_response=card.rich_response))
+        check()
+        if result:
+            return Edition(briefing_id=report.briefing_id, generated=report.generated_at.timestamp(),
+                           valid_until=report.valid_until.timestamp(), cards=result)
+
+    try:
+        return service.store.run(read)
+    except (OSError, StorageError):
+        return None
 
 
 def update_for_event(engine, correlation, base_revision, cards, check, *, include_steam=True):

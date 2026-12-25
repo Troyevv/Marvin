@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator
 from mcp.types import CallToolResult
 
 from marvin.core.event_schema import registration_attempt
-from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, proof, revision
+from marvin.core.link import canonical, Publication, Frame, LIMIT, PATH, STATUS, proof, revision
 from marvin.core.metadata import LINK_HOST
 from .enroll import PrivateInvitation
 from marvin.mcp.dependencies import delivery_checks, server_command, verify_delivery
@@ -30,6 +30,9 @@ class Link:
         self.command_generation = "server:" + token_hex(16)
         self.file_sequence = 0
         self.files = False
+        self.share_profile = None
+        self.supports_briefings = False
+        self.sent_publication = None
         self.measurements = False
         self.measurement_generation = 0
         self.measurement_minute = self.sent_minute = None
@@ -68,6 +71,7 @@ class Link:
                     or self.session and self.session != reply["session"]):
                 raise Mismatch("device")
             if action == "open":
+                self.supports_briefings = reply.get("profile_briefing") == 1
                 self.measurements = reply.get("measurements") == 1
                 self.files = reply.get("file_transfer") == 1
             if action != "files":
@@ -105,6 +109,22 @@ class Link:
             self.sent_minute = None
         return fields
 
+    async def publication(self, tools):
+        if not self.share_profile:
+            return None
+        reader = getattr(self.gateway, "share_edition", None)
+        edition = None
+        if reader and {"dot_get_latest_briefing", "dot_get_context"} <= {t["name"] for t in tools}:
+            try:
+                edition = await reader()
+            except ValueError:
+                # A disabled source or lost grant withdraws this PC's copy.
+                pass
+        update = Publication(profile_id=self.share_profile, generation=self.measurement_generation, edition=edition)
+        if update != self.sent_publication:
+            self.sent_publication = update
+            return update
+
     async def announce(self, action):
         tools = await self.catalogue()
         current = revision(tools, self.session)
@@ -119,12 +139,17 @@ class Link:
         # Only acknowledge revisions received in this authenticated session. Older
         # servers never return them and reject unknown request fields.
         known = {device: rev for device, (rev, _) in self.peer_catalogues.items()}
+        publication = await self.publication(tools) if self.supports_briefings and action == "poll" else None
         metrics = self.measurement_fields(tools) if self.measurements and action == "poll" else {}
+        if publication is not None:
+            metrics["publication"] = publication
         response = await self.exchange(action, **metrics, revision=current, tools=tools if current != self.revision else None,
                                        result={"file_transfer": 1} if self.files and action == "poll" else None,
                                        events=events, known_catalogues=known if known and action == "poll" else None)
         if action == "poll" and not response.get("call"):
             if self.measurements:
+                self.share_profile = next((r.get("profile_id") for r in response["devices"]
+                                           if r["device_id"] == self.device), None)
                 self.measurement_generation = response["measurement_generation"]
                 self.measurement_minute = response["measurement_minute"]
                 self.metrics = response.setdefault("metrics", self.metrics)
