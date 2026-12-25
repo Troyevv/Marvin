@@ -13,6 +13,7 @@ ApplicationWindow {
     function showUpdateResult() { updateNews.open() }
     property bool returnedFromUpdate: false
     RestartUpdate { window: shell }
+    FileTransfer { id: files; zoom: shell.zoom }
     DotConsent { id: dotConsent; window: shell }
     readonly property real captionHeight: 51
     readonly property real captionButtonWidth: 45
@@ -357,23 +358,32 @@ ApplicationWindow {
                     anchors.leftMargin: 23
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
-                    Brand { implicitWidth: 147; implicitHeight: 31; visible: !shell.updateTarget || frame.width >= 385 }
+                    Brand { implicitWidth: 147; implicitHeight: 31; visible: frame.width >= 500 || !files.stateData.enabled && (!shell.updateTarget || frame.width >= 385) }
                 }
                 Txt {
                     anchors.centerIn: parent
                     text: "Центр управления"
                     size: 13
                     color: Theme.muted
-                    visible: frame.width > 570 && !shell.updateTarget
+                    visible: frame.width > (files.stateData.enabled ? 860 : 570) && !shell.updateTarget
                 }
                 Row {
                     anchors.right: parent.right
                     id: updateActions
                     anchors.rightMargin: shell.captionButtonWidth * 3 + 10
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: !!shell.updateTarget
                     spacing: 5
                     MarvinButton {
+                        objectName: "fileTransfer"
+                        visible: !!files.stateData.enabled
+                        glyph: "folder-open"
+                        text: frame.width > (shell.updateTarget ? 825 : 580) ? hint : ""
+                        hint: files.stateData.waiting ? "Ожидаем приёма" : files.stateData.active ? "Передача · " + files.stateData.percent + "%" :
+                              files.offer ? "Принять файл?" : "Отправить файл"
+                        onClicked: files.choose()
+                    }
+                    MarvinButton {
+                        visible: !!shell.updateTarget
                         objectName: "updateIndicator"
                         glyph: "package"; selected: true
                         text: frame.width > 790 ? (shell.updateState.current || "") + "  →  " + shell.updateTarget :
@@ -385,7 +395,7 @@ ApplicationWindow {
                     MarvinButton {
                         objectName: "indicatorChanges"
                         glyph: "list-checks"; hint: "Посмотреть изменения"
-                        visible: frame.width >= 425
+                        visible: !!shell.updateTarget && frame.width >= 425
                         onClicked: shell.showChanges("offer")
                     }
                 }

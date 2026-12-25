@@ -32,6 +32,7 @@ from PySide6.QtCore import (
     Qt,
     QTimer,
     QUrl,
+    QStandardPaths,
     QBuffer,
     QPoint,
     QRect,
@@ -116,6 +117,7 @@ class RuntimePanel(QObject):
     busyChanged = Signal()
     dialogChanged = Signal()
     consentPainted = Signal()
+    serverFilesChanged = Signal()
     commandSessionChanged = Signal()
     messageChanged = Signal()
     inspectionReady = Signal(str, "QVariantMap")
@@ -157,6 +159,7 @@ class RuntimePanel(QObject):
         self.export_worker = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="panel-export"
         )
+        self.server_files = {}
         self.command_session = {}
         self.desktop_info = {"phase": "idle", "history": []}
         self.desktop_targets = []
@@ -465,6 +468,7 @@ class RuntimePanel(QObject):
     )
     action = Property(str, lambda s: s.busy, notify=busyChanged)
     decision = Property("QVariantMap", lambda s: s.dialog, notify=dialogChanged)
+    serverFiles = Property("QVariantMap", lambda s: s.server_files, notify=serverFilesChanged)
     commandSession = Property("QVariantMap", lambda s: s.command_session, notify=commandSessionChanged)
     presentedDecision = Property(str, lambda s: s.presented, notify=consentPainted)
     answer = Property("QVariantMap", lambda s: s.message, notify=messageChanged)
@@ -678,6 +682,24 @@ class RuntimePanel(QObject):
 
         self.request("gaming", dict(fields, action=action), receive, key="gaming-" + ticket, trusted=True)
         return ticket
+
+    @Slot(result=str)
+    def chooseFile(self):
+        self.selected_file, _ = QFileDialog.getOpenFileName(None, "Отправить файл")
+        return Path(self.selected_file).name
+
+    @Slot(str, str)
+    def transferFile(self, action, target):
+        path = ""
+        if action == "send":
+            path, self.selected_file = getattr(self, "selected_file", ""), ""
+            if not path:
+                return
+        if action == "accept":
+            path = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+        self.request("server_transfer", dict(action=action, target=target, path=path),
+                     lambda result: None if result.get("ok") else self.error("Запрос уже недоступен"),
+                     trusted=True)
 
     @Slot(str, str, "QVariantMap")
     def serverRequest(self, ticket, operation, fields):
@@ -1632,6 +1654,14 @@ class RuntimePanel(QObject):
         self.pets.accept(data)
         if "media_revision" in data:
             self.media_host.sync(data["media_revision"])
+        files = data.get("server_files", {})
+        if self.server_files != files:
+            incoming = files.get("incoming")
+            if (incoming and incoming != self.server_files.get("incoming")
+                    and self.tray and not self.prefs.dnd and not self.window.isActive()):
+                self.tray.showMessage("Принять файл от " + incoming["label"] + "?", incoming["name"])
+            self.server_files = files
+            self.serverFilesChanged.emit()
         session = data.get("command_session", {})
         if self.command_session != session:
             self.command_session = session

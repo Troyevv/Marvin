@@ -14,7 +14,8 @@ import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.Executors
 
-internal data class Live(val status: String, val peers: List<Peer> = emptyList(), val online: Boolean = false)
+internal data class Live(val status: String, val peers: List<Peer> = emptyList(), val online: Boolean = false,
+                         val files: Transfers? = null)
 internal val live = MutableStateFlow(Live("Связь остановлена"))
 
 internal fun Context.resumeLink() {
@@ -50,6 +51,7 @@ class Connection : Service() {
         }
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("home", "Связь с сервером", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel("files", "Входящие файлы", NotificationManager.IMPORTANCE_HIGH))
         last = "Подключаемся…"
         live.value = Live(last)
         startForeground(1, notice(last), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -57,9 +59,16 @@ class Connection : Service() {
             var delay = 1L
             while (active()) {
                 try {
-                    Channel(this).run(::active) { peers ->
-                        delay = 1L
-                        publish(Live("Сервер на связи", peers, true))
+                    val channel = Channel(this)
+                    val transfers = Transfers(this, channel)
+                    try {
+                        channel.run(::active) { peers, files, offer ->
+                            delay = 1L
+                            if (files) transfers.poll(offer)
+                            publish(Live("Сервер на связи", peers, true, if (files) transfers else null))
+                        }
+                    } finally {
+                        transfers.close()
                     }
                 } catch (_: Refused) {
                     main.post {
@@ -103,6 +112,7 @@ class Connection : Service() {
     }
 
     override fun onDestroy() {
+        live.value.files?.close()
         worker.shutdownNow()
         main.removeCallbacksAndMessages(null)
         if (live.value.online || prefs().getBoolean("enabled", false)) live.value = Live("Связь остановлена")

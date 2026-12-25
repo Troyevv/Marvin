@@ -38,6 +38,9 @@ def capture(output):
         if not op.startswith("server_"):
             return {}
         assert fields["panel_token"] == "a"*64
+        if op == "server_transfer":
+            assert fields["action"] == "decline" and fields["target"] == "a"*32
+            return {"ok": True}
         if op == "server_pair_quick":
             if fields["invite"]:
                 assert fields["pin"] == "a"*64 and fields["invite"] == "012345"
@@ -174,6 +177,24 @@ def capture(output):
             for theme in ("marvin", "covas"):
                 panel.preference("assistant", theme)
                 shot(theme + "-connected")
+                panel.server_files = dict(enabled=True, peers=[
+                    dict(id="1", label="Galaxy S25 Ultra", owner="Александр"),
+                    dict(id="2", label="Galaxy Tab S11", owner="Анна")])
+                panel.serverFilesChanged.emit()
+                QTest.qWait(180)
+                with patch("marvin.ui.panel.QFileDialog.getOpenFileName", return_value=("Фото.jpg", "")) as chooser:
+                    click(window, "fileTransfer")
+                chooser.assert_called_once()
+                shot(theme + "-file-send")
+                click(window, "fileConfirm")
+                panel.server_files = dict(enabled=True, incoming=dict(
+                    id="a"*32, label="Galaxy S25 Ultra", owner="Александр", name="Фото.jpg", size=2345678))
+                panel.serverFilesChanged.emit()
+                shot(theme + "-file-receive")
+                assert visual_item(window, "fileConfirm").property("text") == "Принять"
+                click(window, "fileDecline")
+                panel.server_files = {}
+                panel.serverFilesChanged.emit()
                 indicator = visual_item(window, "activeConnectionStatus")
                 assert indicator.property("text") == "Подключён"
                 for state, label in (("offline", "Нет связи"), ("reconnecting", "Повторная попытка"),

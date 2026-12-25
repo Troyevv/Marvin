@@ -3,6 +3,8 @@
 import hashlib
 import hmac
 import json
+import re
+import unicodedata
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -14,6 +16,18 @@ from .metadata import DeviceID, Digest, Label
 PATH = "/v1/link"
 LIMIT = 8 * 1024 * 1024
 STATUS = "marvin_get_status"
+# Separate sequence from long polling so a slow file cannot stall commands.
+FILE_CHUNK = 512 * 1024
+FILE_LIMIT = 1024 ** 3
+
+
+def filename(name):
+    if (not isinstance(name, str) or not name.strip() or name[-1] in ". " or len(name.encode()) > 240
+            or any(c in '<>:"/\\|?*' or unicodedata.category(c).startswith("C") for c in name)
+            or re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³]",
+                            name.split(".")[0].rstrip(), re.IGNORECASE)):
+        raise ValueError("filename")
+    return name
 
 
 class Frame(Model):
@@ -24,7 +38,7 @@ class Frame(Model):
     nonce: DeviceID = Field(default_factory=lambda: str(uuid4()))
     session: DeviceID | None = None
     sequence: int = Field(ge=0)
-    action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close", "heartbeat"]
+    action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close", "heartbeat", "files"]
     label: Label | None = None
     revision: Digest | None = None
     known_catalogues: dict[DeviceID, Digest] | None = Field(default=None, max_length=256)

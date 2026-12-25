@@ -208,6 +208,7 @@ class Home : ComponentActivity() {
                 Text(prefs().getString("host", "") ?: "")
             }
         }
+        state.files?.let { FileExchange(it, state.peers) }
         if (state.online) {
             val groups = state.peers.map { it.owner }.distinct()
             var filter by remember(groups) { mutableStateOf(state.peers.firstOrNull { it.self }?.owner) }

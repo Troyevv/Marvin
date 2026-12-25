@@ -99,6 +99,13 @@ class ServerPairQuick(RetryComponent):
     pin: str = Field(default="", max_length=64)
 
 
+class ServerTransfer(RetryComponent):
+    op: Literal["server_transfer"]
+    action: Literal["send", "accept", "decline", "cancel", "dismiss"]
+    target: str = Field(default="", max_length=36)
+    path: str = Field(default="", max_length=32767, repr=False)
+
+
 class ServerMode(RetryComponent):
     op: Literal["server_mode"]
     mode: Literal["standalone", "server"]
@@ -558,6 +565,7 @@ Command = Annotated[
     | ServerRename
     | ServerPairBegin
     | ServerPairQuick
+    | ServerTransfer
     | ServerPairInspect
     | ServerPairConfirm
     | ServerCatalogue
