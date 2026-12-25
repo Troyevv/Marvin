@@ -432,17 +432,24 @@ class SignificantEvents(EventSubscription):
             result["state"] = "delivered"
         return result
 
+    @staticmethod
+    def notification_due(db, cfg):
+        rows = db.execute(
+            """SELECT at FROM audit WHERE event='message.accept' AND object_id LIKE 'notify:%'
+               AND julianday(at)>=julianday('now','-1 day') ORDER BY at DESC LIMIT ?""",
+            (cfg.per_day,),
+        ).fetchall()
+        if not rows:
+            return 0
+        due = datetime.fromisoformat(rows[0][0]).timestamp() + cfg.interval
+        if len(rows) == cfg.per_day:
+            # SQLite julianday rounds to milliseconds and includes the boundary.
+            due = max(due, datetime.fromisoformat(rows[-1][0]).timestamp() + 86400.001)
+        return due
+
     def notification_budget(self, db):
         cfg = self.service.store.run(policy)
-        count, last = (
-            db.execute("""SELECT count(*),max(at) FROM audit WHERE event='message.accept'
-            AND object_id LIKE 'notify:%' AND julianday(at)>=julianday('now','-1 day')""").fetchone()
-        )
-        if (
-            count >= cfg.per_day
-            or last
-            and datetime.fromisoformat(last).timestamp() + cfg.interval > time.time()
-        ):
+        if self.notification_due(db, cfg) > time.time():
             raise ValueError("busy")
 
     def commit_report(self, event_id, mid, finding=None):
@@ -724,6 +731,7 @@ class SignificantEvents(EventSubscription):
         db.execute("""UPDATE discovery_research SET state='no_finding'
                       WHERE repo='Steam' AND state='open' AND expires<=?""", (now,))
         cfg = policy(db)
+        notification_due = None
         for row in db.execute(
             """SELECT * FROM significant_events WHERE state IN ('waiting','sending') AND due<=?
                                   ORDER BY priority DESC,created LIMIT 128""",
@@ -747,17 +755,24 @@ class SignificantEvents(EventSubscription):
                     (now - 86400,),
                 ).fetchone()
                 limited = count >= cfg.per_day or (latest is not None and latest + cfg.interval > now)
-                if row["provider"] == "steam" and limited:
-                    due = latest + cfg.interval
+                if row["provider"] == "steam":
+                    # Sending an event and accepting the previous answer run on
+                    # different clocks. Check Core through a separate WAL reader
+                    # to avoid reversing the Core -> Dot writer lock order.
+                    if notification_due is None:
+                        with self.service.core.reader() as core:
+                            notification_due = self.notification_due(core, cfg)
+                    due = max(notification_due, latest + cfg.interval if latest is not None else 0)
                     if count >= cfg.per_day:
                         due = max(due, db.execute(
                             """SELECT first_sent FROM significant_events WHERE first_sent>?
                                AND work_request_id IS NULL ORDER BY first_sent DESC LIMIT 1 OFFSET ?""",
                             (now - 86400, cfg.per_day - 1),
                         ).fetchone()[0] + 86400)
-                    if due < row["deliver_by"]:
+                    if now < due < row["deliver_by"]:
                         db.execute("UPDATE significant_events SET due=? WHERE id=?", (due, row["id"]))
                         continue
+                    limited = limited or due > now
                 if limited:
                     db.execute("UPDATE significant_events SET body=? WHERE id=?",
                                (json.dumps({"skip": "budget" if count >= cfg.per_day else "interval"}), row["id"]))

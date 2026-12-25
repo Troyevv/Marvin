@@ -666,7 +666,14 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
                      previous_observed_at=datetime.now(UTC).isoformat(),
                      evidence=dict(source="steam_store", observed_at=datetime.now(UTC).isoformat()))))
         self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+        # The previous answer arrived one minute after the task was delivered.
+        answered = datetime.now(UTC) + timedelta(seconds=60)
+        self.core.run(lambda db: db.execute(
+            "INSERT INTO audit(at,event,object_id) VALUES (?,'message.accept','notify:previous')",
+            (answered.isoformat(),)))
         with patch("marvin.dot.proactive.time.time", return_value=time.time() + 301):
+            self.assertIsNone(self.store.run(self.engine.claim, self.engine.sub))
+        with patch("marvin.dot.proactive.time.time", return_value=time.time() + 361):
             batch = self.store.run(self.engine.claim, self.engine.sub)
             self.assertIsNotNone(batch)
             token = Correlation(**{k: batch["data"][k] for k in Correlation.model_fields})

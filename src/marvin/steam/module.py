@@ -159,12 +159,14 @@ class Steam(Module):
         return c.generation + "." + hashlib.sha256(json.dumps(grants).encode()).hexdigest()
 
     def request_research(self, now):
+        c = self.connection
         subject = self.research_subject()
+        self.current(c)
         return self.publish_observation(Observation(
             schema_version=1, kind="steam.research_requested", subject_id=subject,
             source_event_id=uuid4().hex, position=int(now * 1000000), transition="point",
             observed_at=sync.utc(now), expires_at=sync.utc(now + 1800), historical=False,
-            facts=dict(country=self.connection.profile.country, task=(
+            facts=dict(country=c.profile.country, task=(
                 "Independently research Steam games. Check steam_list_library by playtime and recent play, "
                 "steam_list_wishlist and permitted activity/news. Search public Steam Store pages using "
                 "available web search. Compare candidates, verify the official app page. Never send private "
@@ -750,7 +752,8 @@ class Steam(Module):
             items.extend(("news", a) for a in apps)
         if p.library and c.sealed and rights[LIBRARY] and source in (None, "library"):
             items.append(("library", 0))
-            if source == "library":
+            library = sync.status(db, c, "library")
+            if source == "library" and library and library["state"] == "fresh":
                 # Use idle capacity of this collector, not a second population job.
                 for app in dict.fromkeys([*self.visible_apps, *recent]):
                     if app not in owned:

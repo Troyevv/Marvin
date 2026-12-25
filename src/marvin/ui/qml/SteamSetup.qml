@@ -110,13 +110,13 @@ ColumnLayout {
                 id: store
                 objectName: "steamStoreOption"
                 title: "Витрина и цены"
-                note: "По вашей команде. Обложки загружаются с серверов Steam."
+                note: "Цены проверяются в фоне. Обложки загружаются с серверов Steam."
                 checked: !!steam.profile.store
             }
             SteamOption {
                 id: wishlist
                 title: "Список желаемого"
-                note: "Разовая синхронизация зависит от видимости списка в Steam."
+                note: "Фоновая синхронизация зависит от видимости списка в Steam."
                 checked: !!steam.profile.wishlist
             }
             SteamOption {
