@@ -83,8 +83,8 @@ struct Delta { U64 logical{}, allocated{}, files{}, directories{}, unknown{}; Ca
 struct Coverage { U64 policy{}, reparse{}, denied_files{}, denied_directories{}, changed{}, errors{}; };
 struct Filter { std::u16string_view name; U64 min_bytes{}; Index flags{}; };
 
-enum class Reader { current, lifo, blocks, blocks_fifo };
-constexpr bool historical(Reader r) { return r == Reader::blocks || r == Reader::blocks_fifo; }
+enum class Reader { current, lifo, blocks, blocks_fifo, volume };
+constexpr bool historical(Reader r) { return r == Reader::blocks || r == Reader::blocks_fifo || r == Reader::volume; }
 
 // One unindexed directory per active cursor. Views point into the same
 // non-moving list element. Only touch this list under the Store owner lock.
@@ -97,6 +97,7 @@ using Pending = std::pmr::list<PendingBlock>;
 
 class Store {
     Reader reader_;
+    bool defer_ranks_;
     Budget budget_;
     Blocks<Node, 2048> nodes_;
     Blocks<char16_t, 32768> names_;
@@ -140,6 +141,7 @@ public:
 #ifdef MARVIN_STORE_FAULTS
     Index fail_rank_after{};
 #endif
+    void seal();
     Pending pending() { return Pending(&budget_); }
     void stage(Pending& pending, const Entry& entry);
     void commit_block(Index parent, Pending& pending);

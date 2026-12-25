@@ -108,6 +108,8 @@ class Session {
                     }
                 }
             }
+            try { store_.seal(); }
+            catch (const std::bad_alloc&) { stop_with(MARVIN_SNAPSHOT_RESOURCE_LIMIT, ERROR_NOT_ENOUGH_MEMORY); return; }
             state_ = MARVIN_SNAPSHOT_COMPLETED; ended_ = traversal_ = elapsed(started_); stop_ = true;
         }
         changed_.notify_all();
@@ -128,7 +130,8 @@ class Session {
         checked(SetThreadPriority(GetCurrentThread(), desired ? THREAD_MODE_BACKGROUND_BEGIN : THREAD_MODE_BACKGROUND_END) != FALSE);
         background = desired;
     }
-    void observe(Index directory, const std::wstring& relative, DirectoryBatch&& batch, Pending* pending, U64& excluded) {
+    void observe(Index directory, const std::wstring& relative, DirectoryBatch&& batch, Pending* pending, U64& excluded,
+                 std::unique_lock<std::mutex>& queue) {
         const auto waiting = Clock::now();
         std::unique_lock lock(mutex_);
         scan_lock_wait_ns_ += elapsed(waiting);
@@ -140,15 +143,14 @@ class Session {
         }
         Delta delta;
         try {
-            const std::wstring absolute = relative == L"." ? grant_.root : grant_.root +
+            const auto length = grant_.root.size() + (relative == L"." ? 0 : relative.size() + (grant_.root.back() != L'\\'));
+            const std::wstring absolute = (length != temp_.size() && length != dumps_.size()) ? L"" :
+                relative == L"." ? grant_.root : grant_.root +
                 (grant_.root.back() == L'\\' ? L"" : L"\\") + relative;
             const bool user_temp = !temp_.empty() && equal_ci(absolute, temp_);
             const bool crash = !dumps_.empty() && equal_ci(absolute, dumps_);
+            const bool direct = reader_ == Reader::volume && batch.done && pending->empty() && !user_temp && !crash;
             for (const auto& source : batch.entries) {
-                if (protected_blocks_ && std::binary_search(private_ids_.begin(), private_ids_.end(), source.id, less_id)) {
-                    ++excluded;
-                    continue;
-                }
                 char16_t name[255];
                 for (std::size_t i = 0; i < source.name.size(); ++i) name[i] = char16_t(source.name[i]);
                 std::u16string_view view(name, source.name.size());
@@ -159,10 +161,10 @@ class Session {
                     ((user_temp && suffix(view, u".tmp")) || (crash && suffix(view, u".dmp")))) {
                     e.category = 7; e.flags |= MARVIN_SNAPSHOT_TEMP_CANDIDATE;
                 }
-                if (pending) store_.stage(*pending, e);
+                if (pending && !direct) store_.stage(*pending, e);
                 else store_.add(directory, e, delta);
             }
-            // Directory EOF has been verified and the chain is still pinned.
+            // Directory EOF has been verified. Reopen candidates by exact ID.
             // Eligibility for destructive cleanup needs live link count. Only
             // old provider-specific names enter this separate check.
             if (protected_blocks_ && batch.done && (user_temp || crash)) {
@@ -210,7 +212,10 @@ class Session {
             store_.finish(directory, {c.policy + excluded, c.reparse, c.denied_files, c.denied_directories, c.changed, c.errors});
         }
         bookkeeping_ns_ += elapsed(begin);
-        changed_.notify_all();
+        if (active_ < workers_ && store_.queue_depth()) changed_.notify_all();
+        // Keep the queue lock through the next claim on the volume fast path.
+        // The completed leaf handle has already been released before output.
+        if (reader_ == Reader::volume && directory && batch.done) queue = std::move(lock);
     }
     void worker() {
         User user(token_.get());
@@ -235,9 +240,11 @@ class Session {
                 try {
                     const auto& n = store_.node(directory); identity = {n.identity.low, n.identity.high};
                     if (historical(reader_)) {
-                        for (auto at = directory; at != none; at = store_.node(at).parent) {
-                            const auto id = store_.node(at).identity;
-                            expected.push_back({id.low, id.high});
+                        if (reader_ != Reader::volume || !directory) {
+                            for (auto at = directory; at != none; at = store_.node(at).parent) {
+                                const auto id = store_.node(at).identity;
+                                expected.push_back({id.low, id.high});
+                            }
                         }
                         pending.emplace(store_.pending());
                     }
@@ -274,7 +281,15 @@ class Session {
                 U64 excluded = 0;
                 Task task{U64(directory) + 1, relative, identity};
                 auto publish = [&](DirectoryBatch&& batch) {
-                    if (single_links_only_ && !batch.entries.empty()) {
+                    if (!private_ids_.empty()) {
+                        auto& rows = batch.entries;
+                        auto end = std::remove_if(rows.begin(), rows.end(), [&](const DirectoryEntry& entry) {
+                            return std::binary_search(private_ids_.begin(), private_ids_.end(), entry.id, less_id);
+                        });
+                        excluded += rows.end() - end;
+                        rows.erase(end, rows.end());
+                    }
+                    if (single_links_only_ && reader_ != Reader::volume && !batch.entries.empty()) {
                         const auto parent = directory ? grant_.root +
                             (grant_.root.back() == L'\\' ? L"" : L"\\") + relative : grant_.root;
                         auto& rows = batch.entries;
@@ -286,7 +301,7 @@ class Session {
                         excluded += rows.end() - end;
                         rows.erase(end, rows.end());
                     }
-                    observe(directory, relative, std::move(batch), pending ? &*pending : nullptr, excluded);
+                    observe(directory, relative, std::move(batch), pending ? &*pending : nullptr, excluded, lock);
                 };
                 if (protected_blocks_) {
                     enumerate_blocks(grant_, task, expected, check, publish, &ancestors, [&](Id id) {
@@ -310,8 +325,10 @@ class Session {
             }
             if (!protected_blocks_ && (failure || pause_ || stop_)) ancestors.clear();
             {
-                const auto waiting = Clock::now();
-                lock.lock(); scan_lock_wait_ns_ += elapsed(waiting);
+                if (!lock.owns_lock()) {
+                    const auto waiting = Clock::now();
+                    lock.lock(); scan_lock_wait_ns_ += elapsed(waiting);
+                }
                 // Keep our active slot until the last batch gate. Hold the
                 // queue lock from settle to the next claim to avoid a lost
                 // lease if another worker takes the last queued directory.
@@ -522,7 +539,7 @@ public:
             parent.id = expected.front();
         }
         User user(token_.get());
-        verify_observation(grant_, parent, expected, leaf, identity);
+        verify_observation(grant_, parent, expected, leaf, identity, single_links_only_);
         std::lock_guard lock(mutex_);
         return readable() ? ERROR_SUCCESS : ERROR_CANCELLED;
     }
@@ -556,7 +573,7 @@ public:
             }
         }
         User user(token_.get());
-        verify_siblings(grant_, parent, expected, entries, errors);
+        verify_siblings(grant_, parent, expected, entries, errors, single_links_only_);
         std::lock_guard lock(mutex_);
         return readable() ? ERROR_SUCCESS : ERROR_CANCELLED;
     }
@@ -593,9 +610,9 @@ extern "C" std::uint32_t marvin_snapshot_open(const wchar_t* root, const wchar_t
 #else
         protected_blocks = (mode & 8u) != 0;
         mode &= ~8u;
-        const Reader reader = protected_blocks ? Reader::blocks_fifo : Reader::current;
+        const Reader reader = protected_blocks ? (bounded(root).size() == 3 ? Reader::volume : Reader::blocks_fifo) : Reader::current;
 #endif
-        if (!workers || workers > 8 || count > 256 || (count && !deny) || mode > 1 || limit < 8 * mib || limit > (1ULL << 40))
+        if (!workers || workers > 16 || count > 256 || (count && !deny) || mode > 1 || limit < 8 * mib || limit > (1ULL << 40))
             return ERROR_INVALID_PARAMETER;
         auto token = marvin_scan::restricted_snapshot_token(protected_blocks);
         marvin_scan::Grant grant{bounded(root), bounded(guid, true), volume, {low, high}, {}};

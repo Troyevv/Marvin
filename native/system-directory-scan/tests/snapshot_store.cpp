@@ -35,8 +35,8 @@ std::vector<unsigned> read(Store& store, unsigned kind, unsigned parent, const F
     } while (true);
     return output;
 }
-void topology_and_pagination() {
-    Store store({1, 0}, 256ULL << 20, 4ULL << 20);
+void topology_and_pagination(Reader reader) {
+    Store store({1, 0}, 256ULL << 20, 4ULL << 20, reader);
     assert(store.claim() == 0);
     struct Truth { unsigned parent; U64 bytes; bool directory; unsigned category; bool candidate; };
     std::vector<Truth> truth{{none, 0, true, 0, false}};
@@ -61,6 +61,7 @@ void topology_and_pagination() {
         for (auto at = parent; at != none; at = truth[at].parent) truth[at].bytes += size;
     }
     for (int i = 180; i >= 0; --i) store.finish(unsigned(i));
+    store.seal();
     auto inside = [&](unsigned node, unsigned parent) {
         for (auto at = truth[node].parent; at != none; at = truth[at].parent) if (at == parent) return true;
         return false;
@@ -74,7 +75,8 @@ void topology_and_pagination() {
             const auto text = name(node.directory ? u'd' : u'f', id);
             auto needle = std::u16string(filter.name);
             for (auto& ch : needle) if (ch >= u'A' && ch <= u'Z') ch += 32;
-            if (node.bytes < filter.min_bytes || (filter.flags && !node.candidate) ||
+            if (node.bytes < filter.min_bytes || ((filter.flags & MARVIN_SNAPSHOT_CANDIDATES_ONLY) && !node.candidate) ||
+                ((filter.flags & MARVIN_SNAPSHOT_FOLDERS_ONLY) && !node.directory) ||
                 text.find(needle) == std::u16string::npos) continue;
             if (kind == 0 ? node.parent == parent : inside(id, parent) && (kind == 2) == node.directory)
                 expected.push_back(id);
@@ -85,6 +87,10 @@ void topology_and_pagination() {
         return expected;
     };
     for (unsigned parent : {0, 1, 20, 50, 100, 180}) for (unsigned kind = 0; kind < 3; ++kind) {
+        if (kind == MARVIN_SNAPSHOT_CHILDREN) {
+            Filter folders{{}, 0, MARVIN_SNAPSHOT_FOLDERS_ONLY};
+            assert(read(store, kind, parent, folders) == expected_rows(parent, kind, folders));
+        }
         for (const Filter filter : {Filter{}, Filter{u"F2", 1000, 0}, Filter{{}, 0, MARVIN_SNAPSHOT_CANDIDATES_ONLY},
                                    Filter{u"7", 4000, MARVIN_SNAPSHOT_CANDIDATES_ONLY}})
             assert(read(store, kind, parent, filter) == expected_rows(parent, kind, filter));
@@ -760,6 +766,7 @@ int main(int argc, char** argv) {
 #endif
     unlink_preserves_independent_partial(); independent_partial_is_not_a_conflict(); coverage_after_unlink();
     failed_block(); budget_during_commit(); aliases_permuted(); directory_transaction(); contradictory_links(); aliases_across_finished_branches(); unfinished_directory_limit();
-    topology_and_pagination(); hardlinks_and_replay(); bounded_failure_keeps_accepted_rows(); overflow_has_no_phantom_entry();
+    topology_and_pagination(Reader::current); topology_and_pagination(Reader::volume);
+    hardlinks_and_replay(); bounded_failure_keeps_accepted_rows(); overflow_has_no_phantom_entry();
     visibility_during_scan_and_hardlinks(); direct_node_boundaries(); atomic_bounded_view();
 }

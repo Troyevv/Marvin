@@ -210,7 +210,7 @@ def _worker(pipe, digest):
             raise ValueError("snapshot_visibility_unavailable")
         roots = guard.prepare_historical()
         from .scan_admission import Admission
-        with NativeFileSnapshot(scope, token, workers=min(8, os.cpu_count() or 2), protected_roots=roots,
+        with NativeFileSnapshot(scope, token, workers=min(16, os.cpu_count() or 2), protected_roots=roots,
                                 memory_limit_bytes=Admission.budget()) as native:
             guard.verify_node, guard.private_reader = native.verify, native
             snapshot = Snapshot(uuid4().hex, plan["selection"], ".", 0, time.time(), native, guard)

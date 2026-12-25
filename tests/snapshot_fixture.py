@@ -145,6 +145,7 @@ class FakeSnapshot:
             self._within(r, parent_id) and r["directory"] == (kind == "directories"))]
         rows = [r for r in rows if filters.get("name_contains", "").casefold() in PureWindowsPath(r["path"]).name.casefold()
                 and r["logical_bytes"] >= filters.get("min_bytes", 0)
+                and (not filters.get("folders_only", False) or r["directory"])
                 and (not filters.get("candidates_only", False) or r["temporary_candidate"])]
         rows.sort(key=lambda r: (-r["logical_bytes"], r["node_id"]))
         result = [dict(r) for r in rows[offset:offset+limit]]
