@@ -42,7 +42,7 @@ class Transfers:
         self.link, self.allowed = link, allowed
         owners = response.get("profiles", {})
         self.peers = [
-            dict(id=row["device_id"], label=row["label"],
+            dict(id=row["device_id"], label=row["label"], kind=row.get("kind", "windows"),
                  owner="Общее" if row.get("shared") else owners.get(row.get("profile_id"), "Без профиля"))
             for row in response["devices"] if row.get("files") and row["online"] and row["device_id"] != link.device
         ]

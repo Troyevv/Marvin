@@ -238,6 +238,39 @@ class Connected(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(client.connected_mode)
         self.assertFalse((client.path / "connected").exists())
 
+    async def test_dot_only_after_negotiation_and_current_profile(self):
+        from marvin.core.link import Edition, ReaderCard
+        from unittest.mock import AsyncMock
+
+        client = self.manager.catalogue
+        link = Link(None, self.pair(client), client.key, client.instance, self.gateway)
+        link.session = str(uuid4())
+        owner = str(uuid4())
+        tools = [dict(name=name) for name in ("dot_get_latest_briefing", "dot_get_context")]
+        card = ReaderCard(category="system", title="Title", text="Body", severity="info",
+                          provenance="Test", availability="available")
+        self.gateway.share_edition = AsyncMock(return_value=Edition(briefing_id="read", generated=1,
+                                                                  valid_until=300, cards=[card]))
+        seen = []
+        async def exchange(action, **fields):
+            seen.append(fields.get("publication"))
+            return dict(devices=[dict(device_id=link.device, online=False, profile_id=owner)],
+                        measurement_generation=4, measurement_minute=30)
+        link.exchange = exchange
+        link.catalogue = AsyncMock(return_value=tools)
+        await link.announce("poll")
+        link.supports_briefings = link.measurements = True
+        await link.announce("poll")
+        self.gateway.share_edition.assert_not_called()
+        await link.announce("poll")
+        self.assertEqual(seen[-1].edition.briefing_id, "read")
+        self.assertEqual(seen[-1].profile_id, owner)
+        await link.announce("poll")
+        self.assertIsNone(seen[-1])
+        tools.pop()
+        await link.announce("poll")
+        self.assertIsNone(seen[-1].edition)
+
     async def test_device_measurements_opt_in_and_permission_loss(self):
         from marvin.system.monitor_tools import device_measurement
 

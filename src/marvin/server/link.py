@@ -22,7 +22,7 @@ from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, encode, proo
 from marvin.core.metadata import LINK_HOST, LINK_PORT
 from marvin.core.models import now
 from marvin.core.storage import audit
-from . import addressed, enrollment, household, measurements
+from . import addressed, editions, enrollment, household, measurements
 from .n8n.runtime import serve
 from .pairing import devices
 from .shell import admin_session
@@ -46,6 +46,7 @@ def record(db, row, action="", label=None):
         if action == "rename":
             data["label"] = label
         if action == "revoke":
+            editions.detach(db, row.device_id, household.read(db).group(row)["profile_id"])
             measurements.discard(db, row.device_id)
             data["admitted"] = False
         data["last_seen"] = now()
@@ -299,6 +300,7 @@ class Devices:
         if frame.action == "open" and frame.version == 2:
             response["file_transfer"] = 1
             response["measurements"] = 1
+            response["profile_briefing"] = 1
         if frame.action == "check":
             live.catalogue(frame)
             live.checking = ""
@@ -328,6 +330,8 @@ class Devices:
             live.files = live.active and frame.result == {"file_transfer": 1}
             if live.active and frame.measurement_generation is not None:
                 self.store.run(measurements.accept, self.store.run(household.read), row, frame, live.tools)
+            if live.active and frame.publication is not None:
+                self.store.run(editions.accept, self.store.run(household.read), row, frame.publication, live.tools)
             live.receiver = asyncio.get_running_loop().create_future()
             live.poll_open.set()
             try:
@@ -368,6 +372,10 @@ class Devices:
                     entry["files"] = bool(entry["online"] and self.sessions[entry["device_id"]].files)
             response["profiles"] = family.profiles
             response["server_watch"] = self.watch.share(row)
+            if frame.briefing_reader:
+                admitted = {item["device_id"] for item in response["devices"]}
+                clients = [client for client in self.clients() if client.device_id in admitted]
+                response["briefing"] = self.store.run(editions.deliver, family, row, clients, frame.known_briefing)
             if frame.measurement_generation is not None:
                 response["measurement_generation"] = family.generation
                 online = {item["device_id"]: item["online"] for item in response["devices"]}

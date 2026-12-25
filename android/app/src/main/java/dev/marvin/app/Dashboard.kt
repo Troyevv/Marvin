@@ -23,6 +23,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -90,7 +92,7 @@ private fun Light() {
 }
 
 @Composable
-private fun Banner(amber: Boolean, state: Live, profile: String, open: () -> Unit) {
+private fun Banner(amber: Boolean, state: Live, profile: String, read: () -> Unit, open: () -> Unit) {
     val c = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val wide = maxWidth > 520.dp
@@ -128,8 +130,16 @@ private fun Banner(amber: Boolean, state: Live, profile: String, open: () -> Uni
                 if (state.online) Light()
                 Text(state.status, color = c.onSurfaceVariant)
             }
-            Spacer(Modifier.height(34.dp))
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = read, border = BorderStroke(1.dp, c.primary.copy(.45f)),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = c.background.copy(.7f))) {
+                Text("Брифинг Dot")
+                Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.padding(start = 4.dp).size(16.dp))
+            }
         }
+        Spacer(Modifier.align(Alignment.CenterEnd).width(width * .36f).height(width * .25f)
+            .semantics { contentDescription = "Dot" }
+            .clickable(onClickLabel = "Открыть брифинг Dot", role = Role.Button, onClick = read))
     }
 }
 
@@ -248,13 +258,18 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
     val files = state.files?.takeIf { filesOn && !it.closed }
     val profile = state.peers.firstOrNull { it.self }?.owner ?: prefs.getString("label", "М").orEmpty()
     val c = MaterialTheme.colorScheme
-    BackHandler(enabled = page != 0) { page = 0 }
+    var reading by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = page != 0 || reading) { if (reading) reading = false else page = 0 }
     Column(Modifier.widthIn(max = 1024.dp).fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f)) {
             val wide = maxWidth >= 740.dp
-            Crossfade(page, label = "navigation") { tab ->
+            if (reading) {
+                key(state.briefing.profile, state.briefing.revision) {
+                    BriefingReader(state, profile, wide) { reading = false }
+                }
+            } else Crossfade(page, label = "navigation") { tab ->
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    if (tab == 0) Banner(amber, state, profile) { page = 3 }
+                    if (tab == 0) Banner(amber, state, profile, { reading = true }) { page = 3 }
                     Column(Modifier.fillMaxWidth().padding(horizontal = if (wide) 32.dp else 19.dp)) {
                         if (tab != 0) {
                             Row(Modifier.padding(vertical = 21.dp)) { Brand(amber) }
@@ -298,9 +313,9 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
         Rule()
         Row(Modifier.fillMaxWidth().selectableGroup()) {
             tabs.forEachIndexed { index, (title, icon) ->
-                val selected = index == page
+                val selected = index == page && !reading
                 val ink = if (selected) c.primary else c.onSurfaceVariant
-                Column(Modifier.weight(1f).selectable(selected, role = Role.Tab, onClick = { page = index })
+                Column(Modifier.weight(1f).selectable(selected, role = Role.Tab, onClick = { reading = false; page = index })
                     .padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(painterResource(icon), null, Modifier.size(25.dp), tint = ink)
                     Text(title, color = ink, fontSize = 12.sp)

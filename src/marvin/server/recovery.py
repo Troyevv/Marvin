@@ -228,6 +228,7 @@ def _invalidate(db, mode, checksum, grants, digest, device_id):
     db.execute("UPDATE operation_steps SET state='observed_unknown' WHERE state='intent'")
     from . import measurements
     measurements.discard(db)
+    db.execute("DELETE FROM local_preferences WHERE name GLOB 'server.briefing.*'")
     invalidate_restored_jobs(db)
     # Even a consistent historical pair cannot prove continuity of later executions.
     db.execute("INSERT OR REPLACE INTO local_preferences VALUES (?,?)", (history.HOLD, checksum))

@@ -178,8 +178,8 @@ def capture(output):
                 panel.preference("assistant", theme)
                 shot(theme + "-connected")
                 panel.server_files = dict(enabled=True, peers=[
-                    dict(id="1", label="Galaxy S25 Ultra", owner="Александр"),
-                    dict(id="2", label="Galaxy Tab S11", owner="Анна")])
+                    dict(id="1", kind="phone", label="Galaxy S25 Ultra", owner="Александр"),
+                    dict(id="2", kind="tablet", label="Galaxy Tab S11", owner="Анна")])
                 panel.serverFilesChanged.emit()
                 QTest.qWait(180)
                 with patch("marvin.ui.panel.QFileDialog.getOpenFileName", return_value=("Фото.jpg", "")) as chooser:
