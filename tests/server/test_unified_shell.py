@@ -194,6 +194,46 @@ class UnifiedRoot(RootFixture):
             self.assertEqual((await self.wait(running))["state"], "cancelled")
             self.assertFalse(self.shell.root_active())
 
+    async def test_mobile_login_after_core_restart(self):
+        import ssl
+        from unittest.mock import patch
+        import httpx
+        from marvin.server import mobile
+        from marvin.server.n8n.owner import SESSION, COOKIE, ROOT
+
+        with patch.object(ssl, "create_default_context"):
+            app = mobile.Mobile("192.168.9.9/24", self.owner.salt + self.owner.verifier, "ca", self.folder)
+        client = httpx.AsyncClient
+        def backend(**kwargs):
+            return client(transport=httpx.ASGITransport(app=self.owner))
+
+        local = httpx.ASGITransport(app=app, client=("192.168.9.8", 41350))
+        with (patch.object(httpx, "AsyncClient", backend), patch.object(mobile, "LOCAL", self.owner.origin),
+              patch.object(mobile, "SIGN", self.shell.review_origin)):
+            async with client(base_url=app.origin, transport=local, headers={"Origin": app.origin}) as phone:
+                for path in (SESSION, ADMIN + "/" + "f"*32):
+                    app.sessions["old"] = time.monotonic() + 60, self.browser.cookies[COOKIE], "csrf"
+                    phone.cookies.set(mobile.TRUST, "old", domain=app.host.split(":")[0])
+                    self.owner.sessions.clear()
+                    expired = await phone.get(path)
+                    self.assertIn("Вход владельца", expired.text)
+                    self.assertNotIn("old", app.sessions)
+                    self.assertNotIn(mobile.TRUST, phone.cookies)
+                    self.assertEqual((await phone.post(path, data={"secret": "test"})).status_code, 303)
+                    if path == SESSION:
+                        offer = await phone.get(path)
+                        self.assertIn("Подписать доступ с root", offer.text)
+                        self.assertIn(self.pc[1], offer.text)
+                    else:
+                        self.assertEqual((await phone.get(path)).status_code, 403)
+                        self.assertIn(mobile.TRUST, phone.cookies)
+                self.owner.sessions.clear()
+                denied = await phone.post(ROOT, data={"session_id": "f"*32})
+                self.assertEqual(denied.status_code, 403)
+                self.assertNotIn(mobile.TRUST, phone.cookies)
+                self.assertFalse(self.shell.root_active())
+                self.assertTrue((self.folder / self.pc[1]).exists())
+
     async def test_desktop_and_mobile_share_session_state(self):
         from unittest.mock import patch
         import re

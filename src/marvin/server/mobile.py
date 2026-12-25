@@ -17,7 +17,7 @@ import httpx
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse
 
-from .n8n.owner import ADMIN, COOKIE, FAMILY, HEADERS, LIFETIME, ROOT, SESSION, WATCH, derive, page
+from .n8n.owner import ADMIN, COOKIE, FAMILY, HEADERS, LIFETIME, LOGIN_REQUIRED, ROOT, SESSION, WATCH, derive, page
 from .root_review import render, review_page, session_page
 from .root_worker import Review, RootGrant
 
@@ -26,6 +26,17 @@ SIGN = "https://review.marvin.localhost:18444"
 MOBILE = Path("/var/lib/marvin-review")
 ID = r"[0-9a-f]{32}"
 TRUST = "__Host-marvin-review"
+
+
+class LoginExpired(Exception):
+    pass
+
+
+def login_page():
+    return page("Вход владельца", """<form method="post"><label>Секрет Marvin
+        <input type="password" name="secret" required autocomplete="current-password"></label>
+        <p>После перезапуска сервера войдите снова. Привязка браузера сохранится.</p>
+        <button class="primary">Открыть</button></form>""")
 
 
 class Mobile:
@@ -51,6 +62,8 @@ class Mobile:
             response = await http.request("GET" if data is None else "POST", "https://127.0.0.1:18445" + path,
                                           headers=headers, data=data,
                                           extensions={"sni_hostname": "admin.marvin.localhost"})
+        if cookie and response.headers.get(LOGIN_REQUIRED) == "1":
+            raise LoginExpired
         if path == FAMILY and data is not None and response.status_code == 200:
             return response
         if response.status_code != (200 if data is None or data.get("choice") == "logout" else 303):
@@ -125,9 +138,7 @@ class Mobile:
         if time.monotonic() >= expires:
             if fields or path == ROOT:
                 raise ValueError("expired")
-            return page("Вход владельца", """<form method="post"><label>Секрет Marvin
-            <input type="password" name="secret" required autocomplete="current-password"></label>
-            <button class="primary">Открыть</button></form>""")
+            return login_page()
         if path in (WATCH, FAMILY):
             result = await self.backend(path, cookie, fields or None)
             if fields and result.status_code == 303:
@@ -166,7 +177,8 @@ class Mobile:
             else:
                 raise ValueError("unknown")
             return RedirectResponse(self.origin + ADMIN, 303, headers=HEADERS)
-        register = f"""<details><summary>Привязать этот браузер</summary>
+        trusted = [p.name for p in self.folder.iterdir() if re.fullmatch("[0-9a-f]{64}", p.name)]
+        register = f"""<details data-trusted="{' '.join(trusted)}"><summary>Привязать этот браузер</summary>
           <p>Используйте постоянный профиль. Закрытый ключ останется на устройстве.</p>
           <button id="enroll" disabled>Создать ключ</button>
           <form method="post" id="register" hidden><input name="csrf" type="hidden" value="{csrf}">
@@ -193,9 +205,8 @@ class Mobile:
                 raise ValueError("conflict")
             return review_page(packet, self.origin,
                                f'<p><a href="{SESSION}">Разрешить также следующие команды и root на 2 часа…</a></p>' + register)
-        pins = "".join(f'<form method="post"><input type="hidden" name="csrf" value="{csrf}"><code>{p.name}</code>'
-                       f'<button name="remove" value="{p.name}">Отозвать ключ</button></form>'
-                       for p in self.folder.iterdir() if re.fullmatch("[0-9a-f]{64}", p.name))
+        pins = "".join(f'<form method="post"><input type="hidden" name="csrf" value="{csrf}"><code>{pin}</code>'
+                       f'<button name="remove" value="{pin}">Отозвать ключ</button></form>' for pin in trusted)
         return render("Доверенные устройства", f'<p><a href="{FAMILY}">Профили и устройства</a></p><p><a href="{WATCH}">Dot на сервере</a></p><p><a href="{SESSION}">Автономная сессия · 2 часа с root</a></p>' + register + pins + f"""
             <form method="post"><input type="hidden" name="csrf" value="{csrf}">
             <button name="revoke" value="admin" class="danger">Отозвать стандартное администрирование</button>
@@ -205,6 +216,13 @@ class Mobile:
         request = Request(scope, receive)
         try:
             response = await self.handle(request)
+        except LoginExpired:
+            self.sessions.pop(request.cookies.get(TRUST), None)
+            if request.method == "GET":
+                response = login_page()
+            else:
+                response = page("Вход завершён", f'<p>Откройте заявку заново или <a href="{ADMIN}">войдите снова</a>.</p>', 403)
+            response.delete_cookie(TRUST, secure=True, httponly=True, samesite="lax")
         except (ValueError, KeyError, TypeError, OSError, httpx.HTTPError):
             response = page("Действие недоступно", "<p>Проверьте вход, адрес и срок заявки.</p>", 403)
         await response(scope, receive, send)

@@ -44,27 +44,37 @@ class TransitionTests(unittest.TestCase):
                 progress.write(secret)
 
     def test_rollback_boundaries(self):
-        for fault in ("backup", "publish", "start_core", "identity", "start_tunnel", "verify_install", None):
+        for fault in ("backup", "publish", "start_core", "mobile", "identity", "start_tunnel", "verify_install", None):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as work:
                 self.exercise(Path(work), fault)
 
-    def exercise(self, folder, fault):
+    def test_inactive_reviewer_stays_stopped(self):
+        self.exercise(self.base, None, active=False)
+
+    def exercise(self, folder, fault, active=True):
         core = administration.core
         current = folder / 'current'
         current.symlink_to("old")
         release = folder / 'new'
         release.mkdir()
+        (release / "admin").mkdir()
+        (release / "admin/marvin-shell.socket").write_bytes(b"socket")
+        (folder / "marvin-shell.socket").write_bytes(b"socket")
         (release / 'REVISION').write_text('head')
         for name in (core.SERVER, core.TUNNEL):
             (release / name).write_bytes(b"unit")
         progress = qa.Progress()
         saved = []
         calls = []
+        reviews = []
         def check(stage):
             if fault == stage:
                 raise ValueError("private message")
         def ctl(verb, name):
             calls.append((verb, name))
+            if name == "marvin-review.service":
+                self.assertEqual(verb, "restart")
+                reviews.append(os.readlink(current))
             if verb == "start" and os.readlink(current) == "new":
                 check("start_core" if name == core.SERVER else "start_tunnel")
         def publish(path, *_):
@@ -76,12 +86,15 @@ class TransitionTests(unittest.TestCase):
             if os.readlink(current) == "new":
                 check("identity")
             return "owner"
-        with (patch.multiple(core, CURRENT=current, BASE=folder, ctl=ctl, publish=publish,
+        with (patch.multiple(core, CURRENT=current, BASE=folder, UNITS=folder, ctl=ctl, publish=publish,
+                             query=lambda *args: "active" if active else "inactive",
                              unit_pair=lambda: [b"unit"] * 2, validate=lambda tree: None,
                              stage=lambda *args: release, access_files=lambda _: "route"),
               patch.object(lifecycle, "backup", lambda: check("backup")),
               patch.object(lifecycle, "verify_install", lambda _: check("verify_install")),
               patch.multiple(administration, running_tunnel=lambda: "route", identity=identity,
+                             read=lambda name: "192.168.9.9/24" if name == "mobile-network" else True,
+                             shell_slots=lambda *_: None, wait_mobile=lambda _: check("mobile"),
                              save=lambda *args: saved.append(args))):
             def upgrade():
                 return administration.upgrade({"digest": "old"}, {"revision": "head", "digest": "new"},
@@ -95,4 +108,9 @@ class TransitionTests(unittest.TestCase):
                 self.assertEqual(upgrade()["digest"], "new")
                 self.assertEqual(saved[0][0], "installed")
         self.assertEqual(os.readlink(current), "old" if fault else "new")
-        self.assertEqual(calls[-2:], [("start", core.SERVER), ("start", core.TUNNEL)])
+        self.assertEqual([call for call in calls if call[0] == "start"][-2:],
+                         [("start", core.SERVER), ("start", core.TUNNEL)])
+        if active:
+            self.assertEqual(reviews[-1], "old" if fault else "new")
+        else:
+            self.assertEqual(reviews, [])
