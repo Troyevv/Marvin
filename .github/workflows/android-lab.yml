@@ -1,0 +1,52 @@
+name: Android lab
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-lab.yml'
+permissions:
+  contents: read
+jobs:
+  pairing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: android
+      - name: Install checked Gradle distribution and lab dependencies
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          curl --fail --location --retry 3 --silent --show-error https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          python3 -m venv "$RUNNER_TEMP/lab"
+          "$RUNNER_TEMP/lab/bin/pip" install cryptography==51.0.0
+          "$RUNNER_TEMP/lab/bin/python" -m unittest discover -s android/lab -v
+      - name: Boot isolated API 35 device
+        run: |
+          sudo chown "$USER" /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;default;x86_64"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n MarvinPhone -k 'system-images;android-35;default;x86_64' -d pixel_5
+          emulator -list-avds | grep -Fx MarvinPhone
+          adb start-server
+          emulator -avd MarvinPhone -port 5582 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -no-metrics > "$RUNNER_TEMP/boot.log" 2>&1 &
+          echo "EMU_PID=$!" >> "$GITHUB_ENV"
+      - name: Build and lint
+        run: "$RUNNER_TEMP/gradle-8.11.1/bin/gradle -p android :lab:assembleDebug :lab:lintDebug --no-daemon"
+      - name: Verify real Android key and pairing response
+        run: |
+          timeout 240 bash -ec 'until adb -s emulator-5582 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do kill -0 "$EMU_PID"; sleep 2; done'
+          adb -s emulator-5582 shell input keyevent 82
+          adb -s emulator-5582 install android/lab/build/outputs/apk/debug/lab-debug.apk
+          "$RUNNER_TEMP/lab/bin/python" android/lab/verify_emulator.py
+      - if: failure()
+        run: |
+          tail -30 "$RUNNER_TEMP/boot.log" || true
+          timeout 10 adb -s emulator-5582 logcat -d -b crash -t 60 || true
