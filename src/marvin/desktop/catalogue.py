@@ -1,4 +1,4 @@
-"""One outbound SSH connection for the catalogue and authorized Desktop calls."""
+"""One outbound SSH or private TLS connection for the catalogue and authorized Desktop calls."""
 
 import asyncio
 import hashlib
@@ -23,6 +23,7 @@ from marvin.core.tunnel_client import client_workspace
 from marvin.core.link import profile_device
 from marvin.pr_testing.isolation import is_test_profile
 from .link import Link, Mismatch
+from . import enroll
 
 
 class Degraded(Exception):
@@ -35,7 +36,7 @@ class Identity(Model):
 
 
 class Connection(Model):
-    invitation: Invitation
+    invitation: Invitation | enroll.PrivateInvitation
     address: str
 
 
@@ -44,6 +45,7 @@ class Snapshot(Model):
     items: list[dict]
     etag: str
     devices: list[dict] = []
+    profiles: dict[str, str] = {}
     server_watch: ServerWatch | None = None
 
 
@@ -159,7 +161,8 @@ async def fetch(http, invitation, key, previous):
     async def get(target, etag=""):
         stamp = str(int(time.time()))
         message = proof(invitation.device_id, client, invitation.token, target, stamp)
-        headers = {"Host": HOST, "Authorization": "Bearer " + invitation.token, "X-Marvin-Desktop": client,
+        host = http.base_url.netloc.decode() if isinstance(invitation, enroll.PrivateInvitation) else HOST
+        headers = {"Host": host, "Authorization": "Bearer " + invitation.token, "X-Marvin-Desktop": client,
                    "X-Marvin-Time": stamp, "X-Marvin-Proof": key.sign(message).hex(), "Accept-Encoding": "identity"}
         if etag:
             headers["If-None-Match"] = etag
@@ -229,6 +232,8 @@ class Catalogue:
         self.state, self.reason = "unpaired", ""
         self.generation = 0
         self.retry_delay = 0
+        self.joining = self.offer = None
+        self.join_error = ""
 
     def bind(self, core, gateway, switch):
         self.gateway, self.switch = gateway, switch
@@ -279,6 +284,9 @@ class Catalogue:
                                   and self.snapshot and self.snapshot.server_watch else None),
                     connected_mode=self.connected_mode, action=self.action, problem=self.problem,
                     link=bool(getattr(invite, "link_token", None)), isolated=self.isolated,
+                    joining=bool(self.joining), join_error=self.join_error,
+                    offer_pin=self.offer.pin if self.offer else "", offer_host=self.offer.host if self.offer else "",
+                    profiles=getattr(self.snapshot, "profiles", {}),
                     devices=[{k: v for k, v in row.items() if k != "catalogue"} for row in rows],
                     source=selected["label"] if selected else "", unavailable=bool(target and not items),
                     retry=self.retry_delay, refreshing=self.refresh.is_set(),
@@ -290,6 +298,8 @@ class Catalogue:
     async def command(self, cmd):
         # Management serializes panel requests. No network waits on that path.
         try:
+            if self.joining and cmd.op not in ("server_catalogue", "server_refresh"):
+                raise ValueError
             if cmd.op in ("server_mode", "server_rename", "server_revoke"):
                 if self.action or not self.switch:
                     raise ValueError
@@ -312,7 +322,16 @@ class Catalogue:
                 return self.view()
             if (self.connected_mode or self.action) and cmd.op not in ("server_catalogue", "server_refresh"):
                 raise ValueError
+            if cmd.op == "server_pair_quick":
+                if self.connection or not self.gateway or (self.path / "connection").exists():
+                    raise ValueError
+                self.join_error = ""
+                self.joining = asyncio.create_task(self.quick(cmd))
+                self.generation += 1
+                return self.view()
             if cmd.op == "server_pair_begin":
+                self.offer = None
+                self.join_error = ""
                 return await asyncio.to_thread(self.begin, cmd.label)
             if cmd.op == "server_pair_inspect":
                 return self.inspect(cmd.address, "".join(cmd.answer.splitlines()))
@@ -331,6 +350,7 @@ class Catalogue:
             raise ValueError("Не удалось сохранить данные подключения в профиле Windows.") from None
         except ValueError:
             raise ValueError({
+                "server_pair_quick": "Сначала отключите прежнюю привязку компьютера.",
                 "server_pair_begin": "Начните название с буквы или цифры. Допустимы пробел, точка, дефис и подчёркивание.",
                 "server_pair_inspect": "Проверьте частный IP и полный ответ сервера для этого компьютера.",
                 "server_pair_confirm": "Проверьте отпечаток по доверенной консоли или начните сопряжение заново.",
@@ -369,6 +389,59 @@ class Catalogue:
         self.candidate = Connection(invitation=invitation, address=private_address(address))
         return {"fingerprint": fingerprint(invitation.host_key), "id": invitation.device_id}
 
+    async def quick(self, cmd):
+        try:
+            if not cmd.invite:
+                self.offer = None
+                self.offer = await enroll.discover()
+                return
+            if cmd.pin:
+                if not self.offer or cmd.pin != self.offer.pin:
+                    raise ValueError
+                offer, code = self.offer, cmd.invite
+            else:
+                offer, code = enroll.parse_link(cmd.invite)
+            await asyncio.to_thread(self.begin, cmd.label)
+            async with asyncio.timeout(7):
+                pem = await enroll.certificate(offer)
+            if not pem:
+                raise ValueError("certificate")
+            invitation, body = enroll.claim(offer, code, self.pending, self.key, pem)
+            connection = Connection(invitation=invitation, address=offer.address())
+            # Persist only durable credentials before the one-shot claim. If the
+            # acknowledgement is lost, probe the signed channel, never replay the code.
+            for name in ("blocked", "snapshot"):
+                (self.path / name).unlink(missing_ok=True)
+            self.seal("connection", connection)
+            try:
+                async with asyncio.timeout(8):
+                    await enroll.register(offer, invitation, body)
+            except ValueError:
+                (self.path / "connection").unlink(missing_ok=True)
+                raise
+            except (OSError, httpx.HTTPError):
+                pass
+            self.offer = self.pending = self.candidate = self.snapshot = None
+            self.problem = ""
+            self.start()
+            if self.state == "connecting" and self.switch:
+                self.action = "check"
+        except (OSError, ValueError, httpx.HTTPError, tunnel.NativeError) as err:
+            if not cmd.invite:
+                self.join_error = "Сервер не найден. Создайте приглашение в той же сети или вставьте ссылку."
+            elif str(err) == "invalid_code":
+                self.join_error = "Код не принят. Проверьте срок приглашения и список устройств на сервере."
+            elif str(err) == "certificate":
+                self.offer = None
+                self.join_error = "Сервер не прошёл проверку. Получите новую ссылку на странице владельца."
+            elif isinstance(err, ValueError):
+                self.join_error = "Проверьте название компьютера и приглашение. Вставьте ссылку целиком."
+            else:
+                self.join_error = "Связь прервалась. Проверьте список устройств на сервере перед повторной попыткой."
+        finally:
+            self.joining = None
+            self.generation += 1
+
     async def confirm(self, verified):
         if not self.candidate or verified.strip() != fingerprint(self.candidate.invitation.host_key):
             raise ValueError("Отпечаток не совпадает. Сверьте его по доверенной консоли сервера.")
@@ -391,8 +464,8 @@ class Catalogue:
     def clear_pair(self):
         for name in ("connection", "snapshot", "blocked"):
             (self.path / name).unlink(missing_ok=True)
-        self.connection = self.snapshot = self.pending = self.candidate = None
-        self.problem = ""
+        self.connection = self.snapshot = self.pending = self.candidate = self.offer = None
+        self.problem = self.join_error = ""
         self.update("unpaired")
 
     def update(self, state, reason=""):
@@ -428,6 +501,9 @@ class Catalogue:
 
     async def stop(self):
         self.refresh.clear()
+        if self.joining and self.joining is not asyncio.current_task():
+            self.joining.cancel()
+            await asyncio.gather(self.joining, return_exceptions=True)
         if self.task:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
@@ -457,7 +533,8 @@ class Catalogue:
             except (OSError, ValueError, httpx.HTTPError, tunnel.NativeError):
                 if self.state == "connected":
                     delay = 1
-                self.update("offline", "network" if ssh_binary().is_file() else "openssh")
+                private = isinstance(self.connection.invitation, enroll.PrivateInvitation)
+                self.update("offline", "network" if private or ssh_binary().is_file() else "openssh")
             if self.action:
                 self.action, self.problem = "", "network"
             self.retry_delay = delay
@@ -467,8 +544,26 @@ class Catalogue:
                 pass
             delay = min(delay * 2, 60)
 
+    async def private_session(self, invite):
+        url = f"https://{self.connection.address}:{enroll.PORT}"
+        async with httpx.AsyncClient(base_url=url, verify=invite.context(), trust_env=False, timeout=5) as http:
+            async with asyncio.timeout(25):
+                snapshot = await fetch(http, invite, self.key, self.snapshot)
+            self.save_snapshot(snapshot)
+            if self.action or self.connected_mode:
+                await self.link_session(Link(http, invite, self.key, self.instance, self.gateway), None, http)
+                if self.state == "unpaired" or self.connected_mode:
+                    return
+            self.update("connected")
+            try:
+                await asyncio.wait_for(self.refresh.wait(), 30)
+            except TimeoutError:
+                pass
+
     async def session(self):
         invite = self.connection.invitation
+        if isinstance(invite, enroll.PrivateInvitation):
+            return await self.private_session(invite)
         with client_workspace(dir=self.path) as workspace:
             root = Path(workspace)
             write_identity(root / "identity", self.key.private_bytes(
@@ -531,6 +626,7 @@ class Catalogue:
     def save_snapshot(self, snapshot):
         if self.snapshot:
             snapshot.devices = self.snapshot.devices
+            snapshot.profiles = getattr(self.snapshot, "profiles", {})
             snapshot.server_watch = self.snapshot.server_watch
         self.seal("snapshot", snapshot)
         self.snapshot = snapshot
@@ -559,8 +655,11 @@ class Catalogue:
         reading = None
         commands = getattr(self.gateway, "commands", None)
 
+        def open_channel():
+            return child is None or child.poll() is None
+
         def allowed():
-            return self.connected_mode and self.state == "connected" and child.poll() is None
+            return self.connected_mode and self.state == "connected" and open_channel()
 
         intentional = False
         try:
@@ -583,7 +682,7 @@ class Catalogue:
             self.update("connected")
             if self.connected_mode and commands:
                 commands.server_link = (link.command_generation, allowed)
-            while child.poll() is None:
+            while open_channel():
                 if self.action == "rename":
                     self.roster(await link.exchange("rename", label=self.rename))
                     self.action = ""
@@ -617,7 +716,7 @@ class Catalogue:
             if reading:
                 reading.cancel()
                 await asyncio.gather(reading, return_exceptions=True)
-            if intentional and child.poll() is None:
+            if intentional and open_channel():
                 try:
                     async with asyncio.timeout(1):
                         await link.exchange("close")
@@ -629,19 +728,22 @@ class Catalogue:
         def summary(rows):
             return [{k: v for k, v in row.items() if k != "last_seen"} for row in rows]
 
+        current_profiles = getattr(self.snapshot, "profiles", {})
+        profiles = reply.get("profiles", current_profiles)
         watch = self.snapshot.server_watch
         if "server_watch" in reply:
             try:
                 watch = ServerWatch.model_validate(reply["server_watch"]) if reply["server_watch"] else None
             except ValueError:
                 watch = None
-        if (watch != self.snapshot.server_watch or summary(self.snapshot.devices) != summary(devices)
+        if (profiles != current_profiles or watch != self.snapshot.server_watch or summary(self.snapshot.devices) != summary(devices)
                 or time.monotonic() - self.observed >= 60):
             changed = self.snapshot.server_watch != watch
             self.snapshot.server_watch = watch
             if changed:
                 self.watch_changed()
             self.observed = time.monotonic()
+            self.snapshot.profiles = profiles
             self.snapshot.devices = devices
             self.generation += 1
             self.seal("snapshot", self.snapshot)
