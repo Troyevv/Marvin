@@ -14,7 +14,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          sparse-checkout: android
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: '0.13.9'
+          enable-cache: false
       - name: Install checked Gradle distribution and lab dependencies
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -25,6 +28,10 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/lab"
           "$RUNNER_TEMP/lab/bin/pip" install cryptography==51.0.0
           "$RUNNER_TEMP/lab/bin/python" -m unittest discover -s android/lab -v
+          uv build packaging/server --python 3.12.14 --wheel --out-dir "$RUNNER_TEMP/wheel"
+          uv export --locked --no-dev --no-emit-project --quiet -o "$RUNNER_TEMP/constraints.txt"
+          uv venv --python 3.12.14 "$RUNNER_TEMP/headless"
+          uv pip install --python "$RUNNER_TEMP/headless/bin/python" -c "$RUNNER_TEMP/constraints.txt" "$RUNNER_TEMP"/wheel/marvin_server-*.whl
       - name: Boot isolated API 35 device
         run: |
           sudo chown "$USER" /dev/kvm
@@ -39,13 +46,19 @@ jobs:
           emulator -avd MarvinPhone -port 5582 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -no-metrics > "$RUNNER_TEMP/boot.log" 2>&1 &
           echo "EMU_PID=$!" >> "$GITHUB_ENV"
       - name: Build and lint
-        run: "$RUNNER_TEMP/gradle-8.11.1/bin/gradle -p android :lab:assembleDebug :lab:lintDebug --no-daemon"
+        run: "$RUNNER_TEMP/gradle-8.11.1/bin/gradle -p android :lab:assembleDebug :lab:lintDebug :app:assembleDebug :app:lintDebug --no-daemon"
       - name: Verify real Android key and pairing response
         run: |
           timeout 240 bash -ec 'until adb -s emulator-5582 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do kill -0 "$EMU_PID"; sleep 2; done'
           adb -s emulator-5582 shell input keyevent 82
           adb -s emulator-5582 install android/lab/build/outputs/apk/debug/lab-debug.apk
           "$RUNNER_TEMP/lab/bin/python" android/lab/verify_emulator.py
+      - name: Exercise the Android app against the installed server
+        run: |
+          adb -s emulator-5582 shell input keyevent 224
+          adb -s emulator-5582 shell wm dismiss-keyguard
+          adb -s emulator-5582 install android/app/build/outputs/apk/debug/app-debug.apk
+          PYTHONPATH=tests/server:android/lab "$RUNNER_TEMP/headless/bin/python" android/app/verify_client.py -v
       - if: failure()
         run: |
           tail -30 "$RUNNER_TEMP/boot.log" || true

@@ -1,4 +1,4 @@
-package dev.marvin.lab
+package dev.marvin
 
 import android.app.Activity
 import android.app.AlertDialog
