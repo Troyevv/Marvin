@@ -39,7 +39,9 @@ class Call(Schema):
 
 
 METHODS = {
-    "marvin_list_devices": (Empty, "Discover paired devices and availability. Ask which device if ambiguous. Never substitute another device."),
+    "marvin_list_devices": (Empty, "Discover paired devices and availability. Start here to reach a Windows PC "
+                                  "through Marvin Server if direct Marvin returns HTTP 429 (MCP SSE probe). "
+                                  "Ask which device if ambiguous. Never substitute another device."),
     "marvin_list_device_tools": (Page, "List one selected device's tools and current catalogue_revision. Follow next_cursor."),
     "marvin_get_device_tool_schema": (Schema, "Read the input schema, effect and example for a selected device tool before calling."),
     "marvin_call_device_tool": (Call, "Call a tool on the explicitly selected device. Use its current catalogue_revision as expected_revision. "

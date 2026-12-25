@@ -21,7 +21,7 @@ from marvin.desktop.link import Link, Mismatch
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.gateway import Gateway
 from marvin.mcp.operation_tools import register
-from marvin.mcp.probe import Probe
+from marvin.mcp.probe import Probe, create_server
 from marvin.runtime import Management
 
 
@@ -56,6 +56,20 @@ class Connected(unittest.IsolatedAsyncioTestCase):
                                 port=22, token="md1_"+"2"*64, link_token="sc1_"+"3"*64)
         client.inspect("192.168.1.1", invitation.model_dump_json())
         return invitation
+
+    async def test_direct_handshake_explains_server_route_on_429(self):
+        gateway = create_server(self.gateway.probe, jobs=Mock())
+        app = gateway.streamable_http_app()
+        async with app.router.lifespan_context(app), httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765",
+            headers={"Accept": "application/json, text/event-stream"},
+        ) as client:
+            response = await client.post("/mcp", json=dict(jsonrpc="2.0", id=1, method="initialize",
+                params=dict(protocolVersion="2025-11-25", capabilities={}, clientInfo=dict(name="lab", version="1"))))
+        instructions = response.json()["result"]["instructions"]
+        for phrase in ("HTTP 429", "Marvin Server", "marvin_list_devices", "marvin_call_device_tool",
+                       "Never replay a change"):
+            self.assertIn(phrase, instructions)
 
     async def test_old_profile_import_preserves_key_and_id_without_enabling_live_cutover(self):
         client = self.manager.catalogue

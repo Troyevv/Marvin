@@ -56,10 +56,10 @@ class ServerRegistry(Registry):
     def gateway(self):
         # Opening the profile alone does not need to import the MCP SDK.
         if self._gateway is None:
-            from marvin.mcp.gateway import Gateway
+            from marvin.mcp.gateway import DEVICE_ROUTING, Gateway
 
             gateway = Gateway(
-                "Marvin Server", probe=self, device_id=self.device_id,
+                "Marvin Server", probe=self, device_id=self.device_id, instructions=DEVICE_ROUTING,
                 host="127.0.0.1", stateless_http=True, json_response=True,
                 max_request_body_size=64 * 1024, log_level="WARNING",
             )

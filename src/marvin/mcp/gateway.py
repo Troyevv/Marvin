@@ -68,6 +68,15 @@ ERRORS = {
 }
 
 
+DEVICE_ROUTING = (
+    "Unless the user requires direct access, prefer Marvin Server for a Windows PC, especially if "
+    "direct Marvin returns HTTP 429 (MCP SSE probe). When available, start with marvin_list_devices "
+    "to find the same PC. Ask if the target is ambiguous. "
+    "Use marvin_list_device_tools, marvin_get_device_tool_schema and marvin_call_device_tool "
+    "with that device_id and its current catalogue_revision. Never replay a change whose outcome is unknown."
+)
+
+
 class Gateway(FastMCP):
     def __init__(self, *args, probe, device_id=None, **kwargs):
         self.device_id = device_id

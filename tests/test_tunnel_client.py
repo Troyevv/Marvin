@@ -112,6 +112,19 @@ class ClientTest(unittest.TestCase):
             self.assertNotEqual(again().sha256, runtime.client.sha256)
             self.assertEqual(inspect.call_count, 2)
 
+    def test_429_suggests_server_route_without_changing_connection(self):
+        runtime = Tunnel(self.profile, 8765, "")
+        runtime.child = Mock(pid=123)
+        runtime.child.poll.return_value = None
+        runtime.health = self.profile / "health.url"
+        runtime.health.write_text("http://127.0.0.1:12345")
+        settings = Settings(connect_at_start=True, route=Route(mode="direct"))
+        with patch("marvin.core.tunnel.component", return_value=("error/http", 429)):
+            state = runtime.status(settings, startup=True)
+        for item in ("HTTP 429", "Marvin Server", "marvin_list_devices"):
+            self.assertIn(item, state["error"])
+        runtime.child.stop.assert_not_called()
+
     def test_startup_defers_secondary_probes_and_requires_remote_confirmation(self):
         runtime = Tunnel(self.profile, 8765, "")
         runtime.child = Mock(pid=123)
