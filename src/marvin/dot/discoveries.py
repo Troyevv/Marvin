@@ -171,6 +171,71 @@ class Discoveries:
 
         return self.store.run(read)
 
+    @staticmethod
+    def available(db, cfg, now):
+        count, last = db.execute(
+            "SELECT count(*),max(created) FROM discovery_research WHERE created>?", (now - 86400,)
+        ).fetchone()
+        return (count < cfg.research_per_day and (not last or now - last >= cfg.research_interval)
+                and not db.execute(
+                    "SELECT 1 FROM discovery_research WHERE state='open' AND expires>? LIMIT 1", (now,)
+                ).fetchone())
+
+    def request_steam(self):
+        """Ask the subscribed Dot to choose the subject. Only claim consumes a shared slot."""
+        source = self.engine.service.steam_source
+        steam = source() if source else None
+        if not steam or steam.state != "running" or not self.engine.sub:
+            return
+        now = time.time()
+
+        def ready(db):
+            cfg = policy(db)
+            return (cfg.discovery and "steam" in cfg.sources and cfg.level in {"active", "companion"}
+                    and permitted(cfg, "games", int("games" in cfg.priority_categories), now)
+                    and self.available(db, cfg, now)
+                    and db.execute(
+                        "SELECT count(*) FROM discovery_research WHERE repo='Steam' AND created>?",
+                        (now - 86400,),
+                    ).fetchone()[0] < (max(1, cfg.research_per_day // 2) if cfg.repositories else cfg.research_per_day)
+                    and not db.execute(
+                        """SELECT 1 FROM significant_events WHERE kind='steam.research_requested'
+                           AND ((state='waiting' AND deliver_by>?) OR first_sent>?)""",
+                        (now, now - max(cfg.research_interval, 86400 / cfg.research_per_day)),
+                    ).fetchone())
+
+        if self.store.run(ready):
+            try:
+                self.engine.authorize(self.engine.sub)
+                for grant in ("dot_notify", "dot_read", "dot_discovery"):
+                    self.engine.check(grant)
+                steam.request_research(now)
+            except ValueError:
+                # The profile may still be syncing, paused or missing a grant.
+                return
+
+    def reserve_steam(self, db, row, cfg, now):
+        if not self.available(db, cfg, now):
+            return False
+        # A non-repository key cannot be claimed or completed through GitHub tools.
+        db.execute(
+            "INSERT INTO discovery_research VALUES(?,?,'Steam','games',?,?,?,1,'open',NULL,NULL)",
+            (row["id"], "steam." + row["id"], self.engine.authority("dot_discovery"), now,
+             min(row["expires"], now + 600)),
+        )
+        db.execute("DELETE FROM discovery_research WHERE expires<?", (now - 30 * 86400,))
+        return True
+
+    def check_recommendation(self, db, row, app):
+        steam = self.engine.service.steam_source()
+        if not steam or steam.research_subject(app) != row["subject"]:
+            raise ValueError("permission_denied")
+        if db.execute(
+            """SELECT 1 FROM discovery_queue WHERE source='steam' AND kind='store_recommendation'
+               AND json_extract(body,'$.app_id')=? AND id!=?""", (app, row["id"])
+        ).fetchone():
+            raise ValueError("conflict")
+
     def begin(self, key, repo, category):
         grant = self.engine.authority("dot_discovery")
         scope = self.scope()
@@ -200,21 +265,7 @@ class Discoveries:
                     raise ValueError("expired")
                 rid, expires = old["id"], old["expires"]
             else:
-                count, last = db.execute(
-                    "SELECT count(*),max(created) FROM discovery_research WHERE created>?",
-                    (now - 86400,),
-                ).fetchone()
-                active = db.execute(
-                    "SELECT 1 FROM discovery_research WHERE state='open' AND expires>? LIMIT 1",
-                    (now,),
-                ).fetchone()
-                if (
-                    not scope.remaining_today
-                    or count >= cfg.research_per_day
-                    or active
-                    or last
-                    and now - last < cfg.research_interval
-                ):
+                if not scope.remaining_today or not self.available(db, cfg, now):
                     raise ValueError("busy")
                 rid, expires = uuid4().hex, now + 900
                 db.execute(
@@ -458,8 +509,9 @@ class Discoveries:
         rows = self.store.run(lambda db: db.execute(
             """SELECT rowid AS seq,id,source,kind,category,coalesce(subject_ref,repo) AS subject_ref,
                       state,created,updated,coalesce(observed_at,created) AS observed_at,report_message_id,
-                      (SELECT coalesce(json_extract(e.body,'$.facts.app_id'),json_extract(e.body,'$.facts.app_ids[0]'))
-                       FROM significant_events e WHERE e.id=discovery_queue.id AND e.provider='steam') AS app_id,
+                      coalesce(json_extract(body,'$.app_id'),
+                        (SELECT coalesce(json_extract(e.body,'$.facts.app_id'),json_extract(e.body,'$.facts.app_ids[0]'))
+                         FROM significant_events e WHERE e.id=discovery_queue.id AND e.provider='steam')) AS app_id,
                       coalesce(json_extract(body,'$.title'),repo) AS title,
                       coalesce(json_extract(body,'$.summary'),json_extract(body,'$.hypothesis')) AS summary
                FROM discovery_queue WHERE source!='server' AND state!='rejected' AND (? IS NULL OR source=?)

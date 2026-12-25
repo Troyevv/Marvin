@@ -47,7 +47,8 @@ GridLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             implicitHeight: 132
-            readonly property double startTime: Date.parse(steam.pricePeriod.from)
+            readonly property double startTime: steam.dataSet.history?.next_cursor && entries.length ?
+                Date.parse(entries[0].observed_at) : Date.parse(steam.pricePeriod.from)
             readonly property double endTime: Date.parse(steam.pricePeriod.to)
             readonly property int inset: 91
             property int cursor: -1
@@ -101,6 +102,7 @@ GridLayout {
                 cursor = -1;
                 requestPaint();
             }
+            onStartTimeChanged: requestPaint()
             onInkChanged: requestPaint()
             onWidthChanged: requestPaint()
             onVisibleChanged: requestPaint()
@@ -169,14 +171,14 @@ GridLayout {
         }
         SteamNote {
             objectName: "steamFirstObservation"
-            text: historyBox.points.length === 1 ? "Одно наблюдение Marvin за период · " + S.stamp(historyBox.points[0].observed_at) + " · " + S.money(historyBox.points[0].current) + ". График появится со второй точки. Для проверки цены обновите витрину." : ""
+            text: historyBox.points.length === 1 ? "Одно наблюдение Marvin за период · " + S.stamp(historyBox.points[0].observed_at) + " · " + S.money(historyBox.points[0].current) + ". График появится после следующей проверки цены." : ""
         }
         SteamNote {
             text: historyBox.points.length > 1 && historyBox.info?.gaps.length ? "Разрывы на графике — интервалы без наблюдений." : ""
         }
         SteamButton {
             visible: !!steam.dataSet.history?.next_cursor
-            text: "Загрузить ещё точки"
+            text: "Показать более ранние цены"
             enabled: !steam.pending.history
             onClicked: steam.price(true)
         }

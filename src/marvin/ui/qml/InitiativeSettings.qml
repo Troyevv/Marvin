@@ -175,7 +175,7 @@ GridLayout {
                 Toggle {
                     visible: form.mayResearch
                     title: "Самостоятельные исследования"; setting: "discovery"
-                    description: "Dot выбирает тему внутри разрешённых проектов."
+                    description: "Dot изучает выбранные проекты GitHub и ищет игры, если включены Steam и категория «Игры»."
                 }
                 ColumnLayout {
                     visible: form.mayResearch && !!form.policy.discovery
