@@ -27,6 +27,7 @@ internal data class TransferState(val incoming: Document? = null, val selected: 
 internal class Transfers(private val context: Context, private val channel: Channel) {
     val state = MutableStateFlow(TransferState())
     private val worker = Executors.newSingleThreadExecutor()
+    val closed get() = worker.isShutdown
     private val resolver = context.contentResolver
     private val manager = context.getSystemService(NotificationManager::class.java)
     @Volatile private var cancelled = false
