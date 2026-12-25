@@ -69,7 +69,11 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                 raw = b"Marvin file test " * 2048
                 offer = await send("offer", name="marvin-transfer.txt", size=len(raw), target=target)
                 ticket = offer["id"]
-                await asyncio.to_thread(lambda: tap(find("text", "Принять", exact=True, package=APP)))
+                accept = await asyncio.to_thread(lambda: find("text", "Принять", exact=True, package=APP))
+                screen = await asyncio.to_thread(subprocess.check_output,
+                    ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15)
+                Path("file-receive.png").write_bytes(screen)
+                await asyncio.to_thread(tap, accept)
                 self.assertEqual((await send("wait", id=ticket))["state"], "sending")
                 await send("put", id=ticket, offset=0, data=base64.b64encode(raw).decode())
                 await send("finish", id=ticket, offset=len(raw), digest=hashlib.sha256(raw).hexdigest())
