@@ -10,14 +10,22 @@ from pydantic import Field, field_validator
 
 from marvin.core.config import Model
 from marvin.core.link import canonical, encode
-from marvin.core.metadata import Digest
+from marvin.core.metadata import DeviceID, Digest
 from marvin.core.storage import audit
 from .shell import admin_session
-from . import watch_tools
+from . import household, watch_tools
 
 
-class Empty(Model):
+class Discovery(Model):
+    profile_id: DeviceID | None = None
+
+
+class Profiles(Model):
     pass
+
+
+class Profile(Model):
+    profile_id: DeviceID
 
 
 class Target(Model):
@@ -39,7 +47,12 @@ class Call(Schema):
 
 
 METHODS = {
-    "marvin_list_devices": (Empty, "Discover paired devices and availability. Ask which device if ambiguous. Never substitute another device."),
+    "marvin_list_profiles": (Profiles, "List household profile IDs and display names. Profiles group devices, "
+                                       "they do not authenticate a person. Ask which profile if unclear."),
+    "marvin_get_profile": (Profile, "Read one household profile by profile_id and its personal and shared devices. "
+                                     "Use the device_id of the intended target for subsequent calls."),
+    "marvin_list_devices": (Discovery, "Discover devices, family profiles and availability. Optional profile_id filters to personal "
+                                         "and shared devices, not an access grant. Ask if ambiguous. Never substitute a device."),
     "marvin_list_device_tools": (Page, "List one selected device's tools and current catalogue_revision. Follow next_cursor."),
     "marvin_get_device_tool_schema": (Schema, "Read the input schema, effect and example for a selected device tool before calling."),
     "marvin_call_device_tool": (Call, "Call a tool on the explicitly selected device. Use its current catalogue_revision as expected_revision. "
@@ -138,15 +151,30 @@ async def handle(devices, method, arguments):
             raise ValueError("permission_denied")
         epoch = gateway.probe.check("server_read")
         query = METHODS[method][0].model_validate(arguments)
-        if isinstance(query, Empty):
+        if isinstance(query, Profiles):
+            family = devices.store.run(household.read)
+            gateway.probe.check("server_read", epoch)
+            return result(target, request_id, profiles=[dict(profile_id=key, name=name)
+                                                       for key, name in family.profiles.items()])
+        if isinstance(query, (Discovery, Profile)):
             _, local = await catalogue(devices, target)
-            entries = [dict(device_id=target, device_label=label, available=True, capabilities=sorted(local))]
-            for row in devices.roster():
+            family = devices.store.run(household.read)
+            if query.profile_id and query.profile_id not in family.profiles:
+                raise ValueError("invalid_argument")
+            entries = [dict(device_id=target, device_label=label, available=True, capabilities=sorted(local),
+                            profile_id=None, shared=True, kind="server")]
+            for row in devices.roster(family):
+                if query.profile_id and not row["shared"] and row["profile_id"] != query.profile_id:
+                    continue
                 live = devices.sessions.get(row["device_id"])
                 entries.append(dict(device_id=row["device_id"], device_label=row["label"],
-                                    available=row["online"], last_seen=row["last_seen"],
+                                    available=row["online"], busy=row["busy"], last_seen=row["last_seen"],
+                                    profile_id=row["profile_id"], shared=row["shared"], kind=row["kind"],
                                     capabilities=sorted(live.tools) if row["online"] else []))
             gateway.probe.check("server_read", epoch)
+            if isinstance(query, Profile):
+                return result(target, request_id, profile_id=query.profile_id,
+                              name=family.profiles[query.profile_id], devices=entries)
             return result(target, request_id, devices=entries)
         target = query.device_id
         if target != devices.server:
