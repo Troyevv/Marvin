@@ -305,6 +305,124 @@ class UnifiedRoot(RootFixture):
             self.assertEqual(self.shell.mode, "open")
             self.assertEqual((await self.wait(await self.call(RUN, **self.command("true", "next"))))["exit_code"], 0)
 
+    async def hold_queue(self, root=True):
+        args = ("touch started; sleep 40", "run", 50)
+        first = (await self.call(PREPARE, **self.script(*args)) if root else
+                 await self.call(RUN, **self.command("touch count; touch started; sleep 40", "run", 50)))
+        async with asyncio.timeout(5):
+            while not (self.folder / "started").exists():
+                await asyncio.sleep(.02)
+        return first
+
+    async def test_delegated_queue_after_five_minutes(self):
+        from unittest.mock import patch
+        from test_shell import CANCEL
+        async with self.peer() as self.admin:
+            await self.post(await self.signed_session())
+            first = await self.hold_queue()
+            second = await self.call(PREPARE, **self.script())
+            self.assertEqual(second["waiting"]["reason"], "root_busy")
+            until = self.shell.root_access[0].grant.expires
+            clock = time.time
+            with patch.object(time, "time", new=lambda: clock() + 310):
+                replay = await self.call(PREPARE, **self.script())
+                self.assertEqual(replay["operation_id"], second["operation_id"])
+                later = await self.call(RUN, **self.command("echo later >> count", "later"))
+                self.assertEqual(later["waiting"]["reason"], "file_queued")
+                await self.call(CANCEL, operation_id=first["operation_id"])
+                await self.wait(first)
+                done = await self.wait(second)
+                self.assertEqual(done["state"], "succeeded", done)
+                self.assertEqual((await self.wait(later))["exit_code"], 0)
+                self.assertEqual((self.folder / "count").read_text(), "once\nlater\n")
+                self.assertEqual(second["approve_by"], until)
+                self.assertEqual(replay["approve_by"], until)
+
+    async def test_pending_promoted_to_session_waits_for_file(self):
+        from unittest.mock import patch
+        from test_shell import CANCEL
+        async with self.peer() as self.admin:
+            first = await self.hold_queue(root=False)
+            second = await self.call(PREPARE, **self.script())
+            await self.post(await self.signed_session())
+            queued = await self.call(GET, operation_id=second["operation_id"])
+            self.assertEqual(queued["waiting"]["reason"], "file_busy")
+            self.assertEqual(queued["plan_sha256"], second["plan_sha256"])
+            clock = time.time
+            with patch.object(time, "time", new=lambda: clock() + 310):
+                await self.call(CANCEL, operation_id=first["operation_id"])
+                await self.wait(first)
+                done = await self.wait(second)
+                self.assertEqual(done["state"], "succeeded", done)
+                self.assertEqual((self.folder / "count").read_text(), "once\n")
+                self.assertEqual(queued["approve_by"], self.shell.root_access[0].grant.expires)
+
+    async def stop_queued_session(self, expire):
+        async with self.peer() as self.admin:
+            await self.post(await self.signed_session())
+            first = await self.hold_queue()
+            second = await self.call(PREPARE, **self.script())
+            if expire:
+                self.shell.root_deadline = time.monotonic() - 1
+                self.shell.expire()
+            else:
+                await self.form("stop_root")
+            self.assertEqual((await self.wait(second))["state"], "cancelled")
+            await self.wait(first)
+            await self.post(await self.signed_session())
+            replay = await self.call(PREPARE, **self.script())
+            self.assertEqual(replay["state"], "cancelled")
+            self.assertFalse((self.folder / "count").exists())
+
+    async def test_queued_root_revoke(self):
+        await self.stop_queued_session(False)
+
+    async def test_queued_root_session_expiry(self):
+        await self.stop_queued_session(True)
+
+    async def test_one_time_approval_still_expires_in_queue(self):
+        from unittest.mock import patch
+        from test_shell import CANCEL
+        async with self.peer() as self.admin:
+            first = await self.hold_queue(root=False)
+            second = await self.approved(self.script())
+            await self.post(await self.signed_session())
+            clock = time.time
+            with patch.object(time, "time", new=lambda: clock() + 310):
+                await self.call(CANCEL, operation_id=first["operation_id"])
+                await self.wait(first)
+                done = await self.wait(second)
+                self.assertEqual((done["state"], done["error"]), ("expired", "expired_plan"))
+                self.assertEqual((self.folder / "count").read_text(), "")
+
+    async def test_command_near_end_inherits_existing_deadline(self):
+        from unittest.mock import patch
+        async with self.peer() as self.admin:
+            await self.post(await self.signed_session())
+            grant = self.shell.root_access[0].grant
+            with patch.object(time, "time", return_value=grant.expires - 30):
+                item = await self.call(PREPARE, **self.script())
+                self.assertEqual(item["approve_by"], grant.expires)
+                self.assertEqual((await self.wait(item))["state"], "succeeded")
+
+    async def test_delegated_guard_uses_dispatch_challenge(self):
+        from unittest.mock import patch
+        from marvin.server import root_recovery as recovery
+        from test_guard import CONFIRM, GuardTests
+        self.pending = self.folder / "pending"
+        self.flag = self.folder / "service"
+        self.flag.write_text("before\n")
+        with patch.object(recovery, "DIRECTORY", self.pending), patch.object(recovery, "system"):
+            async with self.peer() as self.admin:
+                await self.post(await self.signed_session())
+                op = await self.call(PREPARE, **GuardTests.plan(self))
+                challenge = await GuardTests.challenge(self, op)
+                self.assertTrue(self.pending.exists())
+                self.assertEqual(self.flag.read_text(), "after\n")
+                await self.call(CONFIRM, **challenge)
+                self.assertEqual((await self.wait(op))["state"], "succeeded")
+                self.assertFalse(self.pending.exists())
+
     async def test_four_commands_plus_one_root(self):
         from concurrent.futures import ThreadPoolExecutor
         from test_shell import CANCEL

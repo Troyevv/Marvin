@@ -374,7 +374,7 @@ class Shell(Linux):
         if not self.root_active():
             raise ValueError("permission_denied")
         oid = op.plan.operation_id
-        self.delegated[oid] = self.root_access[0].grant.nonce
+        self.delegated[oid] = self.root_access[0].grant
         self.ops.core.run(audit, "shell.root_session.authorized", oid)
         self.ops._decide(OwnerDecision(**op.binding(), allow=True))
 
@@ -487,7 +487,7 @@ class Shell(Linux):
         self.check()
         grants = self.grants
         if plan.operation_id in self.delegated and (
-                not self.root_active() or self.delegated[plan.operation_id] != self.root_access[0].grant.nonce):
+                not self.root_active() or self.delegated[plan.operation_id] is not self.root_access[0].grant):
             raise ValueError("permission_denied")
         if isinstance(plan, AdminPlan):
             self.require_permanent()
@@ -514,8 +514,13 @@ class Shell(Linux):
     def reconcile(self, plan, index):
         return "unknown"
 
+    def root_start_by(self, plan):
+        grant = self.delegated.get(plan.operation_id)
+        return grant.start_by(plan) if grant else plan.approve_by
+
     def apply(self, plan, index, check):
         oid = plan.operation_id
+        retiring = None
         with self.access.lock:
             command = self.pending.get(oid)
             if not command or sha(canonical(command.model_dump(exclude_none=True))) != plan.steps[index]:
@@ -527,8 +532,14 @@ class Shell(Linux):
                     raise ValueError("permission_denied")
                 command.verify(plan)
                 connection = self.connections.get(oid)
-                if time.time() >= plan.approve_by or connection and connection.challenge != plan.challenge:
+                if time.time() >= self.root_start_by(plan) or connection and connection.challenge != plan.challenge:
                     raise ValueError("expired_plan")
+                # An offer promoted by the owner can outlive its original
+                # worker. Never send a script to a stale one-use socket.
+                if connection and oid in self.delegated and plan.approve_by - time.time() <= recovery.CHECK_SECONDS + 15:
+                    retiring = connection.events
+                    self.connections.pop(oid).close()
+                    connection = None
                 if oid not in self.delegated:
                     if not connection or oid not in self.proofs:
                         raise ValueError("permission_denied")
@@ -554,13 +565,15 @@ class Shell(Linux):
             if isinstance(command, (Script, Batch)):
                 check_current()
                 if not connection:
+                    if retiring and not wait_empty(retiring):
+                        raise ValueError("source_unavailable")
                     connection = root_connection(session_channel=self.unified)
                     with self.access.lock:
                         self.connections[oid] = connection
                 if isinstance(command, Script):
                     with self.access.lock:
                         check_current()
-                        if not self.root_active() or self.delegated.get(oid) != self.root_access[0].grant.nonce:
+                        if not self.root_active() or self.delegated.get(oid) is not self.root_access[0].grant:
                             raise ValueError("permission_denied")
                         permit, key = self.root_access
                         proof = Delegated(permit=permit, signature=key.sign(delegated_bytes(plan, connection.challenge)).hex())
@@ -577,7 +590,7 @@ class Shell(Linux):
             output = Output(status="needs_review")
         with self.access.lock:
             if (oid in self.delegated and output.status == "approval_invalid" and self.root_access
-                    and self.delegated[oid] == self.root_access[0].grant.nonce):
+                    and self.delegated[oid] is self.root_access[0].grant):
                 self.root_access = None
                 self.revision = uuid4().hex
                 self.ops.core.run(audit, "shell.root_session.invalid", self.session)
@@ -613,7 +626,8 @@ class Shell(Linux):
                 if len(self.pending) >= 16:
                     raise ValueError("queue_full")
                 if self.root_active():
-                    grant = self.root_access[0].grant.nonce
+                    grant = self.root_access[0].grant
+                    expires = grant.expires
                 elif self.connections:
                     raise ValueError("queue_full")
             if grant:
@@ -633,7 +647,7 @@ class Shell(Linux):
             with self.access.lock:
                 self.inspect(op.plan)
                 if nonce == op.plan.challenge and self.ops.get(oid).state == "awaiting_approval":
-                    if grant and (not self.root_active() or self.root_access[0].grant.nonce != grant):
+                    if self.root_active() != bool(grant) or grant and self.root_access[0].grant is not grant:
                         self.ops.cancel(oid)
                         raise ValueError("permission_denied")
                     self.pending[oid] = command
@@ -742,7 +756,7 @@ class Shell(Linux):
                 if self.mobile_origin and op.state == "awaiting_approval":
                     streams["approval_url"] = f"{self.mobile_origin}/v1/owner/shell/{oid}"
                 streams.update(plan_sha256=op.digest, script_sha256=op.plan.script_sha256,
-                               parameters_sha256=op.plan.parameters_sha256, approve_by=op.plan.approve_by)
+                               parameters_sha256=op.plan.parameters_sha256, approve_by=self.root_start_by(op.plan))
             return Result(operation_id=oid, job_id=op.task_id, state=op.state, error=op.error,
                           job_state=job["state"] if job else None, output_expired=expired,
                           **summary, **streams)
@@ -818,7 +832,8 @@ class Shell(Linux):
                         continue
                     help_text = help_text.replace("marvin_server_get_operation", "marvin_server_get_shell_operation")
                     help_text = help_text.replace("Owner must sign in P2-G within 5 minutes.",
-                        "Runs automatically during an owner-signed two-hour root session. Otherwise show "
+                        "Runs automatically during an owner-signed two-hour root session. Queued delegated scripts "
+                        "can start only within that same session (approve_by), without renewal. Otherwise show "
                         "approval_url if awaiting_approval and wait for owner signature within 5 minutes.")
                     help_text += " Requires owner permission server_command on this server."
                 else:
