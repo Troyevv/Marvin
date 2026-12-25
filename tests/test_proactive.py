@@ -1299,6 +1299,8 @@ class ProactiveTests(unittest.IsolatedAsyncioTestCase):
             json.loads((docs / "significant-event.schema.json").read_text()), DEFINITION
         )
         tools = {t.name: t for t in await self.server.list_tools()}
+        messages = json.loads((docs / "message-tools.schema.json").read_text(encoding="utf8"))
+        self.assertEqual(messages["marvin_show_message"], tools["marvin_show_message"].inputSchema)
         schemas = json.loads((docs / "dot-tools.schema.json").read_text())
         for name in (
             "dot_get_latest_briefing",
