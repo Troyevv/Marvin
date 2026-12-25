@@ -2,7 +2,6 @@
 
 import asyncio
 from base64 import b64encode, b64decode
-from datetime import datetime, timezone
 from html import escape
 import json
 import os
@@ -16,29 +15,27 @@ from starlette.responses import HTMLResponse
 import uvicorn
 
 from marvin.core.operations import canonical, sha
-from .n8n.owner import ADMIN, HEADERS, ROOT, STYLE, origin
+from .n8n.owner import ADMIN, HEADERS, ROOT, origin
+from .owner_ui import layout, local_time
 from .n8n.runtime import private
 from .root_worker import Review, RootGrant, signing_bytes, WINDOW
 
 
-def render(title, content, target, payload=""):
+def render(title, content, target, payload="", *, logout=""):
     nonce = secrets.token_urlsafe(24)
     headers = dict(HEADERS)
     headers["Content-Security-Policy"] += f"; script-src 'nonce-{nonce}'; form-action {target}"
     headers["Cross-Origin-Opener-Policy"] = "same-origin"
     headers["Referrer-Policy"] = "strict-origin"
     script = Path(__file__).with_name("root_review.js").read_text(encoding="utf-8")
-    return HTMLResponse(f"""<!doctype html><html lang="ru"><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Marvin · {title}</title><style>{STYLE}
-    pre{{white-space:pre-wrap;tab-size:4;overflow-wrap:anywhere;padding:14px;border-radius:8px;
-    background:#152832;color:#f0faf7;direction:ltr;unicode-bidi:isolate}}
-    code{{font-size:.87rem}}button:disabled{{opacity:.55;cursor:default}}
-    .warn{{border-left:4px solid #99372b;background:#fff0eb;padding:12px}}</style>
-    <main><header>MARVIN · ПОДПИСЬ ВЛАДЕЛЬЦА</header><h1>{title}</h1>
-    {content}<p role="status" id="status">Проверяю ключ браузера…</p>
-    <details><summary>Открытый ключ браузера</summary><code id="public"></code></details>
-    </main><script nonce="{nonce}" data-message="{payload}">{script}</script></html>""", headers=headers)
+    if logout:
+        headers["Content-Security-Policy"] += "; img-src data:"
+    content += '<p role="status" id="status">Проверяю ключ браузера…</p>'
+    if not logout:
+        content += '<details><summary>Открытый ключ браузера</summary><code id="public"></code></details>'
+    tag = f'<script nonce="{nonce}" data-message="{payload}">{script}</script>'
+    return HTMLResponse(layout(title, content, active=ADMIN if logout else None, logout=logout, script=tag),
+                        headers=headers)
 
 
 def protection(script):
@@ -63,22 +60,23 @@ def protection(script):
     с момента постановки. Перезагрузка удалит таймер. Проверьте резервный доступ.</p>{scripts}"""
 
 
-def session_page(grant, target, registration=""):
+def session_page(grant, target, registration="", *, renew=False):
     if not 0 <= time() - grant.issued < WINDOW:
         raise ValueError("expired_plan")
-    end = datetime.fromtimestamp(grant.expires, timezone.utc)
+    end = local_time(grant.expires)
     pending = (f"<p>После подписи запустится также ожидающий скрипт <code>{grant.pending}</code>.</p>"
                if grant.pending else "")
-    return render("Автономная сессия на 2 часа", f"""
-    <aside>Сервер · <b>{escape(grant.device_id)}</b><br>До {end:%d.%m %H:%M:%S UTC}</aside>
+    return render("Продлить автономную сессию" if renew else "Автономная сессия на 2 часа", f"""
+    <aside>Сервер · <b>{escape(grant.device_id)}</b><br>До {end}</aside>
     <p class="warn">Все чаты и клиенты единого MCP с доступом к командам смогут выполнять обычные команды
     и любые скрипты от root без повторной подписи. Это полный контроль над сервером, включая данные и сеть.</p>
-    {pending}<p>Доступ можно отозвать на странице команд. Остановка не отменяет выполненных изменений.</p>
+    {pending}<p>Два часа отсчитываются от создания заявки. Подпишите до {local_time(grant.issued + WINDOW)}.</p>
+    <p>Доступ можно отозвать на странице команд. Остановка не отменяет выполненных изменений.</p>
     <form method="post" action="{target}{ROOT}" id="decision">
       <input type="hidden" name="challenge" value="{grant.nonce}">
       <input type="hidden" name="session_id" value="{grant.session}">
       <input type="hidden" name="key_id"><input type="hidden" name="signature">
-      <button type="button" class="primary danger" id="approve" disabled>Подписать доступ с root на 2 часа</button>
+      <button type="button" class="primary danger" id="approve" disabled>{'Подписать продление' if renew else 'Подписать доступ с root на 2 часа'}</button>
     </form><a href="{target}{ADMIN}">Вернуться без подписи</a>{registration}""",
                   target, b64encode(grant.message()).decode())
 
@@ -89,7 +87,7 @@ def review_page(review, target, registration=""):
     now = time()
     if not now < plan.approve_by <= now + WINDOW:
         raise ValueError("expired_plan")
-    expires = datetime.fromtimestamp(plan.approve_by, timezone.utc).strftime("%H:%M:%S UTC")
+    expires = local_time(plan.approve_by)
     digest = sha(canonical(plan.model_dump(mode="json")))
     # Only the trusted renderer constructs this form. No title, CSS, JS, destination
     # or summary is accepted from the proposing process.
@@ -149,8 +147,8 @@ class Reviewer:
                         data.extend(chunk)
                 (key, value), = parse_qsl(data.decode(), strict_parsing=True, max_num_fields=1)
                 raw = b64decode(value, altchars=b"-_", validate=True)
-                if key == "session":
-                    response = session_page(RootGrant.model_validate_json(raw), self.owner)
+                if key in ("session", "renew"):
+                    response = session_page(RootGrant.model_validate_json(raw), self.owner, renew=key == "renew")
                 elif key == "review":
                     response = review_page(Review.model_validate_json(raw), self.owner)
                 else:

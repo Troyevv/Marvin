@@ -110,7 +110,9 @@ async def test(password):
             cert = ssl.create_default_context(cafile=str(CONFIG / "mobile-ca.crt"))
             async with httpx.AsyncClient(base_url=mobile, headers={"Origin": mobile}, verify=cert, trust_env=False) as phone:
                 assert (await phone.post(PAGE, data={"secret": password})).status_code == 303
-                assert "Доверенные устройства" in (await phone.get(PAGE)).text
+                home = await phone.get(PAGE)
+                assert home.status_code == 200 and "Доверенные браузеры" in home.text
+                assert "Управление доступом" in home.text and "Перейти к подписи" in home.text
                 print("Private HTTPS owner login OK")
             await change("admin")
             name = "marvin_server_administer"
