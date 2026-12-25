@@ -12,6 +12,14 @@ GridLayout {
     property int step: 0
     property var draft: ({})
     property bool copied: false
+    property bool alternative: false
+    readonly property bool canRead: panel.grants.some(g => g.name === "read" && g.enabled)
+    readonly property string pin: bridge.catalogue.offer_pin || ""
+    function join(value, fingerprint) {
+        bridge.request("server_pair_quick", {label: label.text.trim(), invite: value, pin: fingerprint})
+        code.clear()
+        link.clear()
+    }
 
     function advance(operation, result) {
         if (operation === "server_pair_begin") {
@@ -25,6 +33,7 @@ GridLayout {
         }
     }
     Card {
+        visible: !bridge.compact
         Layout.fillWidth: true
         Layout.preferredWidth: 350
         Layout.alignment: Qt.AlignTop
@@ -36,7 +45,9 @@ GridLayout {
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
         Repeater {
-            model: ["Название и запрос", "Ответ сервера", "Сверка отпечатка"]
+            model: !wizard.step && !bridge.paired
+                ? ["На сервере выберите профиль или общий доступ и создайте приглашение.", "Вставьте ссылку или найдите сервер в домашней сети и введите код.", "Для автоматического входа после перезапуска сохраните чтение постоянно."]
+                : ["Название и запрос", "Ответ сервера", "Сверка отпечатка"]
             delegate: Txt {
                 required property int index
                 required property string modelData
@@ -60,7 +71,9 @@ GridLayout {
             Txt {
                 Layout.fillWidth: true
                 color: Theme.muted
-                text: "Назовите этот компьютер, чтобы узнать его в списке устройств на сервере. Marvin подготовит открытый ключ автоматически."
+                text: bridge.compact && !bridge.paired
+                    ? "На сервере создайте приглашение для нужного профиля. Укажите имя этого ПК. После проверки сервер станет основным, прямой туннель остановится."
+                    : "Как назвать этот компьютер в списке устройств?"
             }
             Entry {
                 id: label
@@ -69,14 +82,101 @@ GridLayout {
                 Accessible.name: "Название компьютера"
                 placeholderText: "Например, Рабочий ноутбук"
                 maximumLength: 48
-                onAccepted: if (begin.enabled) begin.clicked()
+                enabled: !bridge.working
+                onAccepted: if (bridge.paired) begin.clicked(); else link.forceActiveFocus()
+            }
+            GrantRow {
+                Layout.fillWidth: true
+                grantName: "read"
+                visible: !bridge.paired
+                enabled: !bridge.working
+                description: "Для проверки связи разрешите чтение состояния и списка модулей. «Постоянно» сохранит доступ после перезапуска."
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: !bridge.paired
+                spacing: 10
+                Entry {
+                    id: link
+                    visible: !wizard.pin || !!link.text || wizard.alternative
+                    objectName: "server-invite"
+                    Layout.fillWidth: true
+                    Accessible.name: "Ссылка со страницы владельца сервера"
+                    placeholderText: "Вставьте ссылку из приглашения"
+                    maximumLength: 512
+                    echoMode: TextInput.Password
+                    passwordMaskDelay: 0
+                    enabled: !bridge.working
+                    onAccepted: if (connectLink.enabled) connectLink.clicked()
+                }
+                MarvinButton {
+                    id: connectLink
+                    visible: link.visible
+                    objectName: "server-join"
+                    text: "Подключить по ссылке"
+                    variant: "primary"
+                    enabled: wizard.canRead && !bridge.working && !!label.text.trim() && !!link.text.trim()
+                    onClicked: wizard.join(link.text.trim(), "")
+                }
+                MarvinButton {
+                    objectName: "server-discover"
+                    text: wizard.pin ? "Повторить поиск" : "Найти сервер для ввода кода"
+                    enabled: !bridge.working && !!label.text.trim()
+                    onClicked: {
+                        wizard.alternative = false
+                        wizard.join("", "")
+                    }
+                }
+                MarvinButton {
+                    text: "Вставить ссылку"
+                    variant: "link"
+                    visible: !!wizard.pin && !link.visible
+                    enabled: !bridge.working
+                    onClicked: { wizard.alternative = true; link.forceActiveFocus() }
+                }
+                Txt {
+                    Layout.fillWidth: true
+                    visible: !!wizard.pin
+                    text: "Сервер " + (bridge.catalogue.offer_host || "") + " · " + wizard.pin.slice(0, 16)
+                         + "\nСверьте эти 16 символов со страницей владельца. Если они совпадают, введите код."
+                }
+                Entry {
+                    id: code
+                    objectName: "server-code"
+                    Layout.fillWidth: true
+                    visible: !!wizard.pin
+                    enabled: !bridge.working
+                    Accessible.name: "Одноразовый код"
+                    placeholderText: "6 цифр из приглашения"
+                    maximumLength: 6
+                    validator: RegularExpressionValidator { regularExpression: /[0-9]{6}/ }
+                    echoMode: TextInput.Password
+                    passwordMaskDelay: 0
+                    onAccepted: if (confirmCode.enabled) confirmCode.clicked()
+                }
+                MarvinButton {
+                    id: confirmCode
+                    objectName: "server-join-code"
+                    text: "Совпадает, подключить"
+                    visible: !!wizard.pin
+                    enabled: wizard.canRead && !bridge.working && !!label.text.trim() && code.acceptableInput
+                    variant: "primary"
+                    onClicked: wizard.join(code.text, wizard.pin)
+                }
+                Txt {
+                    Layout.fillWidth: true
+                    visible: !!text
+                    color: bridge.catalogue.joining ? Theme.muted : Theme.amber
+                    text: bridge.catalogue.joining ? "Проверяем подключение…" : (bridge.catalogue.join_error || "")
+                }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
             }
             MarvinButton {
                 id: begin
                 objectName: "server-begin"
-                enabled: !bridge.busy && !!label.text.trim()
-                text: "Создать запрос"
-                variant: "primary"
+                enabled: !bridge.working && !!label.text.trim()
+                text: "Создать запрос для SSH"
+                variant: "link"
                 onClicked: bridge.request("server_pair_begin", {label: label.text.trim()})
             }
         }
@@ -191,7 +291,7 @@ GridLayout {
             }
             MarvinButton {
                 text: "Отмена"
-                enabled: !bridge.busy
+                enabled: !bridge.working
                 variant: "link"
                 onClicked: bridge.wizard(false)
             }

@@ -29,6 +29,16 @@ GridLayout {
         bridge.page = 0
         bridge.read(false)
     }
+    readonly property var rows: view.devices || []
+    readonly property var profiles: view.profiles || ({})
+    readonly property var owners: Object.keys(profiles)
+    readonly property string mine: rows.find(row => row.device_id === view.client_id)?.profile_id || ""
+    property string selection: ""
+    readonly property string group: selection === "all" || selection === "shared" || owners.includes(selection)
+        ? selection : mine || "all"
+    readonly property var filtered: rows.filter(row => group === "all" ||
+        (group === "shared" ? !!row.shared : row.profile_id === group))
+    readonly property var choices: ["all", "shared"].concat(owners)
     property bool removing: false
     property bool revoking: false
     columns: bridge.compact ? 1 : 2
@@ -109,8 +119,49 @@ GridLayout {
                 onClicked: shell.go("modules", "dot", 4)
             }
         }
+        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+        SectionTitle { Layout.fillWidth: true; title: "Мои устройства" }
+        Choice {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: 220
+            objectName: "server-profile"
+            Accessible.name: "Устройства семьи"
+            model: ["Все устройства", "Общие устройства"].concat(tools.owners.map(owner =>
+                (owner === tools.mine ? "Мои · " : "") + tools.profiles[owner]))
+            currentIndex: Math.max(0, tools.choices.indexOf(tools.group))
+            enabled: !bridge.working
+            onActivated: index => {
+                tools.selection = tools.choices[index]
+                if (bridge.device) tools.choose("")
+            }
+        }
+        Card {
+            Layout.fillWidth: true
+            visible: tools.group === "shared" || tools.group === "all"
+            pad: 12
+            spacing: 6
+            Txt { Layout.fillWidth: true; strong: true; text: tools.view.label || "Marvin Server" }
+            Txt {
+                Layout.fillWidth: true
+                color: tools.connected ? Theme.green : Theme.muted
+                text: "Linux · Общий · " + Theme.serverStatus(tools.view.state)
+            }
+            MarvinButton {
+                text: bridge.device ? "Открыть каталог" : "Каталог открыт"
+                enabled: !bridge.busy && !!bridge.device
+                variant: "link"
+                onClicked: tools.choose("")
+            }
+        }
+        Txt {
+            Layout.fillWidth: true
+            visible: !tools.filtered.length && tools.owners.includes(tools.group)
+            color: Theme.muted
+            text: "К профилю пока не привязаны устройства."
+        }
         Repeater {
-            model: tools.view.devices || []
+            model: tools.filtered
             delegate: Card {
                 required property var modelData
                 Layout.fillWidth: true
@@ -128,8 +179,15 @@ GridLayout {
                 }
                 Txt {
                     Layout.fillWidth: true
-                    color: tools.connected && modelData.online ? Theme.green : Theme.muted
-                    text: !tools.connected ? "Последний снимок" : modelData.online ?
+                    color: Theme.muted
+                    text: (modelData.kind === "windows" || !modelData.kind ? "Windows"
+                        : modelData.kind === "tv" ? "Android TV" : modelData.kind === "tablet" ? "Android · планшет" : "Android")
+                        + " · " + (modelData.shared ? "Общее" : tools.profiles[modelData.profile_id] || "Без профиля")
+                }
+                Txt {
+                    Layout.fillWidth: true
+                    color: bridge.viaServer && tools.connected && modelData.online ? Theme.green : Theme.muted
+                    text: !tools.connected || !bridge.viaServer ? "Последний снимок" : modelData.online ?
                         "В сети · инструментов " + modelData.tools : "Нет связи"
                 }
                 MarvinButton {

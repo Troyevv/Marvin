@@ -681,7 +681,7 @@ class RuntimePanel(QObject):
 
     @Slot(str, str, "QVariantMap")
     def serverRequest(self, ticket, operation, fields):
-        if operation not in {"server_pair_begin", "server_pair_inspect", "server_pair_confirm",
+        if operation not in {"server_pair_begin", "server_pair_quick", "server_pair_inspect", "server_pair_confirm",
                              "server_catalogue", "server_refresh", "server_forget",
                              "server_mode", "server_revoke", "server_rename"}:
             return

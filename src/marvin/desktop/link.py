@@ -11,6 +11,7 @@ from mcp.types import CallToolResult
 from marvin.core.event_schema import registration_attempt
 from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, proof, revision
 from marvin.core.metadata import LINK_HOST
+from .enroll import PrivateInvitation
 from marvin.mcp.dependencies import delivery_checks, server_command, verify_delivery
 
 
@@ -21,6 +22,7 @@ class Mismatch(Exception):
 class Link:
     def __init__(self, http, invitation, key, instance, gateway):
         self.http, self.key, self.gateway = http, key, gateway
+        self.host = http.base_url.netloc.decode() if isinstance(invitation, PrivateInvitation) else LINK_HOST
         self.server, self.device = invitation.device_id, invitation.client.device_id
         self.digest = hashlib.sha256(invitation.link_token.encode()).hexdigest()
         self.instance, self.session, self.sequence = instance, None, 0
@@ -37,7 +39,7 @@ class Link:
         body = frame.model_dump_json(exclude_none=True).encode()
         if len(body) > LIMIT:
             raise ValueError("size_limit")
-        headers = {"Host": LINK_HOST, "Accept-Encoding": "identity",
+        headers = {"Host": self.host, "Accept-Encoding": "identity",
                    "X-Marvin-Proof": self.key.sign(body).hex(), "X-Marvin-Link": proof(self.digest, body)}
         async with self.http.stream("POST", PATH, content=body, headers=headers, timeout=12) as response:
             if response.status_code == 403:

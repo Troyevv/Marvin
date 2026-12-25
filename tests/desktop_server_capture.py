@@ -38,6 +38,13 @@ def capture(output):
         if not op.startswith("server_"):
             return {}
         assert fields["panel_token"] == "a"*64
+        if op == "server_pair_quick":
+            if fields["invite"]:
+                assert fields["pin"] == "a"*64 and fields["invite"] == "012345"
+                catalogue.join_error = "Код не принят. Проверьте срок приглашения и список устройств на сервере."
+            else:
+                catalogue.offer = SimpleNamespace(host="192.168.1.25:8769", pin="a"*64)
+            catalogue.generation += 1
         if op == "server_pair_begin":
             return dict(id=client.device_id, fingerprint="SHA256:"+"z"*43, request="test")
         if op == "server_pair_inspect":
@@ -54,12 +61,13 @@ def capture(output):
             catalogue.update("connected")
         if op in ("server_mode", "server_pair_confirm"):
             catalogue.connected_mode = op == "server_pair_confirm" or fields["mode"] == "server"
+            catalogue.snapshot.profiles = {client.device_id: "Дом"}
             catalogue.snapshot.devices = [
-                dict(device_id=client.device_id, label=client.label, online=True, tools=27, last_seen=now(),
+                dict(device_id=client.device_id, label=client.label, profile_id=client.device_id, online=True, tools=27, last_seen=now(),
                      catalogue=[dict(name="marvin_get_status", title="Состояние модулей",
                                      description="Доступность модулей на этом устройстве", inputs=[],
                                      permissions=["read"], effect="read")]),
-                dict(device_id=str(uuid4()), label="Рабочий ПК", online=True, tools=35, last_seen=now())]
+                dict(device_id=str(uuid4()), label="Рабочий ПК", shared=True, online=True, tools=35, last_seen=now())]
             catalogue.update("connected")
         if op == "server_forget":
             catalogue.clear_pair()
@@ -113,7 +121,9 @@ def capture(output):
           patch("marvin.ui.panel.ipc.request", request)):
         profile = Path(tmp)
         catalogue = Catalogue(profile)
-        panel = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "a"*64)
+        access = LocalAccess()
+        access.set_grant("read", True)
+        panel = RuntimePanel(Mock(), access, profile, Mock(), Mock(), "a"*64)
         panel.timer.stop()
         window = panel.window
         try:
@@ -129,6 +139,20 @@ def capture(output):
             panel.changed.emit()
             press("connect")
             item("label").setProperty("text", client.label)
+            window.resize(1150, 830)
+            for theme in ("marvin", "covas"):
+                panel.preference("assistant", theme)
+                shot(theme + "-invite")
+                press("discover")
+                item("code").setProperty("text", "012345")
+                shot(theme + "-code")
+                press("join-code")
+                assert not item("code").property("text")
+                window.resize(470, 350)
+                item("label").forceActiveFocus()
+                shot(theme + "-code-minimum")
+                window.resize(1150, 830)
+            window.resize(1920, 1080)
             press("begin")
             panel.preference("assistant", "covas")
             shot("pair")
@@ -158,6 +182,13 @@ def capture(output):
                     panel.changed.emit()
                     wait(lambda: indicator.property("text") == label)
                 assert item("this-device").property("text") == "Это устройство"
+                assert item("profile").property("displayText") == "Мои · Дом"
+                item("profile").activated.emit(1)
+                QTest.qWait(120)
+                assert item("profile").property("displayText") == "Общие устройства"
+                shot(theme + "-shared")
+                item("profile").activated.emit(2)
+                QTest.qWait(120)
                 check_modes()
                 window.resize(470, 350)
                 QTest.qWait(240)

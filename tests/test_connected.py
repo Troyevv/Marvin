@@ -16,7 +16,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from marvin.core.link import STATUS, Frame, profile_device, proof
 from marvin.core.metadata import Invitation, fingerprint, public_key
 from marvin.core.storage import Store
-from marvin.desktop.catalogue import Catalogue
+from marvin.desktop import enroll
+from marvin.desktop.catalogue import Catalogue, Connection
 from marvin.desktop.link import Link, Mismatch
 from marvin.mcp.access import LocalAccess
 from marvin.mcp.gateway import Gateway
@@ -56,6 +57,61 @@ class Connected(unittest.IsolatedAsyncioTestCase):
                                 port=22, token="md1_"+"2"*64, link_token="sc1_"+"3"*64)
         client.inspect("192.168.1.1", invitation.model_dump_json())
         return invitation
+
+    async def test_private_invitation_rejects_external_hosts_and_unverified_discovery(self):
+        client = self.manager.catalogue
+        client.bind(self.store, self.gateway, self.manager.switch_mode)
+        url = f"marvin://pair/192.168.1.3:8769#{'a'*64}/{uuid4()}/{'b'*64}/012345"
+        offer, code = enroll.parse_link(url)
+        self.assertEqual(code, "012345")
+        for host in ("127.0.0.1", "8.8.8.8", "192.168.1.3:443", "169.254.169.254", "example.org"):
+            with self.assertRaises(ValueError):
+                enroll.parse_link(url.replace("192.168.1.3", host))
+
+        async def submit(value, pin=""):
+            cmd = SimpleNamespace(op="server_pair_quick", invite=value, pin=pin, label="Office")
+            self.assertTrue((await client.command(cmd))["joining"])
+            await client.joining
+            self.assertNotIn(code, str(client.view()))
+
+        with (patch.object(enroll, "certificate", return_value="cert") as lookup,
+              patch.object(enroll, "discover", return_value=offer),
+              patch.object(enroll, "register", side_effect=ValueError("invalid_code")) as send):
+            await submit("")
+            self.assertEqual(client.view()["offer_pin"], offer.pin)
+            await submit(code, "e"*64)
+            lookup.assert_not_awaited()
+            send.assert_not_awaited()
+            await submit(code, offer.pin)
+            send.assert_awaited_once()
+            self.assertIn("Код не принят", client.join_error)
+            self.assertFalse((client.path / "connection").exists())
+
+    async def test_private_pair_survives_lost_ack_without_resending_code(self):
+        client = self.manager.catalogue
+        client.bind(self.store, self.gateway, self.manager.switch_mode)
+        url = f"marvin://pair/192.168.1.3:8769#{'a'*64}/{uuid4()}/{'b'*64}/013845"
+        cmd = SimpleNamespace(op="server_pair_quick", invite=url, pin="", label="Office")
+        with (patch.object(enroll, "certificate", return_value="cert"),
+              patch.object(enroll, "register", side_effect=httpx.ReadTimeout("ack")) as send,
+              patch.object(client, "run")):
+            await client.command(cmd)
+            await client.joining
+            await client.task
+            send.assert_awaited_once()
+            self.assertFalse(client.join_error)
+            self.assertEqual(client.action, "check")
+            self.assertFalse(client.connected_mode)
+            self.manager.tunnel.stop.assert_not_called()
+            stored = client.load("connection", Connection)
+            self.assertIsInstance(stored.invitation, enroll.PrivateInvitation)
+            self.assertEqual(stored.invitation, send.await_args.args[1])
+            self.assertNotIn("code", stored.model_dump())
+            self.assertNotIn(stored.invitation.link_token, str(client.view()))
+            self.assertEqual(stored.invitation.client.device_id, client.device_id)
+            with self.assertRaises(ValueError):
+                await client.command(cmd)
+            await client.stop()
 
     async def test_old_profile_import_preserves_key_and_id_without_enabling_live_cutover(self):
         client = self.manager.catalogue
