@@ -17,6 +17,13 @@ from .domain import EFFECT, EFFECTS, Effect, Arguments, describe
 from .stream import Position, current
 
 
+def rejection(evidence):
+    from marvin.core.operations import X4_ERRORS
+    if isinstance(evidence, str) and evidence in X4_ERRORS | {"expired_plan", "stale_target"}:
+        return evidence
+    return "x4_refused"
+
+
 class Discover(Select):
     pass
 
@@ -71,9 +78,9 @@ ACTIONS = {
     "prepare_action": (Prepare, Status, "Prepare one effect for local owner approval. Requires operations and "
         "the named action permit. Use the current view_revision and the arguments_schema from list_actions. "
         "Same key and intent returns the original plan. TTL 300 seconds. "
-        "Conflict on key reuse, stale_target after world change. No approval or effect here."),
+        "For X4 cancel only an order with marvin=true and cancelable=true. Read control x4.ship.v1 docking first. Match station_id to x4.station.v1. Report names, codes and reason. Never infer a missing pier or change target. No approval or effect here."),
     "get_action": (Lookup, Status, "Read scoped operation, expiry in Unix seconds and authoritative receipt "
-        "when available. accepted is not applied. For needs_review only look up the receipt, never retry the effect."),
+        "when available. For X4 a verified queue receipt identifies the order, not arrival. For needs_review only look up the receipt, never retry the effect."),
 }
 
 
@@ -220,7 +227,7 @@ class Actions:
             except (ValueError, httpx.HTTPError, OSError):
                 raise ValueError("needs_review") from exc
         if receipt.status == "rejected":
-            raise ValueError("x4_refused" if plan.steps[0].precondition else "stale_target")
+            raise ValueError(rejection(receipt.evidence) if plan.steps[0].precondition else "stale_target")
         if receipt.status != "applied":
             raise ValueError("needs_review")
         return "applied"

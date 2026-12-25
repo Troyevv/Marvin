@@ -670,6 +670,279 @@
           ],
           "default": null,
           "title": "Cursor"
+        },
+        "x4": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "ships",
+                    "stations",
+                    "fleets"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "search": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Search"
+                },
+                "sector": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Sector"
+                },
+                "ship_class": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Ship Class"
+                },
+                "purpose": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Purpose"
+                },
+                "fleet_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Fleet Id"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "title": "OwnershipQuery",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "detail",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "ship_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Ship Id"
+                },
+                "station_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Station Id"
+                },
+                "destination_station_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Second owned station for supply checks with ship_id, station_id and ware_id",
+                  "title": "Destination Station Id"
+                },
+                "commander_ship_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Commander Ship Id"
+                },
+                "ware_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Ware Id"
+                },
+                "module_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[1-9][0-9]{0,19}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Module Id"
+                },
+                "module_offset": {
+                  "default": 0,
+                  "description": "stations only. Skip this many production modules, four per page.",
+                  "maximum": 508,
+                  "minimum": 0,
+                  "title": "Module Offset",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "title": "DetailQuery",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "supply",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "goals": {
+                  "description": "Priority order, one goal per destination/ware. At most four ship/goal pairs total.",
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "station_id": {
+                        "description": "Owned donor",
+                        "pattern": "^[1-9][0-9]{0,19}$",
+                        "title": "Station Id",
+                        "type": "string"
+                      },
+                      "destination_station_id": {
+                        "pattern": "^[1-9][0-9]{0,19}$",
+                        "title": "Destination Station Id",
+                        "type": "string"
+                      },
+                      "ship_ids": {
+                        "items": {
+                          "pattern": "^[1-9][0-9]{0,19}$",
+                          "type": "string"
+                        },
+                        "maxItems": 4,
+                        "minItems": 1,
+                        "title": "Ship Ids",
+                        "type": "array"
+                      },
+                      "ware_id": {
+                        "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                        "title": "Ware Id",
+                        "type": "string"
+                      },
+                      "target_stock": {
+                        "description": "Desired total units at destination, including existing stock",
+                        "exclusiveMinimum": 0,
+                        "maximum": 2147483647,
+                        "title": "Target Stock",
+                        "type": "integer"
+                      },
+                      "keep": {
+                        "default": 0,
+                        "description": "Additional unreserved units to leave at donor in this estimate",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "title": "Keep",
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "station_id",
+                      "destination_station_id",
+                      "ship_ids",
+                      "ware_id",
+                      "target_stock"
+                    ],
+                    "title": "SupplyGoal",
+                    "type": "object"
+                  },
+                  "maxItems": 4,
+                  "minItems": 1,
+                  "title": "Goals",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "goals"
+              ],
+              "title": "SupplyQuery",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X4"
         }
       },
       "required": [
@@ -759,6 +1032,107 @@
             "incomplete"
           ],
           "title": "Ambient",
+          "type": "object"
+        },
+        "BuildMaterial": {
+          "additionalProperties": false,
+          "properties": {
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "ware_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ware Name"
+            },
+            "required": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Units for the planned sequence, null if unavailable",
+              "title": "Required"
+            },
+            "stored": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Stored"
+            },
+            "incoming": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Inbound reservations, not stock",
+              "title": "Incoming"
+            },
+            "outgoing": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outgoing"
+            },
+            "shortfall": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Required minus stored, floored at zero, before reservations",
+              "title": "Shortfall"
+            }
+          },
+          "required": [
+            "ware_id"
+          ],
+          "title": "BuildMaterial",
           "type": "object"
         },
         "Capture": {
@@ -869,8 +1243,9 @@
             "buy_rule": {
               "anyOf": [
                 {
-                  "maximum": 9007199254740991,
-                  "minimum": 0,
+                  "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+                  "maximum": 2147483647,
+                  "minimum": -1,
                   "type": "integer"
                 },
                 {
@@ -883,8 +1258,9 @@
             "sell_rule": {
               "anyOf": [
                 {
-                  "maximum": 9007199254740991,
-                  "minimum": 0,
+                  "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+                  "maximum": 2147483647,
+                  "minimum": -1,
                   "type": "integer"
                 },
                 {
@@ -905,6 +1281,228 @@
             "transport"
           ],
           "title": "Cargo",
+          "type": "object"
+        },
+        "Construction": {
+          "additionalProperties": false,
+          "properties": {
+            "hull_percent": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Hull Percent"
+            },
+            "has_manager": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Has Manager"
+            },
+            "current_progress_percent": {
+              "anyOf": [
+                {
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Current build task only, not whole station",
+              "title": "Current Progress Percent"
+            },
+            "built_modules": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Built Modules"
+            },
+            "planned_modules": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Planned Modules"
+            },
+            "builder_required": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Builder Required"
+            },
+            "assigned_builders": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Assigned Builders"
+            },
+            "missing_resources": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Missing Resources"
+            },
+            "waiting_for_secondary_resources": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Waiting For Secondary Resources"
+            },
+            "blockers": {
+              "description": "Only evidenced blockers. Empty does not establish that work is running.",
+              "items": {
+                "enum": [
+                  "resources",
+                  "secondary_resources",
+                  "no_builder"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Blockers",
+              "type": "array"
+            },
+            "storage_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Build storage only. Never use as a delivery station_id.",
+              "title": "Storage Id"
+            },
+            "budget_credits": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Budget Credits"
+            },
+            "estimated_credits": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Estimated Credits"
+            },
+            "materials": {
+              "items": {
+                "$ref": "#/$defs/BuildMaterial"
+              },
+              "maxItems": 32,
+              "title": "Materials",
+              "type": "array"
+            }
+          },
+          "required": [
+            "blockers",
+            "materials"
+          ],
+          "title": "Construction",
+          "type": "object"
+        },
+        "DockCheck": {
+          "additionalProperties": false,
+          "properties": {
+            "station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "possible": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "X4 IsDockingPossible for this pair. No berth reservation or cause.",
+              "title": "Possible"
+            }
+          },
+          "required": [
+            "station_id"
+          ],
+          "title": "DockCheck",
           "type": "object"
         },
         "EntityRow": {
@@ -1150,7 +1748,7 @@
             "data": {
               "discriminator": {
                 "mapping": {
-                  "inventory.transfer.v1": "#/$defs/Transfer",
+                  "inventory.transfer.v1": "#/$defs/marvin__gaming__protocol__standard__Transfer",
                   "match.capture.v1": "#/$defs/Capture",
                   "x4.trade_event.v1": "#/$defs/TradeEvent",
                   "x4.transfer_event.v1": "#/$defs/TransferEvent"
@@ -1162,7 +1760,7 @@
                   "$ref": "#/$defs/Capture"
                 },
                 {
-                  "$ref": "#/$defs/Transfer"
+                  "$ref": "#/$defs/marvin__gaming__protocol__standard__Transfer"
                 },
                 {
                   "$ref": "#/$defs/TradeEvent"
@@ -1267,6 +1865,21 @@
         "Ingredient": {
           "additionalProperties": false,
           "properties": {
+            "shortfall": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Input units missing for the reported batch, null if unknown",
+              "title": "Shortfall"
+            },
             "available": {
               "anyOf": [
                 {
@@ -1790,57 +2403,59 @@
           "title": "Origin",
           "type": "object"
         },
-        "Page": {
+        "OwnershipPage": {
           "additionalProperties": false,
           "properties": {
-            "view": {
+            "kind": {
               "enum": [
-                "state.v1",
-                "history.v1"
+                "ships",
+                "stations",
+                "fleets"
               ],
-              "title": "View",
+              "title": "Kind",
               "type": "string"
             },
-            "origin": {
-              "$ref": "#/$defs/Origin"
+            "expected": {
+              "description": "X4 owned ships (also for fleets) or stations before filters",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Expected",
+              "type": "integer"
             },
-            "items": {
+            "loaded": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Loaded",
+              "type": "integer"
+            },
+            "complete": {
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "matched": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Matched",
+              "type": "integer"
+            },
+            "entries": {
               "items": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/MetricRow"
-                  },
-                  {
-                    "$ref": "#/$defs/EntityRow"
-                  },
-                  {
-                    "$ref": "#/$defs/EventRow"
-                  }
-                ]
+                "$ref": "#/$defs/PropertyEntry"
               },
-              "title": "Items",
+              "maxItems": 40,
+              "title": "Entries",
               "type": "array"
-            },
-            "next_cursor": {
-              "anyOf": [
-                {
-                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Next Cursor"
             }
           },
           "required": [
-            "view",
-            "origin",
-            "items",
-            "next_cursor"
+            "kind",
+            "expected",
+            "loaded",
+            "complete",
+            "matched",
+            "entries"
           ],
-          "title": "Page",
+          "title": "OwnershipPage",
           "type": "object"
         },
         "Production": {
@@ -1954,6 +2569,154 @@
             "inputs"
           ],
           "title": "Production",
+          "type": "object"
+        },
+        "PropertyEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "maxLength": 128,
+              "title": "Name",
+              "type": "string"
+            },
+            "code": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Code"
+            },
+            "sector": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sector"
+            },
+            "ship_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ship Id"
+            },
+            "station_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Station Id"
+            },
+            "ship_class": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Ship Class"
+            },
+            "purpose": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Purpose"
+            },
+            "commander_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Commander Id"
+            },
+            "fleet_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Owned fleet leader ship ID",
+              "title": "Fleet Id"
+            },
+            "fleet_name": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Fleet Name"
+            },
+            "members": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Known ships including leader",
+              "title": "Members"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "PropertyEntry",
           "type": "object"
         },
         "Region": {
@@ -2169,6 +2932,38 @@
               "title": "Storage",
               "type": "array"
             },
+            "docking": {
+              "items": {
+                "$ref": "#/$defs/DockCheck"
+              },
+              "maxItems": 4,
+              "title": "Docking",
+              "type": "array"
+            },
+            "dock_selectable": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Dock Selectable"
+            },
+            "occupied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Occupied"
+            },
             "schema_id": {
               "const": "x4.ship.v1",
               "title": "Schema Id",
@@ -2209,6 +3004,20 @@
               "default": null,
               "title": "Assignment"
             },
+            "subordinate_group": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Subordinate Group"
+            },
             "docked": {
               "anyOf": [
                 {
@@ -2234,6 +3043,19 @@
               "default": null,
               "title": "Ship Class"
             },
+            "purpose": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Purpose"
+            },
             "fleet_name": {
               "anyOf": [
                 {
@@ -2256,6 +3078,167 @@
             "pilot"
           ],
           "title": "Ship",
+          "type": "object"
+        },
+        "StatePage": {
+          "additionalProperties": false,
+          "properties": {
+            "view": {
+              "enum": [
+                "state.v1",
+                "history.v1"
+              ],
+              "title": "View",
+              "type": "string"
+            },
+            "origin": {
+              "$ref": "#/$defs/Origin"
+            },
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MetricRow"
+                  },
+                  {
+                    "$ref": "#/$defs/EntityRow"
+                  },
+                  {
+                    "$ref": "#/$defs/EventRow"
+                  }
+                ]
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Next Cursor"
+            },
+            "x4_issues": {
+              "items": {
+                "enum": [
+                  "inventory",
+                  "production",
+                  "research",
+                  "recipe",
+                  "availability",
+                  "orders",
+                  "offers",
+                  "more_stock",
+                  "more_modules",
+                  "recipe_limit",
+                  "research_limit",
+                  "read_only",
+                  "construction",
+                  "build_storage",
+                  "build_plan",
+                  "build_cargo",
+                  "build_reservations",
+                  "build_material_limit"
+                ],
+                "type": "string"
+              },
+              "title": "X4 Issues",
+              "type": "array"
+            },
+            "x4_catalog": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OwnershipPage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "x4_details": {
+              "anyOf": [
+                {
+                  "items": {
+                    "discriminator": {
+                      "mapping": {
+                        "x4.cargo.v1": "#/$defs/Cargo",
+                        "x4.production_module.v1": "#/$defs/Production",
+                        "x4.rule.v1": "#/$defs/TradeRule",
+                        "x4.ship.v1": "#/$defs/Ship",
+                        "x4.ship_order.v1": "#/$defs/marvin__gaming__protocol__x4__Order",
+                        "x4.station.v1": "#/$defs/StationDetail",
+                        "x4.station_stock.v1": "#/$defs/Stockpile",
+                        "x4.trade_offer.v1": "#/$defs/marvin__gaming__protocol__x4__Quote"
+                      },
+                      "propertyName": "schema_id"
+                    },
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Ship"
+                      },
+                      {
+                        "$ref": "#/$defs/StationDetail"
+                      },
+                      {
+                        "$ref": "#/$defs/marvin__gaming__protocol__x4__Order"
+                      },
+                      {
+                        "$ref": "#/$defs/Cargo"
+                      },
+                      {
+                        "$ref": "#/$defs/Stockpile"
+                      },
+                      {
+                        "$ref": "#/$defs/Production"
+                      },
+                      {
+                        "$ref": "#/$defs/TradeRule"
+                      },
+                      {
+                        "$ref": "#/$defs/marvin__gaming__protocol__x4__Quote"
+                      }
+                    ]
+                  },
+                  "maxItems": 128,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "X4 Details"
+            },
+            "x4_supply": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/SupplyResult"
+                  },
+                  "maxItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "X4 Supply"
+            }
+          },
+          "required": [
+            "view",
+            "origin",
+            "items",
+            "next_cursor"
+          ],
+          "title": "StatePage",
           "type": "object"
         },
         "Station": {
@@ -2335,6 +3318,97 @@
             "station_id"
           ],
           "title": "Station",
+          "type": "object"
+        },
+        "StationDetail": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "maxLength": 128,
+              "title": "Name",
+              "type": "string"
+            },
+            "sector_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sector Id"
+            },
+            "sector": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Sector"
+            },
+            "code": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Code"
+            },
+            "owned": {
+              "title": "Owned",
+              "type": "boolean"
+            },
+            "storage": {
+              "items": {
+                "$ref": "#/$defs/Hold"
+              },
+              "maxItems": 8,
+              "title": "Storage",
+              "type": "array"
+            },
+            "schema_id": {
+              "const": "x4.station.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "construction": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Construction"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Addressed stations read only. Null fields mean unknown."
+            }
+          },
+          "required": [
+            "name",
+            "owned",
+            "schema_id",
+            "station_id"
+          ],
+          "title": "StationDetail",
           "type": "object"
         },
         "Stock": {
@@ -2440,8 +3514,9 @@
             "buy_rule": {
               "anyOf": [
                 {
-                  "maximum": 9007199254740991,
-                  "minimum": 0,
+                  "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+                  "maximum": 2147483647,
+                  "minimum": -1,
                   "type": "integer"
                 },
                 {
@@ -2454,8 +3529,9 @@
             "sell_rule": {
               "anyOf": [
                 {
-                  "maximum": 9007199254740991,
-                  "minimum": 0,
+                  "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+                  "maximum": 2147483647,
+                  "minimum": -1,
                   "type": "integer"
                 },
                 {
@@ -2476,6 +3552,161 @@
             "transport"
           ],
           "title": "Stockpile",
+          "type": "object"
+        },
+        "SupplyCandidate": {
+          "additionalProperties": false,
+          "properties": {
+            "ship_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Ship Id",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unavailable",
+                    "assigned",
+                    "busy",
+                    "dock",
+                    "stock",
+                    "capacity",
+                    "exchange",
+                    "allocated",
+                    "covered"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "next_leg": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/marvin__gaming__protocol__x4__Transfer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Estimate only. Refresh control detail for this ship and both stations before prepare_action. Loading does not imply delivery. Replan after each confirmed change."
+            }
+          },
+          "required": [
+            "ship_id"
+          ],
+          "title": "SupplyCandidate",
+          "type": "object"
+        },
+        "SupplyGoal": {
+          "additionalProperties": false,
+          "properties": {
+            "station_id": {
+              "description": "Owned donor",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "destination_station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Destination Station Id",
+              "type": "string"
+            },
+            "ship_ids": {
+              "items": {
+                "pattern": "^[1-9][0-9]{0,19}$",
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "title": "Ship Ids",
+              "type": "array"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "target_stock": {
+              "description": "Desired total units at destination, including existing stock",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Target Stock",
+              "type": "integer"
+            },
+            "keep": {
+              "default": 0,
+              "description": "Additional unreserved units to leave at donor in this estimate",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Keep",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "station_id",
+            "destination_station_id",
+            "ship_ids",
+            "ware_id",
+            "target_stock"
+          ],
+          "title": "SupplyGoal",
+          "type": "object"
+        },
+        "SupplyResult": {
+          "additionalProperties": false,
+          "properties": {
+            "goal": {
+              "$ref": "#/$defs/SupplyGoal"
+            },
+            "current_stock": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current Stock"
+            },
+            "unallocated": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unallocated"
+            },
+            "candidates": {
+              "items": {
+                "$ref": "#/$defs/SupplyCandidate"
+              },
+              "maxItems": 4,
+              "title": "Candidates",
+              "type": "array"
+            }
+          },
+          "required": [
+            "goal",
+            "current_stock",
+            "unallocated",
+            "candidates"
+          ],
+          "title": "SupplyResult",
           "type": "object"
         },
         "TradeEvent": {
@@ -2581,44 +3812,38 @@
           "title": "TradeRule",
           "type": "object"
         },
-        "Transfer": {
+        "TransferArgs": {
           "additionalProperties": false,
           "properties": {
-            "schema_id": {
-              "const": "inventory.transfer.v1",
-              "title": "Schema Id",
+            "from_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "From Id",
               "type": "string"
             },
-            "item": {
-              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-              "title": "Item",
+            "to_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "To Id",
               "type": "string"
             },
-            "origin": {
+            "ware_id": {
               "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-              "title": "Origin",
-              "type": "string"
-            },
-            "destination": {
-              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
-              "title": "Destination",
+              "title": "Ware Id",
               "type": "string"
             },
             "quantity": {
               "exclusiveMinimum": 0,
-              "maximum": 9007199254740991,
+              "maximum": 2147483647,
               "title": "Quantity",
               "type": "integer"
             }
           },
           "required": [
-            "schema_id",
-            "item",
-            "origin",
-            "destination",
+            "from_id",
+            "to_id",
+            "ware_id",
             "quantity"
           ],
-          "title": "Transfer",
+          "title": "TransferArgs",
           "type": "object"
         },
         "TransferEvent": {
@@ -2794,6 +4019,46 @@
           "title": "Quote",
           "type": "object"
         },
+        "marvin__gaming__protocol__standard__Transfer": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_id": {
+              "const": "inventory.transfer.v1",
+              "title": "Schema Id",
+              "type": "string"
+            },
+            "item": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Item",
+              "type": "string"
+            },
+            "origin": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Origin",
+              "type": "string"
+            },
+            "destination": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Destination",
+              "type": "string"
+            },
+            "quantity": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Quantity",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "schema_id",
+            "item",
+            "origin",
+            "destination",
+            "quantity"
+          ],
+          "title": "Transfer",
+          "type": "object"
+        },
         "marvin__gaming__protocol__x4__Order": {
           "additionalProperties": false,
           "properties": {
@@ -2858,6 +4123,19 @@
               "default": false,
               "title": "Marvin",
               "type": "boolean"
+            },
+            "cancelable": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Verified pending Marvin order and X4 removal check passed",
+              "title": "Cancelable"
             }
           },
           "required": [
@@ -2983,6 +4261,32 @@
           ],
           "title": "Quote",
           "type": "object"
+        },
+        "marvin__gaming__protocol__x4__Transfer": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "const": "x4_queue_transfer",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "description": "Owned ship, exactly one endpoint",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "arguments": {
+              "$ref": "#/$defs/TransferArgs"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "arguments"
+          ],
+          "title": "Transfer",
+          "type": "object"
         }
       },
       "properties": {
@@ -3003,7 +4307,7 @@
           "type": "string"
         },
         "data": {
-          "$ref": "#/$defs/Page"
+          "$ref": "#/$defs/StatePage"
         },
         "meta": {
           "$ref": "#/$defs/Metadata"
@@ -3018,7 +4322,7 @@
         "data",
         "meta"
       ],
-      "title": "Result[Page]",
+      "title": "Result[StatePage]",
       "type": "object"
     },
     "example": {
@@ -3399,8 +4703,9 @@
             "buy_rule": {
               "anyOf": [
                 {
-                  "maximum": 9007199254740991,
-                  "minimum": 0,
+                  "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+                  "maximum": 2147483647,
+                  "minimum": -1,
                   "type": "integer"
                 },
                 {
@@ -3413,8 +4718,9 @@
             "sell_rule": {
               "anyOf": [
                 {
-                  "maximum": 9007199254740991,
-                  "minimum": 0,
+                  "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+                  "maximum": 2147483647,
+                  "minimum": -1,
                   "type": "integer"
                 },
                 {
@@ -3435,6 +4741,34 @@
             "transport"
           ],
           "title": "Cargo",
+          "type": "object"
+        },
+        "DockCheck": {
+          "additionalProperties": false,
+          "properties": {
+            "station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "possible": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "X4 IsDockingPossible for this pair. No berth reservation or cause.",
+              "title": "Possible"
+            }
+          },
+          "required": [
+            "station_id"
+          ],
+          "title": "DockCheck",
           "type": "object"
         },
         "EntityRow": {
@@ -3797,6 +5131,21 @@
         "Ingredient": {
           "additionalProperties": false,
           "properties": {
+            "shortfall": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Input units missing for the reported batch, null if unknown",
+              "title": "Shortfall"
+            },
             "available": {
               "anyOf": [
                 {
@@ -4699,6 +6048,38 @@
               "title": "Storage",
               "type": "array"
             },
+            "docking": {
+              "items": {
+                "$ref": "#/$defs/DockCheck"
+              },
+              "maxItems": 4,
+              "title": "Docking",
+              "type": "array"
+            },
+            "dock_selectable": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Dock Selectable"
+            },
+            "occupied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Occupied"
+            },
             "schema_id": {
               "const": "x4.ship.v1",
               "title": "Schema Id",
@@ -4739,6 +6120,20 @@
               "default": null,
               "title": "Assignment"
             },
+            "subordinate_group": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Subordinate Group"
+            },
             "docked": {
               "anyOf": [
                 {
@@ -4763,6 +6158,19 @@
               ],
               "default": null,
               "title": "Ship Class"
+            },
+            "purpose": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Purpose"
             },
             "fleet_name": {
               "anyOf": [
@@ -4970,8 +6378,9 @@
             "buy_rule": {
               "anyOf": [
                 {
-                  "maximum": 9007199254740991,
-                  "minimum": 0,
+                  "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+                  "maximum": 2147483647,
+                  "minimum": -1,
                   "type": "integer"
                 },
                 {
@@ -4984,8 +6393,9 @@
             "sell_rule": {
               "anyOf": [
                 {
-                  "maximum": 9007199254740991,
-                  "minimum": 0,
+                  "description": "Raw X4 TradeRuleID, -1 or 0 is not a named rule",
+                  "maximum": 2147483647,
+                  "minimum": -1,
                   "type": "integer"
                 },
                 {
@@ -5388,6 +6798,19 @@
               "default": false,
               "title": "Marvin",
               "type": "boolean"
+            },
+            "cancelable": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Verified pending Marvin order and X4 removal check passed",
+              "title": "Cancelable"
             }
           },
           "required": [
@@ -7919,6 +9342,2932 @@
     "example": {
       "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "operation_id": "cccccccccccccccccccccccccccccccc"
+    }
+  },
+  "marvin_gaming_x4_deliveries": {
+    "inputSchema": {
+      "properties": {
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "stream": {
+          "const": "control",
+          "default": "control",
+          "title": "Stream",
+          "type": "string"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
+        },
+        "delivery_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delivery Id"
+        },
+        "status": {
+          "default": "open",
+          "enum": [
+            "open",
+            "closed",
+            "all"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0,
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "history_offset": {
+          "default": 0,
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "History Offset",
+          "type": "integer"
+        },
+        "carrier_offset": {
+          "default": 0,
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Carrier Offset",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source_id"
+      ],
+      "title": "marvin_gaming_x4_deliveriesArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Carrier": {
+          "additionalProperties": false,
+          "properties": {
+            "ship_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Ship Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "problem": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Problem"
+            }
+          },
+          "required": [
+            "ship_id",
+            "name",
+            "problem"
+          ],
+          "title": "Carrier",
+          "type": "object"
+        },
+        "Event": {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "At",
+              "type": "integer"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "operation_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operation Id"
+            },
+            "order_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            },
+            "transfer": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Transfer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "at",
+            "message",
+            "operation_id",
+            "order_id",
+            "transfer"
+          ],
+          "title": "Event",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Origin": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "device_id": {
+              "title": "Device Id",
+              "type": "string"
+            },
+            "game_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Game Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "producer": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Producer",
+              "type": "string"
+            },
+            "stream": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Stream",
+              "type": "string"
+            },
+            "view_revision": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View Revision"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "stream_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stream Epoch"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Position"
+            },
+            "earliest": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest"
+            },
+            "earliest_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest Epoch"
+            },
+            "observed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed"
+            },
+            "committed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Committed"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "gap": {
+              "title": "Gap",
+              "type": "boolean"
+            },
+            "stale": {
+              "title": "Stale",
+              "type": "boolean"
+            },
+            "complete": {
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "actions": {
+              "items": {
+                "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              "title": "Actions",
+              "type": "array"
+            },
+            "views": {
+              "items": {
+                "enum": [
+                  "state.v1",
+                  "history.v1"
+                ],
+                "type": "string"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "device_id",
+            "game_id",
+            "source_id",
+            "kind",
+            "producer",
+            "stream",
+            "view_revision",
+            "revision",
+            "stream_epoch",
+            "position",
+            "earliest",
+            "earliest_epoch",
+            "observed",
+            "committed",
+            "status",
+            "gap",
+            "stale",
+            "complete",
+            "actions",
+            "views"
+          ],
+          "title": "Origin",
+          "type": "object"
+        },
+        "Report": {
+          "additionalProperties": false,
+          "properties": {
+            "origin": {
+              "$ref": "#/$defs/Origin"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Summary"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
+            },
+            "route": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Route"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "carriers": {
+              "items": {
+                "$ref": "#/$defs/Carrier"
+              },
+              "title": "Carriers",
+              "type": "array"
+            },
+            "stages": {
+              "items": {
+                "$ref": "#/$defs/Stage"
+              },
+              "title": "Stages",
+              "type": "array"
+            },
+            "history": {
+              "items": {
+                "$ref": "#/$defs/Event"
+              },
+              "title": "History",
+              "type": "array"
+            },
+            "next_history_offset": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next History Offset"
+            },
+            "next_carrier_offset": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Carrier Offset"
+            },
+            "dispatcher_error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Dispatcher Error"
+            }
+          },
+          "required": [
+            "origin",
+            "items"
+          ],
+          "title": "Report",
+          "type": "object"
+        },
+        "Route": {
+          "additionalProperties": false,
+          "properties": {
+            "station_id": {
+              "description": "Owned donor",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "destination_station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Destination Station Id",
+              "type": "string"
+            },
+            "ship_ids": {
+              "items": {
+                "pattern": "^[1-9][0-9]{0,19}$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Ship Ids",
+              "type": "array"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "target_stock": {
+              "description": "Desired total units at destination, including existing stock",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Target Stock",
+              "type": "integer"
+            },
+            "keep": {
+              "default": 0,
+              "description": "Additional unreserved units to leave at donor in this estimate",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Keep",
+              "type": "integer"
+            },
+            "module_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Module Id"
+            }
+          },
+          "required": [
+            "station_id",
+            "destination_station_id",
+            "ship_ids",
+            "ware_id",
+            "target_stock"
+          ],
+          "title": "Route",
+          "type": "object"
+        },
+        "Stage": {
+          "additionalProperties": false,
+          "properties": {
+            "ship_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Ship Id",
+              "type": "string"
+            },
+            "phase": {
+              "enum": [
+                "approval",
+                "sending",
+                "loading",
+                "aboard",
+                "transit",
+                "unloading"
+              ],
+              "title": "Phase",
+              "type": "string"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "order_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            },
+            "transfer": {
+              "$ref": "#/$defs/Transfer"
+            }
+          },
+          "required": [
+            "ship_id",
+            "phase",
+            "operation_id",
+            "order_id",
+            "transfer"
+          ],
+          "title": "Stage",
+          "type": "object"
+        },
+        "Summary": {
+          "additionalProperties": false,
+          "properties": {
+            "delivery_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Delivery Id",
+              "type": "string"
+            },
+            "version": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Version",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active",
+                "paused",
+                "blocked",
+                "review",
+                "completed",
+                "stopped"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "recovering": {
+              "title": "Recovering",
+              "type": "boolean"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "priority": {
+              "title": "Priority",
+              "type": "integer"
+            },
+            "donor": {
+              "title": "Donor",
+              "type": "string"
+            },
+            "destination": {
+              "title": "Destination",
+              "type": "string"
+            },
+            "ware": {
+              "title": "Ware",
+              "type": "string"
+            },
+            "station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "destination_station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Destination Station Id",
+              "type": "string"
+            },
+            "module_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Module Id"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "target_stock": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Target Stock",
+              "type": "integer"
+            },
+            "current": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current"
+            },
+            "shortfall": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Shortfall"
+            },
+            "delivered": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Delivered",
+              "type": "integer"
+            },
+            "active_ships": {
+              "title": "Active Ships",
+              "type": "integer"
+            },
+            "awaiting_approval": {
+              "title": "Awaiting Approval",
+              "type": "integer"
+            },
+            "last_event_at": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Event At"
+            }
+          },
+          "required": [
+            "delivery_id",
+            "version",
+            "state",
+            "recovering",
+            "reason",
+            "priority",
+            "donor",
+            "destination",
+            "ware",
+            "station_id",
+            "destination_station_id",
+            "module_id",
+            "ware_id",
+            "target_stock",
+            "current",
+            "shortfall",
+            "delivered",
+            "active_ships",
+            "awaiting_approval",
+            "last_event_at"
+          ],
+          "title": "Summary",
+          "type": "object"
+        },
+        "Transfer": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "const": "x4_queue_transfer",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "description": "Owned ship, exactly one endpoint",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "arguments": {
+              "$ref": "#/$defs/TransferArgs"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "arguments"
+          ],
+          "title": "Transfer",
+          "type": "object"
+        },
+        "TransferArgs": {
+          "additionalProperties": false,
+          "properties": {
+            "from_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "From Id",
+              "type": "string"
+            },
+            "to_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "To Id",
+              "type": "string"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "quantity": {
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Quantity",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "from_id",
+            "to_id",
+            "ware_id",
+            "quantity"
+          ],
+          "title": "TransferArgs",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Report"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Report]",
+      "type": "object"
+    },
+    "example": {
+      "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "marvin_gaming_x4_create_delivery": {
+    "inputSchema": {
+      "properties": {
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "stream": {
+          "const": "control",
+          "default": "control",
+          "title": "Stream",
+          "type": "string"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
+        },
+        "session": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Session",
+          "type": "string"
+        },
+        "route": {
+          "additionalProperties": false,
+          "properties": {
+            "station_id": {
+              "description": "Owned donor",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "destination_station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Destination Station Id",
+              "type": "string"
+            },
+            "ship_ids": {
+              "items": {
+                "pattern": "^[1-9][0-9]{0,19}$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Ship Ids",
+              "type": "array"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "target_stock": {
+              "description": "Desired total units at destination, including existing stock",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Target Stock",
+              "type": "integer"
+            },
+            "keep": {
+              "default": 0,
+              "description": "Additional unreserved units to leave at donor in this estimate",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Keep",
+              "type": "integer"
+            },
+            "module_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Module Id"
+            }
+          },
+          "required": [
+            "station_id",
+            "destination_station_id",
+            "ship_ids",
+            "ware_id",
+            "target_stock"
+          ],
+          "title": "Route",
+          "type": "object"
+        },
+        "priority": {
+          "default": 1,
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Idempotency Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "session",
+        "route",
+        "idempotency_key"
+      ],
+      "title": "marvin_gaming_x4_create_deliveryArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Carrier": {
+          "additionalProperties": false,
+          "properties": {
+            "ship_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Ship Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "problem": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Problem"
+            }
+          },
+          "required": [
+            "ship_id",
+            "name",
+            "problem"
+          ],
+          "title": "Carrier",
+          "type": "object"
+        },
+        "Event": {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "At",
+              "type": "integer"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "operation_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operation Id"
+            },
+            "order_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            },
+            "transfer": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Transfer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "at",
+            "message",
+            "operation_id",
+            "order_id",
+            "transfer"
+          ],
+          "title": "Event",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Origin": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "device_id": {
+              "title": "Device Id",
+              "type": "string"
+            },
+            "game_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Game Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "producer": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Producer",
+              "type": "string"
+            },
+            "stream": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Stream",
+              "type": "string"
+            },
+            "view_revision": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View Revision"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "stream_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stream Epoch"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Position"
+            },
+            "earliest": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest"
+            },
+            "earliest_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest Epoch"
+            },
+            "observed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed"
+            },
+            "committed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Committed"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "gap": {
+              "title": "Gap",
+              "type": "boolean"
+            },
+            "stale": {
+              "title": "Stale",
+              "type": "boolean"
+            },
+            "complete": {
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "actions": {
+              "items": {
+                "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              "title": "Actions",
+              "type": "array"
+            },
+            "views": {
+              "items": {
+                "enum": [
+                  "state.v1",
+                  "history.v1"
+                ],
+                "type": "string"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "device_id",
+            "game_id",
+            "source_id",
+            "kind",
+            "producer",
+            "stream",
+            "view_revision",
+            "revision",
+            "stream_epoch",
+            "position",
+            "earliest",
+            "earliest_epoch",
+            "observed",
+            "committed",
+            "status",
+            "gap",
+            "stale",
+            "complete",
+            "actions",
+            "views"
+          ],
+          "title": "Origin",
+          "type": "object"
+        },
+        "Report": {
+          "additionalProperties": false,
+          "properties": {
+            "origin": {
+              "$ref": "#/$defs/Origin"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Summary"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
+            },
+            "route": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Route"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "carriers": {
+              "items": {
+                "$ref": "#/$defs/Carrier"
+              },
+              "title": "Carriers",
+              "type": "array"
+            },
+            "stages": {
+              "items": {
+                "$ref": "#/$defs/Stage"
+              },
+              "title": "Stages",
+              "type": "array"
+            },
+            "history": {
+              "items": {
+                "$ref": "#/$defs/Event"
+              },
+              "title": "History",
+              "type": "array"
+            },
+            "next_history_offset": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next History Offset"
+            },
+            "next_carrier_offset": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Carrier Offset"
+            },
+            "dispatcher_error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Dispatcher Error"
+            }
+          },
+          "required": [
+            "origin",
+            "items"
+          ],
+          "title": "Report",
+          "type": "object"
+        },
+        "Route": {
+          "additionalProperties": false,
+          "properties": {
+            "station_id": {
+              "description": "Owned donor",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "destination_station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Destination Station Id",
+              "type": "string"
+            },
+            "ship_ids": {
+              "items": {
+                "pattern": "^[1-9][0-9]{0,19}$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Ship Ids",
+              "type": "array"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "target_stock": {
+              "description": "Desired total units at destination, including existing stock",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Target Stock",
+              "type": "integer"
+            },
+            "keep": {
+              "default": 0,
+              "description": "Additional unreserved units to leave at donor in this estimate",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Keep",
+              "type": "integer"
+            },
+            "module_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Module Id"
+            }
+          },
+          "required": [
+            "station_id",
+            "destination_station_id",
+            "ship_ids",
+            "ware_id",
+            "target_stock"
+          ],
+          "title": "Route",
+          "type": "object"
+        },
+        "Stage": {
+          "additionalProperties": false,
+          "properties": {
+            "ship_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Ship Id",
+              "type": "string"
+            },
+            "phase": {
+              "enum": [
+                "approval",
+                "sending",
+                "loading",
+                "aboard",
+                "transit",
+                "unloading"
+              ],
+              "title": "Phase",
+              "type": "string"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "order_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            },
+            "transfer": {
+              "$ref": "#/$defs/Transfer"
+            }
+          },
+          "required": [
+            "ship_id",
+            "phase",
+            "operation_id",
+            "order_id",
+            "transfer"
+          ],
+          "title": "Stage",
+          "type": "object"
+        },
+        "Summary": {
+          "additionalProperties": false,
+          "properties": {
+            "delivery_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Delivery Id",
+              "type": "string"
+            },
+            "version": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Version",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active",
+                "paused",
+                "blocked",
+                "review",
+                "completed",
+                "stopped"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "recovering": {
+              "title": "Recovering",
+              "type": "boolean"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "priority": {
+              "title": "Priority",
+              "type": "integer"
+            },
+            "donor": {
+              "title": "Donor",
+              "type": "string"
+            },
+            "destination": {
+              "title": "Destination",
+              "type": "string"
+            },
+            "ware": {
+              "title": "Ware",
+              "type": "string"
+            },
+            "station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "destination_station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Destination Station Id",
+              "type": "string"
+            },
+            "module_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Module Id"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "target_stock": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Target Stock",
+              "type": "integer"
+            },
+            "current": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current"
+            },
+            "shortfall": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Shortfall"
+            },
+            "delivered": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Delivered",
+              "type": "integer"
+            },
+            "active_ships": {
+              "title": "Active Ships",
+              "type": "integer"
+            },
+            "awaiting_approval": {
+              "title": "Awaiting Approval",
+              "type": "integer"
+            },
+            "last_event_at": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Event At"
+            }
+          },
+          "required": [
+            "delivery_id",
+            "version",
+            "state",
+            "recovering",
+            "reason",
+            "priority",
+            "donor",
+            "destination",
+            "ware",
+            "station_id",
+            "destination_station_id",
+            "module_id",
+            "ware_id",
+            "target_stock",
+            "current",
+            "shortfall",
+            "delivered",
+            "active_ships",
+            "awaiting_approval",
+            "last_event_at"
+          ],
+          "title": "Summary",
+          "type": "object"
+        },
+        "Transfer": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "const": "x4_queue_transfer",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "description": "Owned ship, exactly one endpoint",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "arguments": {
+              "$ref": "#/$defs/TransferArgs"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "arguments"
+          ],
+          "title": "Transfer",
+          "type": "object"
+        },
+        "TransferArgs": {
+          "additionalProperties": false,
+          "properties": {
+            "from_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "From Id",
+              "type": "string"
+            },
+            "to_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "To Id",
+              "type": "string"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "quantity": {
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Quantity",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "from_id",
+            "to_id",
+            "ware_id",
+            "quantity"
+          ],
+          "title": "TransferArgs",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Report"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Report]",
+      "type": "object"
+    },
+    "example": {
+      "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "session": "game",
+      "idempotency_key": "demo",
+      "priority": 2,
+      "route": {
+        "station_id": "10",
+        "destination_station_id": "11",
+        "ship_ids": [
+          "41",
+          "42"
+        ],
+        "ware_id": "ore",
+        "keep": 2,
+        "target_stock": 12
+      }
+    }
+  },
+  "marvin_gaming_x4_manage_delivery": {
+    "inputSchema": {
+      "properties": {
+        "source_id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "stream": {
+          "const": "control",
+          "default": "control",
+          "title": "Stream",
+          "type": "string"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
+        },
+        "session": {
+          "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+          "title": "Session",
+          "type": "string"
+        },
+        "delivery_id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Delivery Id",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Version",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "pause",
+            "resume",
+            "stop"
+          ],
+          "title": "Action",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "session",
+        "delivery_id",
+        "version",
+        "action"
+      ],
+      "title": "marvin_gaming_x4_manage_deliveryArguments",
+      "type": "object",
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$defs": {
+        "Carrier": {
+          "additionalProperties": false,
+          "properties": {
+            "ship_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Ship Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "problem": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Problem"
+            }
+          },
+          "required": [
+            "ship_id",
+            "name",
+            "problem"
+          ],
+          "title": "Carrier",
+          "type": "object"
+        },
+        "Event": {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "At",
+              "type": "integer"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "operation_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operation Id"
+            },
+            "order_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            },
+            "transfer": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Transfer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "at",
+            "message",
+            "operation_id",
+            "order_id",
+            "transfer"
+          ],
+          "title": "Event",
+          "type": "object"
+        },
+        "Metadata": {
+          "properties": {
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "source_time": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Time"
+            },
+            "observed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            },
+            "generated_at": {
+              "title": "Generated At",
+              "type": "string"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "completeness": {
+              "enum": [
+                "complete",
+                "partial"
+              ],
+              "title": "Completeness",
+              "type": "string"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Limitations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "source",
+            "source_time",
+            "observed_at",
+            "generated_at",
+            "revision",
+            "completeness",
+            "limitations"
+          ],
+          "title": "Metadata",
+          "type": "object"
+        },
+        "Origin": {
+          "additionalProperties": false,
+          "properties": {
+            "campaign": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            },
+            "branch": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session"
+            },
+            "device_id": {
+              "title": "Device Id",
+              "type": "string"
+            },
+            "game_id": {
+              "pattern": "^[a-zA-Z0-9_.:-]{1,128}$",
+              "title": "Game Id",
+              "type": "string"
+            },
+            "source_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Source Id",
+              "type": "string"
+            },
+            "kind": {
+              "title": "Kind",
+              "type": "string"
+            },
+            "producer": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Producer",
+              "type": "string"
+            },
+            "stream": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Stream",
+              "type": "string"
+            },
+            "view_revision": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View Revision"
+            },
+            "revision": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            },
+            "stream_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stream Epoch"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Position"
+            },
+            "earliest": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest"
+            },
+            "earliest_epoch": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Earliest Epoch"
+            },
+            "observed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed"
+            },
+            "committed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Committed"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "gap": {
+              "title": "Gap",
+              "type": "boolean"
+            },
+            "stale": {
+              "title": "Stale",
+              "type": "boolean"
+            },
+            "complete": {
+              "title": "Complete",
+              "type": "boolean"
+            },
+            "actions": {
+              "items": {
+                "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+                "type": "string"
+              },
+              "title": "Actions",
+              "type": "array"
+            },
+            "views": {
+              "items": {
+                "enum": [
+                  "state.v1",
+                  "history.v1"
+                ],
+                "type": "string"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "campaign",
+            "branch",
+            "session",
+            "device_id",
+            "game_id",
+            "source_id",
+            "kind",
+            "producer",
+            "stream",
+            "view_revision",
+            "revision",
+            "stream_epoch",
+            "position",
+            "earliest",
+            "earliest_epoch",
+            "observed",
+            "committed",
+            "status",
+            "gap",
+            "stale",
+            "complete",
+            "actions",
+            "views"
+          ],
+          "title": "Origin",
+          "type": "object"
+        },
+        "Report": {
+          "additionalProperties": false,
+          "properties": {
+            "origin": {
+              "$ref": "#/$defs/Origin"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Summary"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "next_offset": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Offset"
+            },
+            "route": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Route"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "carriers": {
+              "items": {
+                "$ref": "#/$defs/Carrier"
+              },
+              "title": "Carriers",
+              "type": "array"
+            },
+            "stages": {
+              "items": {
+                "$ref": "#/$defs/Stage"
+              },
+              "title": "Stages",
+              "type": "array"
+            },
+            "history": {
+              "items": {
+                "$ref": "#/$defs/Event"
+              },
+              "title": "History",
+              "type": "array"
+            },
+            "next_history_offset": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next History Offset"
+            },
+            "next_carrier_offset": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Next Carrier Offset"
+            },
+            "dispatcher_error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Dispatcher Error"
+            }
+          },
+          "required": [
+            "origin",
+            "items"
+          ],
+          "title": "Report",
+          "type": "object"
+        },
+        "Route": {
+          "additionalProperties": false,
+          "properties": {
+            "station_id": {
+              "description": "Owned donor",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "destination_station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Destination Station Id",
+              "type": "string"
+            },
+            "ship_ids": {
+              "items": {
+                "pattern": "^[1-9][0-9]{0,19}$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Ship Ids",
+              "type": "array"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "target_stock": {
+              "description": "Desired total units at destination, including existing stock",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Target Stock",
+              "type": "integer"
+            },
+            "keep": {
+              "default": 0,
+              "description": "Additional unreserved units to leave at donor in this estimate",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Keep",
+              "type": "integer"
+            },
+            "module_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Module Id"
+            }
+          },
+          "required": [
+            "station_id",
+            "destination_station_id",
+            "ship_ids",
+            "ware_id",
+            "target_stock"
+          ],
+          "title": "Route",
+          "type": "object"
+        },
+        "Stage": {
+          "additionalProperties": false,
+          "properties": {
+            "ship_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Ship Id",
+              "type": "string"
+            },
+            "phase": {
+              "enum": [
+                "approval",
+                "sending",
+                "loading",
+                "aboard",
+                "transit",
+                "unloading"
+              ],
+              "title": "Phase",
+              "type": "string"
+            },
+            "operation_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Operation Id",
+              "type": "string"
+            },
+            "order_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order Id"
+            },
+            "transfer": {
+              "$ref": "#/$defs/Transfer"
+            }
+          },
+          "required": [
+            "ship_id",
+            "phase",
+            "operation_id",
+            "order_id",
+            "transfer"
+          ],
+          "title": "Stage",
+          "type": "object"
+        },
+        "Summary": {
+          "additionalProperties": false,
+          "properties": {
+            "delivery_id": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Delivery Id",
+              "type": "string"
+            },
+            "version": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Version",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active",
+                "paused",
+                "blocked",
+                "review",
+                "completed",
+                "stopped"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "recovering": {
+              "title": "Recovering",
+              "type": "boolean"
+            },
+            "reason": {
+              "title": "Reason",
+              "type": "string"
+            },
+            "priority": {
+              "title": "Priority",
+              "type": "integer"
+            },
+            "donor": {
+              "title": "Donor",
+              "type": "string"
+            },
+            "destination": {
+              "title": "Destination",
+              "type": "string"
+            },
+            "ware": {
+              "title": "Ware",
+              "type": "string"
+            },
+            "station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Station Id",
+              "type": "string"
+            },
+            "destination_station_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Destination Station Id",
+              "type": "string"
+            },
+            "module_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Module Id"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "target_stock": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Target Stock",
+              "type": "integer"
+            },
+            "current": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current"
+            },
+            "shortfall": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Shortfall"
+            },
+            "delivered": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "title": "Delivered",
+              "type": "integer"
+            },
+            "active_ships": {
+              "title": "Active Ships",
+              "type": "integer"
+            },
+            "awaiting_approval": {
+              "title": "Awaiting Approval",
+              "type": "integer"
+            },
+            "last_event_at": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Event At"
+            }
+          },
+          "required": [
+            "delivery_id",
+            "version",
+            "state",
+            "recovering",
+            "reason",
+            "priority",
+            "donor",
+            "destination",
+            "ware",
+            "station_id",
+            "destination_station_id",
+            "module_id",
+            "ware_id",
+            "target_stock",
+            "current",
+            "shortfall",
+            "delivered",
+            "active_ships",
+            "awaiting_approval",
+            "last_event_at"
+          ],
+          "title": "Summary",
+          "type": "object"
+        },
+        "Transfer": {
+          "additionalProperties": false,
+          "properties": {
+            "effect": {
+              "const": "x4_queue_transfer",
+              "title": "Effect",
+              "type": "string"
+            },
+            "subject": {
+              "description": "Owned ship, exactly one endpoint",
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "Subject",
+              "type": "string"
+            },
+            "arguments": {
+              "$ref": "#/$defs/TransferArgs"
+            }
+          },
+          "required": [
+            "effect",
+            "subject",
+            "arguments"
+          ],
+          "title": "Transfer",
+          "type": "object"
+        },
+        "TransferArgs": {
+          "additionalProperties": false,
+          "properties": {
+            "from_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "From Id",
+              "type": "string"
+            },
+            "to_id": {
+              "pattern": "^[1-9][0-9]{0,19}$",
+              "title": "To Id",
+              "type": "string"
+            },
+            "ware_id": {
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+              "title": "Ware Id",
+              "type": "string"
+            },
+            "quantity": {
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Quantity",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "from_id",
+            "to_id",
+            "ware_id",
+            "quantity"
+          ],
+          "title": "TransferArgs",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "schema_version": {
+          "const": "1",
+          "default": "1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        },
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "title": "Status",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Report"
+        },
+        "meta": {
+          "$ref": "#/$defs/Metadata"
+        },
+        "error": {
+          "default": null,
+          "title": "Error",
+          "type": "null"
+        }
+      },
+      "required": [
+        "data",
+        "meta"
+      ],
+      "title": "Result[Report]",
+      "type": "object"
+    },
+    "example": {
+      "source_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "session": "game",
+      "delivery_id": "dddddddddddddddddddddddddddddddd",
+      "version": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "action": "pause"
     }
   }
 }
