@@ -1,0 +1,16 @@
+// Android Build Tools 35 embed an unescaped Windows path in the generated Java
+// header. A path segment beginning with lowercase u can break javac parsing.
+// Remove only that informational line. Never change generated code.
+allprojects {
+    tasks.configureEach { task ->
+        if (task.name.startsWith("compile") && task.name.endsWith("Aidl")) {
+            task.doLast {
+                task.outputs.files.asFileTree.matching { include "**/dev/marvin/module/*.java" }.each { source ->
+                    String original = source.getText("UTF-8")
+                    String clean = original.replaceFirst(/(?m)^ \* Using: .*$/, " * Android AIDL")
+                    if (clean != original) source.setText(clean, "UTF-8")
+                }
+            }
+        }
+    }
+}

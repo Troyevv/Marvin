@@ -100,6 +100,9 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
 
         tool = "android_ext_sensors_available_sensors"
         self.assertNotIn(tool, session.tools)
+        await click("Ноутбук")
+        await click("Показать как ноутбук")
+        await click("Готово")
         await snapshot("marvin-home")
         await click("Модули")
         await click("Доступ к системе", "content-desc")
@@ -138,6 +141,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             await asyncio.to_thread(adb, "shell", "wm", "size", "reset")
 
     async def test_real_android(self):
+        self.rows[1] = self.rows[1].model_copy(update={"label": "Ноутбук"})
         devices = self.app.gateway.devices
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         file, pin = private_link.identity(root, IPv4Address("10.0.2.2"))

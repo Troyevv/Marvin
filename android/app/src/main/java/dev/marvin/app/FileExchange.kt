@@ -20,9 +20,6 @@ internal fun FileExchange(files: Transfers, peers: List<Peer>, page: Int) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) files.select(uri)
     }
-    if (page == 2 && state.message.isEmpty()) {
-        Text("Активных передач нет", Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
     if (!state.busy && (page == 0 || page == 2)) {
         Button(onClick = { picker.launch(arrayOf("*/*")) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp).heightIn(min = 52.dp)) {

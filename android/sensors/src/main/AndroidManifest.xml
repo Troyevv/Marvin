@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Marvin · Датчики" android:allowBackup="false">
+    <application android:label="Marvin · Датчики" android:allowBackup="false" android:icon="@drawable/ic_pulse" android:dataExtractionRules="@xml/data_rules">
         <service android:name=".Sensors" android:exported="true"
             android:permission="${host}.permission.READ_MODULE">
             <intent-filter>

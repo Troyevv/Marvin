@@ -26,10 +26,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val brand = FontFamily(Font(R.font.manrope))
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val brand = FontFamily(Font(R.font.manrope, weight = FontWeight.Bold,
+    variationSettings = FontVariation.Settings(FontVariation.weight(680))))
 private val mint = Color(0xff9ae5ac)
 private val tabs = listOf("Обзор" to R.drawable.ic_house, "Модули" to R.drawable.ic_stack,
     "Задачи" to R.drawable.ic_check_square, "Настройки" to R.drawable.ic_gear_six)
@@ -67,7 +71,8 @@ internal fun Tile(icon: Int, title: String, detail: String, online: Boolean = fa
             Icon(painterResource(icon), null, Modifier.size(33.dp), tint = c.primary)
         }
         Column(Modifier.weight(1f)) {
-            Text(title, fontFamily = brand, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 23.sp)
+            Text(title, fontFamily = brand, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 23.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (online) Light()
                 Text(detail, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -116,14 +121,14 @@ private fun Banner(amber: Boolean, state: Live, profile: String, open: () -> Uni
                     Text(profile.take(1).uppercase(), fontSize = 19.sp)
                 }
             }
-            Spacer(Modifier.height(9.dp))
+            Spacer(Modifier.height(if (width < 365.dp) 1.dp else 7.dp))
             Heading("Мой дом", true)
-            Row(Modifier.fillMaxWidth(.65f).background(c.background.copy(.64f), RoundedCornerShape(6.dp)),
+            Row(Modifier.widthIn(max = width * .62f),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (state.online) Light()
                 Text(state.status, color = c.onSurfaceVariant)
             }
-            Spacer(Modifier.height(46.dp))
+            Spacer(Modifier.height(34.dp))
         }
     }
 }
@@ -136,6 +141,8 @@ private fun DeviceList(state: Live, profile: String, wide: Boolean) {
     var chosen by remember { mutableStateOf<String?>(null) }
     val c = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val prefs = context.prefs()
+    var laptops by remember { mutableStateOf(prefs.getStringSet("laptops", emptySet()).orEmpty()) }
     val group = filter?.takeIf { it in groups || it == "Общее" }
     val server = Peer("Marvin Server", "Общее", state.online, false, "server", false, "server", null)
     val rows = state.peers + server
@@ -143,7 +150,8 @@ private fun DeviceList(state: Live, profile: String, wide: Boolean) {
         Heading("Устройства")
         Spacer(Modifier.weight(1f))
         Box {
-            OutlinedButton(onClick = { menu = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            OutlinedButton(onClick = { menu = true }, contentPadding = PaddingValues(horizontal = 12.dp),
+                border = BorderStroke(1.dp, c.primary.copy(.45f))) {
                 Text(group ?: "Все")
                 Icon(painterResource(R.drawable.ic_caret_down), null, Modifier.padding(start = 6.dp).size(16.dp))
             }
@@ -175,7 +183,7 @@ private fun DeviceList(state: Live, profile: String, wide: Boolean) {
                     "phone" -> R.drawable.ic_device_mobile
                     "tablet" -> R.drawable.ic_device_tablet
                     "tv" -> R.drawable.ic_television
-                    "laptop" -> R.drawable.ic_laptop
+                    "windows" -> if (peer.id in laptops) R.drawable.ic_laptop else R.drawable.ic_desktop
                     else -> R.drawable.ic_desktop
                 }
                 val status = when {
@@ -208,6 +216,18 @@ private fun DeviceList(state: Live, profile: String, wide: Boolean) {
                 Text(if (peer.online) "В сети" else "Нет связи")
                 if (peer == server) Text(context.prefs().getString("host", "").orEmpty())
                 else {
+                    if (peer.kind == "windows") {
+                        val laptop = peer.id in laptops
+                        OutlinedButton(onClick = {
+                            laptops = if (laptop) laptops - peer.id else laptops + peer.id
+                            prefs.edit().putStringSet("laptops", laptops).apply()
+                        }) {
+                            Icon(painterResource(if (laptop) R.drawable.ic_desktop else R.drawable.ic_laptop),
+                                null, Modifier.size(24.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (laptop) "Показать как ПК" else "Показать как ноутбук")
+                        }
+                    }
                     peer.toolCount?.let { Text("Инструментов MCP · $it") }
                     if (peer.online) Text(if (peer.files) "Обмен файлами доступен" else "Обмен файлами недоступен")
                 }
@@ -247,7 +267,11 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
                             }
                             2 -> {
                                 Heading("Передача файлов")
-                                if (files == null) Text(when {
+                                if (files != null) {
+                                    val task by files.state.collectAsState()
+                                    if (task.message.isEmpty()) Text("Активных передач нет", Modifier.padding(top = 12.dp),
+                                        color = c.onSurfaceVariant)
+                                } else Text(when {
                                     !filesOn -> "Включите передачу файлов в разделе «Модули»."
                                     !state.online -> state.status
                                     else -> "Обмен файлами недоступен на сервере."
