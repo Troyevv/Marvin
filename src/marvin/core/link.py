@@ -12,6 +12,7 @@ from pydantic import Field
 
 from .config import Model
 from .metadata import DeviceID, Digest, Label
+from .rich_response import RichResponse
 
 PATH = "/v1/link"
 LIMIT = 8 * 1024 * 1024
@@ -49,6 +50,31 @@ class Measurement(Model):
     network: Literal["wifi", "mobile", "vpn", "other", "offline"] | None = None
 
 
+class ReaderCard(Model):
+    category: Literal["calendar", "system", "projects", "edgpt", "news", "tasks", "recommendations", "steam", "server"]
+    title: str = Field(min_length=1, max_length=100)
+    text: str = Field(min_length=1, max_length=650)
+    provenance: str = Field(min_length=1, max_length=100)
+    severity: Literal["info", "warning", "critical"]
+    availability: Literal["available", "last_known", "unavailable"]
+    observed: float | None = Field(default=None, ge=0, le=253402300799)
+    expires: float | None = Field(default=None, ge=0, le=253402300799)
+    rich_response: RichResponse | None = None
+
+
+class Edition(Model):
+    briefing_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    generated: float = Field(ge=0, le=253402300799)
+    valid_until: float = Field(ge=0, le=253402300799)
+    cards: list[ReaderCard] = Field(min_length=1, max_length=9)
+
+
+class Publication(Model):
+    generation: int = Field(ge=0)
+    profile_id: DeviceID
+    edition: Edition | None = None
+
+
 class Frame(Model):
     version: Literal[1, 2] = 2
     server: DeviceID
@@ -60,6 +86,9 @@ class Frame(Model):
     action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close", "heartbeat", "files"]
     label: Label | None = None
     revision: Digest | None = None
+    briefing_reader: bool | None = None
+    known_briefing: Digest | None = None
+    publication: Publication | None = None
     measurement_generation: int | None = Field(None, ge=0)
     measurement: Measurement | None = None
     withdraw_measurements: bool | None = None

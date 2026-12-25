@@ -30,6 +30,7 @@ internal class Channel(private val context: Context) {
     private var fileSequence = 0
     @Volatile private var session = ""
     private var revision = ""
+    private var briefing = ReaderState()
     private var measurements = false
     private var generation = 0L
     private var minute = -1L
@@ -83,6 +84,10 @@ internal class Channel(private val context: Context) {
         if (session.isNotEmpty()) frame.put("session", session)
         if (action == "check" || changed) frame.put("tools", tools).put("revision", revision)
         if (action == "poll") frame.put("revision", revision).put("known_catalogues", known)
+        if (action == "poll" && briefing.supported) {
+            frame.put("briefing_reader", true)
+            briefing.revision?.let { frame.put("known_briefing", it) }
+        }
         if (action == "poll" && measurements) {
             frame.put("measurement_generation", generation)
             if (minute != sent && prefs.getBoolean(SYSTEM, true)) {
@@ -203,9 +208,10 @@ internal class Channel(private val context: Context) {
         return exchange("files", data).getJSONObject("transfer")
     }
 
-    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?) -> Unit) {
+    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState) -> Unit) {
         val hello = exchange("open")
         check(hello.getBoolean("addressed"))
+        briefing = ReaderState(supported = hello.optInt("profile_briefing") == 1)
         measurements = hello.optInt("measurements") == 1
         val supportsFiles = hello.optInt("file_transfer") == 1
         catalogue()
@@ -227,6 +233,14 @@ internal class Channel(private val context: Context) {
             }
             val rows = reply.getJSONArray("devices")
             val owners = reply.getJSONObject("profiles")
+            if (briefing.supported) {
+                val info = reply.optJSONObject("briefing")
+                val profile = info?.takeUnless { it.isNull("profile_id") }?.getString("profile_id")
+                val revision = info?.takeUnless { it.isNull("revision") }?.getString("revision")
+                val edition = if (profile == null || revision == null) null else info.optJSONObject("edition")
+                    ?: briefing.edition?.takeIf { profile == briefing.profile && revision == briefing.revision }
+                briefing = ReaderState(true, profile, if (edition == null) null else revision, edition)
+            }
             known.keys().asSequence().toList().forEach { known.remove(it) }
             val peers = (0 until rows.length()).map {
                 val row = rows.getJSONObject(it)
@@ -238,7 +252,7 @@ internal class Channel(private val context: Context) {
                     metrics.optJSONObject(peer))
             }
             update(peers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"),
-                metrics.optJSONObject(target.server))
+                metrics.optJSONObject(target.server), briefing)
         }
         exchange("close")
     }

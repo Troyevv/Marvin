@@ -72,6 +72,9 @@ jobs:
           path: |
             marvin-home.png
             marvin-measurements.png
+            marvin-reader.png
+            covas-reader.png
+            file-receive.png
             android-modules.png
             covas-home.png
             covas-narrow.png

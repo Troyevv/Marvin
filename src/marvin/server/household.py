@@ -8,7 +8,7 @@ from pydantic import Field
 from marvin.core.config import Model
 from marvin.core.metadata import DeviceID, Digest, Label
 from marvin.core.storage import audit
-from . import measurements
+from . import editions, measurements
 
 
 class Assignment(Model):
@@ -64,6 +64,7 @@ def change(db, generation, credentials, action, target, value):
         raise ValueError("invalid_argument")
     for device, entry in previous.items():
         if current.assignments.get(device) != entry:
+            editions.detach(db, device, entry.owner)
             measurements.discard(db, device)
     current.generation += 1
     checked = Household.model_validate(current.model_dump())

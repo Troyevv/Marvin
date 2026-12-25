@@ -82,7 +82,8 @@ internal fun Measurements(view: JSONObject) {
         Text("7 дней назад", style = MaterialTheme.typography.labelSmall)
         Text("Сейчас", style = MaterialTheme.typography.labelSmall)
     }
-    Text("От " + value(field, values.filterNotNull().min()) + " до " + value(field, maximum) +
-        " · последний замер каждых 6 ч. Пробелы означают отсутствие данных.",
+    val minimum = values.filterNotNull().min()
+    val range = if (minimum == maximum) value(field, maximum) else "От " + value(field, minimum) + " до " + value(field, maximum)
+    Text(range + " · последний замер каждых 6 ч. Пробелы означают отсутствие данных.",
         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
 }

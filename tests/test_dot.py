@@ -94,6 +94,10 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(receipt["briefing_id"], "both")
         latest = await self.call("dot_get_latest_briefing", include_steam=True)
         self.assertEqual([c["category"] for c in latest["report"]["cards"]], ["steam", "server"])
+        shared = await self.mcp.share_edition()
+        self.assertEqual(shared.briefing_id, "both")
+        self.assertEqual([c.category for c in shared.cards], ["steam", "server"])
+        self.assertNotIn("source_revision", shared.model_dump_json())
         for name in ("dot_get_context", "dot_get_latest_briefing"):
             with delivery_checks() as checks:
                 result = await self.call(name, include_steam=True)
@@ -109,6 +113,22 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
                     await verify_delivery(checks)
                 steam.briefing_access.return_value["revision"] = "a" * 64
         self.assertNotIn("steam", await self.call("dot_get_context", include_steam=False))
+
+    async def test_profile_reader_respects_local_categories_and_grants(self):
+        self.access.configure({"dot_read", "dot_publish", "dot_briefing_read"})
+        self.dot.configure({"allowed": ["system", "tasks"], "categories": ["system"]})
+        now = datetime.now(UTC)
+        report = Report(version=1, briefing_id="morning", generated_at=now, valid_until=now + timedelta(hours=2),
+                        timezone="UTC", cards=[dict(title=name, text="Measured", category=name, provenance="local",
+                                                   observed_at=now) for name in ("system", "tasks")])
+        self.dot.publish(report, lambda: None)
+        edition = await self.mcp.share_edition()
+        self.assertEqual([c.category for c in edition.cards], ["system"])
+        self.dot.configure({"allowed": ["tasks"]})
+        self.assertIsNone(await self.mcp.share_edition())
+        self.access.set_grant("dot_briefing_read", False)
+        with self.assertRaisesRegex(ValueError, "permission_denied"):
+            await self.mcp.share_edition()
 
     async def test_server_facts_belong_to_one_edition(self):
         from marvin.core.server_watch import EditionFacts, Facts, Reading
