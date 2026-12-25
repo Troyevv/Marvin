@@ -102,6 +102,7 @@ def administration(*, admin=False, workflows=False):
         lines.append("MARVIN_UNIFIED_SHELL=1")
         if address := read("mobile-network"):
             lines.append("MARVIN_MOBILE_ADDRESS=" + address.split("/")[0])
+            lines.append("MARVIN_DEVICE_NETWORK=" + address)
     if workflows or read("provisioned"):
         lines.append(f"MARVIN_WORKFLOWS_DIRECTORY={DATA}/workflow-settings")
     managed(CONFIG / "administration.env", "".join(line + "\n" for line in lines))

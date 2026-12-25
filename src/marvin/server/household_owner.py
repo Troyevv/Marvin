@@ -5,7 +5,7 @@ import secrets
 
 from starlette.responses import RedirectResponse
 
-from . import household
+from . import enrollment, household
 
 
 def panel(owner, token, fields, path):
@@ -19,14 +19,33 @@ def panel(owner, token, fields, path):
     roster = devices.roster(family)
     ids = {row["device_id"] for row in roster}
     credentials = {row.device_id: row.digest for row in devices.clients() if row.device_id in ids} if ids else {}
-    state = (path, family.generation, credentials)
+    link = devices.private_link
+    network = devices.private_network
+    ticket = link.ticket if link else None
+    state = (path, family.generation, credentials, ticket.invitation if ticket else None,
+             bool(network and network.enabled))
     if fields is not None:
         if (set(fields) != {"challenge", "action", "target", "value"}
                 or challenges.pop(fields["challenge"], None) != state):
             raise ValueError("permission_denied")
         try:
-            devices.store.run(household.change, family.generation, credentials,
-                              fields["action"], fields["target"], fields["value"])
+            action, target, value = fields["action"], fields["target"], fields["value"]
+            if action == "enable" and network and not network.enabled:
+                network.set_enabled(True)
+            elif action == "disable" and network and network.enabled:
+                network.set_enabled(False)
+            elif action == "offer" and link and (value in family.profiles or value == "shared"):
+                link.offer(value)
+            elif action == "cancel" and link:
+                link.ticket = None
+            elif action == "forget" and target in credentials:
+                devices.store.run(enrollment.forget, target, credentials[target])
+                devices.sessions.pop(target, None)
+                devices.watch.closed(target, True)
+            else:
+                devices.store.run(household.change, family.generation, credentials, action, target, value)
+                if link and action == "remove" and ticket and ticket.group == target:
+                    link.ticket = None
         except ValueError as exc:
             message = {"duplicate_name": "Такое имя уже есть. Выберите другое.",
                        "profile_in_use": "Сначала перенесите устройства этого профиля.",
@@ -67,6 +86,10 @@ def panel(owner, token, fields, path):
     if len(family.profiles) < 32:
         controls = form("create", "", name_field(), "Добавить профиль", "primary")
         body += f"<details><summary>Новый профиль</summary>{controls}</details>" if family.profiles else controls
+    empty = '<input type="hidden" name="value" value="">'
+    if network or link:
+        body += invitations(link, network, family, form, empty)
+    removable = {row.device_id for row in devices.enrolled() if credentials.get(row.device_id) == row.digest}
     body += '<h2>Устройства</h2><p><b>Marvin Server</b> · общий для всех</p>'
     if not roster:
         body += "<p>К серверу пока не привязаны другие устройства.</p>"
@@ -79,5 +102,45 @@ def panel(owner, token, fields, path):
         body += f"""<section style="border-top:1px solid #c8dbd8;margin-top:18px;padding-top:12px">
         <b>{escape(row['label'])}</b> · {status}<br><small>{row['device_id']}</small>"""
         controls = f'<label>Кто пользуется<select style="width:100%" name="value">{options}</select></label>'
-        body += form("assign", row["device_id"], controls, "Сохранить") + "</section>"
+        body += form("assign", row["device_id"], controls, "Сохранить")
+        if row["device_id"] in removable:
+            body += "<details><summary>Отвязать устройство</summary><p>Для возврата понадобится новый код.</p>"
+            body += form("forget", row["device_id"], empty, "Подтвердить отвязку", "danger") + "</details>"
+        body += "</section>"
+    if network and network.enabled:
+        body += "<details><summary>Отключить частное подключение</summary><p>Все устройства, добавленные по коду, потеряют связь до повторного включения. Привязки сохранятся.</p>"
+        body += form("disable", "", empty, "Отключить", "danger") + "</details>"
     return page("Профили и устройства", body + f'<p><a href="{path}">Обновить список</a></p>')
+
+
+def invitations(link, network, family, form, empty):
+    from time import monotonic
+    import segno
+
+    heading = "<h2>Подключение нового устройства</h2>"
+    if not link:
+        if not network.enabled:
+            return (heading + f"<p>Разрешить приём устройств в сети {network.address.network}?</p>"
+                    + form("enable", "", empty, "Включить подключение по коду"))
+        if network.failed:
+            return heading + "<aside>Проверьте сетевой адрес сервера и доступность порта 8769.</aside>"
+        return heading + "<p>Включаем подключение. Обновите список через несколько секунд.</p>"
+    ticket = link.ticket
+    if not ticket or not ticket.active:
+        choices = {**family.profiles, "shared": "Общее устройство"}
+        options = "".join(f'<option value="{key}">{escape(name)}</option>' for key, name in choices.items())
+        control = f'<label>Кто пользуется<select name="value" style="width:100%">{options}</select></label>'
+        return heading + form("offer", "", control, "Создать код на 3 минуты", "primary")
+    seconds = max(0, int(ticket.deadline - monotonic()))
+    url = f"marvin://pair/{link.host}#{link.pin}/{ticket.server}/{ticket.invitation}/{ticket.code}"
+    svg = segno.make(url, micro=False).svg_inline(scale=4, omitsize=True)
+    group = family.profiles.get(ticket.group, "Общее устройство")
+    return heading + f"""<p>{escape(group)} · осталось {seconds} с на момент открытия страницы</p>
+        <div style="width:min(100%,290px);margin:auto">{svg}</div>
+        <aside>Одноразовый код <b style="font-size:1.6rem;letter-spacing:3px">{ticket.code}</b><br>
+        Откройте Marvin на новом устройстве. Отсканируйте QR-код или используйте ссылку подключения.
+        При ручном вводе сначала сверьте отпечаток сервера <code>{link.pin[:16]}</code>.
+        Не пересылайте код и ссылку другим людям.</aside>
+        <details><summary>Ссылка для подключения</summary>
+        <label>Скопируйте в Marvin<input readonly value="{escape(url)}"></label></details>""" + form(
+            "cancel", "", empty, "Отменить приглашение")

@@ -11,7 +11,6 @@ from uuid import uuid4
 
 from mcp.types import CallToolResult
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.serialization import load_ssh_public_key
 from starlette.datastructures import Headers
 from starlette.responses import Response
 
@@ -22,7 +21,7 @@ from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, encode, proo
 from marvin.core.metadata import LINK_HOST, LINK_PORT
 from marvin.core.models import now
 from marvin.core.storage import audit
-from . import addressed, household
+from . import addressed, enrollment, household
 from .n8n.runtime import serve
 from .pairing import devices
 from .shell import admin_session
@@ -155,13 +154,31 @@ class Devices:
         return await addressed.handle(self, name, arguments)
 
     def __init__(self, app, clients=devices):
-        self.app, self.clients = app, clients
+        self.app, self._legacy = app, clients
+        self.private_link = None
+        self.private_network = None
         self.server = app.core.device_id
         self.store = app.core.registry.core
         self.sessions = {}
         self.watch = Watch(self)
 
+    def legacy(self):
+        try:
+            return self._legacy()
+        except FileNotFoundError:
+            return []
+
+    def enrolled(self):
+        return self.store.run(enrollment.registered)
+
+    def clients(self):
+        rows = self.legacy()
+        reserved = {row.device_id for row in rows}
+        return [*rows, *(p for p in self.enrolled() if p.device_id not in reserved)]
+
     def valid(self, row):
+        if isinstance(row, enrollment.Paired) and self.private_link is None:
+            return False
         return row in self.clients() and self.store.run(record, row)["admitted"]
 
     def roster(self, family=None):
@@ -183,6 +200,7 @@ class Devices:
             live = self.sessions.get(row.device_id)
             online = bool(live and live.row == row and live.active and live.fresh())
             result.append(dict(device_id=row.device_id, label=entry["label"], online=online,
+                               kind=getattr(row, "kind", "windows"),
                                busy=online and (live.waiting or live.answer is not None),
                                last_seen=live.last_seen if live and live.row == row else entry["last_seen"],
                                tools=len(live.tools) if online else None, **family.group(row)))
@@ -303,6 +321,8 @@ class Devices:
             live.label = frame.label
         elif frame.action in ("revoke", "close"):
             self.store.run(record, row, frame.action)
+            if frame.action == "revoke" and isinstance(row, enrollment.Paired):
+                self.store.run(enrollment.forget, frame.device, row.digest)
             self.watch.closed(frame.device, frame.action == "revoke")
             del self.sessions[frame.device]
             return response
@@ -325,11 +345,11 @@ class Devices:
                                           for t in peer.tools.values()]
         return response
 
-    async def respond(self, scope, receive):
+    async def respond(self, scope, receive, private_host=None):
         headers = Headers(scope=scope)
-        if (scope["client"][0] != "127.0.0.1" or scope["method"] != "POST"
+        if ((not private_host and scope["client"][0] != "127.0.0.1") or scope["method"] != "POST"
                 or scope["raw_path"] != PATH.encode() or scope["query_string"]
-                or headers.getlist("host") != [LINK_HOST]
+                or headers.getlist("host") != [private_host or LINK_HOST]
                 or any(k in {"forwarded", "origin", "x-real-ip"} or k.startswith(("x-forwarded-", "x-marvin-transport",
                                                                                   "x-marvin-origin")) for k in headers)):
             raise PermissionError
@@ -345,13 +365,16 @@ class Devices:
                 if not message.get("more_body"):
                     break
         frame = Frame.model_validate_json(raw)
-        row = next((r for r in self.clients() if r.device_id == frame.device), None)
+        rows = self.enrolled() if private_host else self.legacy()
+        row = next((r for r in rows if r.device_id == frame.device), None)
+        if private_host and row and (not self.private_link or row not in self.clients()):
+            raise PermissionError
         mac, = headers.getlist("x-marvin-link")
         signature, = headers.getlist("x-marvin-proof")
         if (not row or row.version != 2 or not row.link_digest or frame.server != self.server
                 or not secrets.compare_digest(mac, proof(row.link_digest, raw))):
             raise PermissionError
-        load_ssh_public_key(row.key.encode()).verify(bytes.fromhex(signature), bytes(raw))
+        enrollment.verify(row.key, bytes.fromhex(signature), bytes(raw))
         self.store.run(record, row)
         result = await self.accept(frame, row)
         if not result:
@@ -359,10 +382,10 @@ class Devices:
         data = encode(result)
         return Response(data, media_type="application/json", headers={"X-Marvin-Link": proof(row.link_digest, data, raw)})
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope, receive, send, *, private_host=None):
         token = admin_session.set(None)
         try:
-            response = await self.respond(scope, receive)
+            response = await self.respond(scope, receive, private_host)
         except (InvalidSignature, PermissionError, FileNotFoundError):
             response = Response(status_code=403)
         except (TypeError, ValueError, KeyError, TimeoutError, RecursionError):

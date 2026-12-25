@@ -162,14 +162,14 @@ async def handle(devices, method, arguments):
             if query.profile_id and query.profile_id not in family.profiles:
                 raise ValueError("invalid_argument")
             entries = [dict(device_id=target, device_label=label, available=True, capabilities=sorted(local),
-                            profile_id=None, shared=True)]
+                            profile_id=None, shared=True, kind="server")]
             for row in devices.roster(family):
                 if query.profile_id and not row["shared"] and row["profile_id"] != query.profile_id:
                     continue
                 live = devices.sessions.get(row["device_id"])
                 entries.append(dict(device_id=row["device_id"], device_label=row["label"],
                                     available=row["online"], busy=row["busy"], last_seen=row["last_seen"],
-                                    profile_id=row["profile_id"], shared=row["shared"],
+                                    profile_id=row["profile_id"], shared=row["shared"], kind=row["kind"],
                                     capabilities=sorted(live.tools) if row["online"] else []))
             gateway.probe.check("server_read", epoch)
             if isinstance(query, Profile):

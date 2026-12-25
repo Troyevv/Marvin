@@ -10,7 +10,7 @@ from hashlib import sha256
 from urllib.parse import parse_qsl
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.serialization import load_ssh_public_key
+from .enrollment import verify
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, Response
 
@@ -80,21 +80,20 @@ class Metadata:
         signature = bytes.fromhex(one("x-marvin-proof"))
         for row in self.clients():
             if row.device_id == client and secrets.compare_digest(row.digest, digest):
-                key = load_ssh_public_key(row.key.encode())
-                key.verify(signature, proof(self.server, client, token, target, stamp))
+                verify(row.key, signature, proof(self.server, client, token, target, stamp))
                 if row.link_digest:
                     from .link import record
                     self.app.core.registry.core.run(record, row)
                 return row
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope, receive, send, *, private_host=None):
         headers = Headers(scope=scope)
         path = scope["path"]
         result = Response(status_code=403)
         if (scope["method"] != "GET" or path not in ("/v1/device", "/v1/tools")
                 or scope["raw_path"] != path.encode() or len(scope["query_string"]) > 160):
             result = Response(status_code=404)
-        elif (scope["client"][0] == "127.0.0.1" and headers.getlist("host") == [HOST]
+        elif ((private_host or scope["client"][0] == "127.0.0.1") and headers.getlist("host") == [private_host or HOST]
               and not any(k in {"forwarded", "origin", "x-real-ip", "x-marvin-transport", "x-marvin-origin"}
                           or k.startswith("x-forwarded-") for k in headers)):
             session = admin_session.set(None)
