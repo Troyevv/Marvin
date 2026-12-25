@@ -27,6 +27,7 @@ class Link:
         # A local generation per authenticated connection, never supplied by a caller.
         self.command_generation = "server:" + token_hex(16)
         self.revision = None
+        self.peer_catalogues = {}
         self.requests = getattr(gateway, "requests", None)
         self.binding = hashlib.sha256((self.server + self.device + self.digest).encode()).hexdigest()
 
@@ -84,8 +85,23 @@ class Link:
                 except ValueError:
                     continue
                 events.append(channel.name)
+        # Only acknowledge revisions received in this authenticated session. Older
+        # servers never return them and reject unknown request fields.
+        known = {device: rev for device, (rev, _) in self.peer_catalogues.items()}
         response = await self.exchange(action, revision=current, tools=tools if current != self.revision else None,
-                                       events=events)
+                                       events=events, known_catalogues=known if known and action == "poll" else None)
+        if action == "poll" and not response.get("call"):
+            updated = {}
+            for entry in response["devices"]:
+                if not entry["online"] or not (rev := entry.get("catalogue_revision")):
+                    continue
+                device = entry["device_id"]
+                if "catalogue" not in entry:
+                    if known.get(device) != rev:
+                        raise ValueError("missing_catalogue")
+                    entry["catalogue"] = self.peer_catalogues[device][1]
+                updated[device] = (rev, entry["catalogue"])
+            self.peer_catalogues = updated
         self.revision = current
         return response
 

@@ -196,6 +196,38 @@ class Connected(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(client.connected_mode)
         self.assertFalse((client.path / "connected").exists())
 
+    async def test_catalogue_reuse_is_per_device_and_session(self):
+        client = self.manager.catalogue
+        invite = self.pair(client)
+        link = Link(None, invite, client.key, client.instance, self.gateway)
+        link.session = str(uuid4())
+        peer = str(uuid4())
+        entry = dict(device_id=peer, online=True, catalogue_revision="a"*64)
+        catalogue = [dict(name="read")]
+        expected = None
+
+        async def exchange(action, **fields):
+            self.assertEqual(fields["known_catalogues"], expected)
+            return dict(devices=[dict(response)])
+
+        link.exchange = exchange
+        response = dict(device_id=peer, online=True, catalogue=catalogue)
+        await link.announce("poll")  # old server
+        response = dict(entry, catalogue=catalogue)
+        await link.announce("poll")
+        expected = {peer: "a"*64}
+        response = entry
+        self.assertEqual((await link.announce("poll"))["devices"][0]["catalogue"], catalogue)
+        for response in [dict(entry, device_id=link.device), dict(entry, catalogue_revision="b"*64)]:
+            with self.assertRaisesRegex(ValueError, "missing_catalogue"):
+                await link.announce("poll")
+        response = dict(device_id=peer, online=False)
+        await link.announce("poll")
+        expected = None
+        response = entry
+        with self.assertRaisesRegex(ValueError, "missing_catalogue"):
+            await link.announce("poll")
+
     async def test_fake_server_cannot_assert_success(self):
         client = self.manager.catalogue
         invite = self.pair(client)
