@@ -84,7 +84,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
-    async def modules(self, device, read):
+    async def modules(self, device, profile, read):
         session = self.app.gateway.devices.sessions[device]
         initial = session.revision
 
@@ -105,9 +105,11 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
 
         tool = "android_ext_sensors_available_sensors"
         self.assertNotIn(tool, session.tools)
+        missing = await self.route("get_device_status", device_id=device)
+        self.assertEqual(missing.structuredContent["code"], "permission_denied")
         async with asyncio.timeout(30):
             while True:
-                result = await self.route("get_device_status", device_id=device)
+                result = await self.route("get_device_status", device_id=device, profile_id=profile)
                 self.assertFalse(result.isError, result)
                 if result.structuredContent["latest"]:
                     self.assertIn("ram", result.structuredContent["latest"])
@@ -129,7 +131,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Модули")
         await click("Доступ к системе", "content-desc")
         await expect(lambda: len(session.tools) == 2 and session.revision != initial)
-        hidden = await self.route("get_device_status", device_id=device)
+        hidden = await self.route("get_device_status", device_id=device, profile_id=profile)
         self.assertIsNone(hidden.structuredContent["latest"])
         stale = await self.route("call_device_tool", device_id=device, tool_name="android_get_battery",
                                  expected_revision=initial, arguments={})
@@ -228,7 +230,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         publication = dict(generation=devices.store.run(household.read).generation, profile_id=profile, edition=edition)
         (await self.post(0, "poll", session, 3, revision=args["expected_revision"], publication=publication)).raise_for_status()
         (await self.post(0, "close", session, 4)).raise_for_status()
-        await self.modules(row.device_id, read)
+        await self.modules(row.device_id, profile, read)
         await self.transfer(row.device_id)
         old = devices.sessions[row.device_id]
 
