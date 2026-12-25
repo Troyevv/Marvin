@@ -130,7 +130,7 @@ def _relative(value):
     return value
 
 
-def _decode_page(raw, limit):
+def _decode_page(raw, limit, *, totals_only=False):
     if not _PAGE.size <= len(raw) <= _MAX_CAPACITY:
         raise ValueError("invalid_snapshot_page")
     size, abi, count, more, revision, total, next_offset = _PAGE.unpack_from(raw)
@@ -146,7 +146,9 @@ def _decode_page(raw, limit):
         end = offset + units * 2
         if flags & ~63 or category >= len(_CATEGORIES) or not 0 < units <= 32767 or end > len(raw):
             raise ValueError("invalid_snapshot_page")
-        path = _relative(bytes(raw[offset:end]).decode("utf-16le"))
+        # Descendants in a summary contribute counters only. Their names
+        # stay in the native tree and are verified there using node IDs.
+        path = None if totals_only else _relative(bytes(raw[offset:end]).decode("utf-16le"))
         offset = end
         result.append({
             "node_id": node, "parent_id": None if parent == _UNKNOWN else parent, "file_id": str((high << 64) | low), "path": path,
@@ -168,7 +170,7 @@ class NativeFileSnapshot:
 
     def __init__(self, scope, token, workers=4, memory_limit_bytes=1024**3, requested=True, *, directory=".", protected_roots=None):
         require_ordinary_token(local_snapshot=protected_roots is not None)
-        if type(workers) is not int or not 1 <= workers <= 8:
+        if type(workers) is not int or not 1 <= workers <= 16:
             raise ValueError("invalid_worker_count")
         if type(memory_limit_bytes) is not int or not 8 * 1024**2 <= memory_limit_bytes < 1 << 63:
             raise ValueError("invalid_memory_budget")
@@ -188,6 +190,7 @@ class NativeFileSnapshot:
         self._handle = c.c_void_p()
         with scope.metadata_pinned(directory, token, directory=True, listing=True) as root:
             self._root = root
+            self.volume_snapshot = self.historical and root.parent == root
             info = root.stat(follow_symlinks=False)
             self._device, self._fid = info.st_dev, info.st_ino
             if not self._fid:
@@ -247,13 +250,17 @@ class NativeFileSnapshot:
                           min_bytes, candidates_only, summary=False)
 
     def view(self, kind="children", parent_id=0, revision=0, offset=0, limit=100, *,
-             name_contains="", min_bytes=0, candidates_only=False):
+             name_contains="", min_bytes=0, candidates_only=False, folders_only=False):
         """One bounded page and its scoped aggregate at the same native revision."""
         return self._page(kind, parent_id, revision, offset, limit, name_contains,
-                          min_bytes, candidates_only, summary=True)
+                          min_bytes, candidates_only, summary=True, folders_only=folders_only)
+
+    def summary_children(self, parent_id, revision, offset, limit):
+        return self._page("children", parent_id, revision, offset, limit, "", 0, False,
+                          summary=False, totals_only=True)
 
     def _page(self, kind, parent_id, revision, offset, limit, name_contains,
-              min_bytes, candidates_only, *, summary):
+              min_bytes, candidates_only, *, summary, totals_only=False, folders_only=False):
         if kind not in _KINDS or type(limit) is not int or not 1 <= limit <= _MAX_ROWS:
             raise ValueError("invalid_snapshot_query")
         if any(type(x) is not int or not 0 <= x < _UNKNOWN for x in (parent_id, revision, offset)):
@@ -271,7 +278,7 @@ class NativeFileSnapshot:
             extra = (c.byref(value), c.sizeof(value)) if summary else ()
             def invoke():
                 return fn(handle, _KINDS[kind], parent_id, revision, offset, limit,
-                          name_contains, min_bytes, int(candidates_only),
+                          name_contains, min_bytes, int(candidates_only) | (2 if folders_only else 0),
                           self._buffer, len(self._buffer), c.byref(size), *extra)
             code = invoke()
             if code == 122 and len(self._buffer) < size.value <= _MAX_CAPACITY:
@@ -280,7 +287,8 @@ class NativeFileSnapshot:
             _error(code)
             if not _PAGE.size <= size.value <= len(self._buffer):
                 raise ValueError("invalid_snapshot_page")
-            result = _decode_page(memoryview(self._buffer).cast("B")[:size.value], limit)
+            result = _decode_page(memoryview(self._buffer).cast("B")[:size.value], limit,
+                                  totals_only=totals_only)
             if summary:
                 result["summary"] = self._summary(value)
                 if result["summary"]["revision"] != result["revision"] or value.node_id != parent_id:

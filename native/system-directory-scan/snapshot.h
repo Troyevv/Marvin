@@ -23,7 +23,7 @@ enum MarvinSnapshotQuery : std::uint32_t {
     MARVIN_SNAPSHOT_CHILDREN = 0, MARVIN_SNAPSHOT_FILES = 1,
     MARVIN_SNAPSHOT_DIRECTORIES = 2, MARVIN_SNAPSHOT_NODE = 3,
 };
-enum MarvinSnapshotFilter : std::uint32_t { MARVIN_SNAPSHOT_CANDIDATES_ONLY = 1 };
+enum MarvinSnapshotFilter : std::uint32_t { MARVIN_SNAPSHOT_CANDIDATES_ONLY = 1, MARVIN_SNAPSHOT_FOLDERS_ONLY = 2 };
 enum MarvinSnapshotControl : std::uint32_t {
     MARVIN_SNAPSHOT_CANCEL = 1, MARVIN_SNAPSHOT_PAUSE = 2,
     MARVIN_SNAPSHOT_RESUME = 3, MARVIN_SNAPSHOT_FOREGROUND = 4,
@@ -110,7 +110,7 @@ MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_query(
     void* destination, std::uint32_t capacity, std::uint32_t* length) noexcept;
 // name_contains is a bounded (<=255 UTF-16 units) basename substring, compared
 // case-insensitively with Windows ordinal rules; nullptr or empty means any.
-// min_bytes applies to logical size; flags may contain CANDIDATES_ONLY only.
+// min_bytes applies to logical size; flags may select cleanup candidates or folders.
 // total_matches/offset refer to the filtered, scoped result. NODE returns the
 // named node (parent_node_id) itself, including the root, and accepts no filters.
 MARVIN_SNAPSHOT_EXPORT std::uint32_t marvin_snapshot_query_filtered(

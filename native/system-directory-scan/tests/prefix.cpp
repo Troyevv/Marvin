@@ -124,6 +124,10 @@ void historical_checks() {
     } catch (const Error& e) { lost = e.code == ERROR_FILE_INVALID && e.scope_lost; }
     expect(lost, "loss of scope was a local skip");
 
+    Ancestors cached;
+    enumerate_blocks(grant, task, {leaf_id, parent_id, grant.root_id}, [] {},
+                     [](DirectoryBatch&&) {}, &cached);
+    expect(!cached.prefix.empty(), "no pinned ancestor for the block worker");
     bool prefix = false, rejected = false;
     try {
         enumerate_blocks(grant, task, {leaf_id, parent_id, grant.root_id}, [] {}, [&](DirectoryBatch&& batch) {
@@ -139,6 +143,10 @@ void historical_checks() {
         });
     } catch (const Error& e) { rejected = e.code == ERROR_ACCESS_DISABLED_BY_POLICY; }
     expect(prefix && rejected, "historical prefix survived a failed final gate");
+    bool revoked = false;
+    try { cached.verify_and_release(grant); }
+    catch (const Error& e) { revoked = e.code == ERROR_ACCESS_DISABLED_BY_POLICY && e.scope_lost; }
+    expect(revoked, "retiring a batch missed a new marker in its shared ancestor");
 }
 void scenario() {
     Fixture test;

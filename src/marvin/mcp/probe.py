@@ -28,7 +28,7 @@ from marvin.core.tunnel import init_client_profile, launch_spec
 from marvin.core.notification import Notification, InitiativeCorrelation, DotRequestCorrelation, SteamFinding
 from .access import Grant, LocalAccess
 from .fixture import Fixture, FixtureState, Marker, Receipt, now
-from .gateway import Gateway, call_id as call_id
+from .gateway import DEVICE_ROUTING, Gateway, call_id as call_id
 from .results import Metadata as Metadata, Result as Result, result as result
 from .window import ProbeWindow
 
@@ -173,9 +173,7 @@ def create_server(
         "and report the verified result. Never ask the user to find IDs, run commands "
         "or launch a helper. Sensitive reads need their own local consent. To show requested text locally, "
         "call marvin_show_message and check its delivery receipt."
-        + (" This is the direct Windows connection. When both connections are available for this PC,"
-           " prefer Marvin Server and its device tools unless the user selects direct access."
-           " Never replay a change over another connection after a timeout."
+        + (f" This is the direct Windows connection. {DEVICE_ROUTING}"
            " Local sessions cover ordinary commands and permitted screenshots on the approved Windows tunnel."
            " For a progressive local response, use marvin_update_message: create revision 1, then "
            "append or replace blocks with successive revisions under the same message_id, and finish, "

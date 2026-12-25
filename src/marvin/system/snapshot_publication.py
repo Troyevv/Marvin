@@ -4,9 +4,10 @@ A navigation page never schedules an exhaustive pass. An explicit summary is
 one continuous authorization operation, not a cache of positive ACL decisions.
 Only its caller can collect it once. Notifications alone cannot prove access.
 """
-from concurrent.futures import Future, wait
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 import heapq
+import os
 import secrets
 import threading
 import time
@@ -92,48 +93,25 @@ def page_totals(snapshot, node, page, check):
 
 
 def _walk(snapshot, node, revision, check, summary, limit):
-    # Direct child seeks avoid replaying the global rank prefix on every
-    # subtree page. Keep pending IDs per depth, one root batch and a top-k.
-    stack = [(node, 0, [])]
-    denied = False
-    largest = []
-    active = None
-    checked = 0
-    boundary = time.monotonic() + .05
-    while stack:
-        parent, offset, pending = stack[-1]
-        if pending:
-            child = pending.pop()
-            if parent == node:
-                active = child
-                child = active["node_id"]
-            stack.append((child, 0, []))
-            continue
-        if offset is None:
-            stack.pop()
-            if len(stack) == 1:
-                heapq.heappush(largest, (active["logical_bytes"], -active["node_id"], active))
-                if len(largest) > limit:
-                    heapq.heappop(largest)
-                active = None
-            continue
-        # Coalesce expensive binding and job checks for sparse trees. The
-        # native scope/token checks still run on every query and metadata open.
-        if checked >= _BATCH or time.monotonic() >= boundary:
-            check()
-            checked = 0
-            boundary = time.monotonic() + .05
-        page = snapshot.native.query("children", parent, revision, offset, _BATCH - checked)
+    # Only the immediate children need publishable paths. The owner reduces
+    # counters and top-k, while independent sibling pages check ACLs in parallel.
+    native = snapshot.native
+    compact = getattr(native, "summary_children", None)
+    workers = min(8, os.cpu_count() or 2) if compact else 1
+
+    def read(parent, offset):
+        if compact and parent != node:
+            page = compact(parent, revision, offset, _BATCH)
+        else:
+            page = native.query("children", parent, revision, offset, _BATCH)
         following = page["next_offset"]
         if page["revision"] != revision or (following is not None and following <= offset):
             raise ValueError("invalid_snapshot_page")
-        stack[-1] = parent, following, pending
         rows = page["items"]
-        checked += max(1, len(rows))
         if not rows:
-            continue
-        if hasattr(snapshot.native, "verify_siblings"):
-            errors = snapshot.native.verify_siblings(parent, [row["node_id"] for row in rows])
+            return [], following, 0
+        if hasattr(native, "verify_siblings"):
+            errors = native.verify_siblings(parent, [row["node_id"] for row in rows])
             if len(errors) != len(rows):
                 raise ValueError("invalid_snapshot_page")
             visible = [row for row, error in zip(rows, errors) if not error]
@@ -142,18 +120,56 @@ def _walk(snapshot, node, revision, check, summary, limit):
             if verified["revision"] != revision:
                 raise ValueError("snapshot_visibility_unavailable")
             visible = verified["items"]
-        denied |= len(visible) != len(rows)
-        for row in visible:
-            _add(summary, row)
-            if active is not None:
-                _add(active, row)
-            if row["directory"]:
-                if parent == node:
+        return visible, following, len(rows)
+
+    denied = False
+    largest = []
+    offset = 0
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="Marvin ACL") as pool:
+        while offset is not None:
+            check()
+            roots, offset, count = read(node, offset)
+            denied |= len(roots) != count
+            pending = []
+            for row in roots:
+                _add(summary, row)
+                if row["directory"]:
+                    if row["file_count"] or row["directory_count"] > 1:
+                        pending.append((row["node_id"], 0, row))
                     row.update(logical_bytes=0, allocated_bytes=0, directory_count=1, file_count=0)
-                    pending.append(row)
-                elif row["file_count"] or row["directory_count"] > 1:
-                    pending.append(row["node_id"])
-        del page, rows, visible
+
+            # One root page at a time. Take the next work from the deepest
+            # pending branch and never queue more than one page per worker.
+            checked = count
+            boundary = time.monotonic() + .05
+            running = {}
+            while pending or running:
+                if checked >= _BATCH or time.monotonic() >= boundary:
+                    check()
+                    checked = 0
+                    boundary = time.monotonic() + .05
+                while pending and len(running) < workers:
+                    parent, start, folder = pending.pop()
+                    running[pool.submit(read, parent, start)] = parent, folder
+                done, _ = wait(running, return_when=FIRST_COMPLETED)
+                for task in done:
+                    parent, folder = running.pop(task)
+                    visible, following, count = task.result()
+                    checked += max(1, count)
+                    denied |= len(visible) != count
+                    if following is not None:
+                        pending.append((parent, following, folder))
+                    for row in visible:
+                        _add(summary, row)
+                        _add(folder, row)
+                        if row["directory"] and (row["file_count"] or row["directory_count"] > 1):
+                            pending.append((row["node_id"], 0, folder))
+
+            for row in roots:
+                if row["directory"]:
+                    heapq.heappush(largest, (row["logical_bytes"], -row["node_id"], row))
+                    if len(largest) > limit:
+                        heapq.heappop(largest)
     return denied, [row for _, _, row in sorted(largest, reverse=True)]
 
 

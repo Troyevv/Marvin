@@ -51,8 +51,10 @@ METHODS = {
                                        "they do not authenticate a person. Ask which profile if unclear."),
     "marvin_get_profile": (Profile, "Read one household profile by profile_id and its personal and shared devices. "
                                      "Use the device_id of the intended target for subsequent calls."),
-    "marvin_list_devices": (Discovery, "Discover devices, family profiles and availability. Optional profile_id filters to personal "
-                                         "and shared devices, not an access grant. Ask if ambiguous. Never substitute a device."),
+    "marvin_list_devices": (Discovery, "Discover devices, family profiles and availability. Start here to reach a Windows PC "
+                                       "through Marvin Server if direct Marvin returns HTTP 429 (MCP SSE probe). "
+                                       "Optional profile_id filters to personal and shared devices, not an access grant. "
+                                       "Ask if ambiguous. Never substitute a device."),
     "marvin_list_device_tools": (Page, "List one selected device's tools and current catalogue_revision. Follow next_cursor."),
     "marvin_get_device_tool_schema": (Schema, "Read the input schema, effect and example for a selected device tool before calling."),
     "marvin_call_device_tool": (Call, "Call a tool on the explicitly selected device. Use its current catalogue_revision as expected_revision. "

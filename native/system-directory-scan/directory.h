@@ -11,7 +11,7 @@
 namespace marvin_scan {
 using U64 = std::uint64_t;
 using Bytes = std::vector<unsigned char>;
-struct Error { DWORD code; bool scope_lost{}; };
+struct Error { DWORD code; bool scope_lost{}, profile_excluded{}; };
 inline void checked(bool ok) { if (!ok) throw Error{GetLastError()}; }
 struct Id { U64 lo{}, hi{}; };
 inline bool operator==(Id a, Id b) { return a.lo == b.lo && a.hi == b.hi; }
@@ -47,6 +47,7 @@ struct Ancestors {
     U64 last_job{};
     void clear() { prefix.clear(); tickets = 0; last_job = 0; }
     void expire() { if (!prefix.empty() && Clock::now() >= expires) clear(); }
+    void verify_and_release(const Grant&, size_t keep = 0);
 };
 struct Page { U64 job, elapsed_ns; unsigned error, skipped, rows; bool done; Bytes data; Work work{}; };
 struct DirectoryEntry {
@@ -82,14 +83,16 @@ void enumerate(const Grant&, const Task&, Ancestors&, const Check&, const Reserv
 // Expected identities run from the selected directory up to the
 // grant root. Nonterminal batches must stay private until the final callback.
 void enumerate_blocks(const Grant&, const Task&, const std::vector<Id>& expected,
-                      const Check&, const EntriesOutput&);
-void private_files(const Grant&, const Check&, const std::function<void(Id)>&);
+                      const Check&, const EntriesOutput&, Ancestors* batch = nullptr,
+                      const std::function<void(Id)>& exclude = {});
+void private_files(const Grant&, const Check&, const std::function<void(Id)>&, bool* incomplete = nullptr);
 struct Sibling { std::wstring name; Id id; bool directory; };
 void verify_siblings(const Grant&, const Task&, const std::vector<Id>&,
-                     const std::vector<Sibling>&, unsigned* errors);
+                     const std::vector<Sibling>&, unsigned* errors, bool single_only = false);
 void verify_observation(const Grant&, const Task& parent, const std::vector<Id>& expected,
-                        const std::wstring& leaf, Id identity);
+                        const std::wstring& leaf, Id identity, bool single_only = false);
 bool single_link(const Grant&, const std::wstring& path, Id identity);
+bool unaliased_entry(const Grant&, const std::wstring& path, Id identity);
 // Same production opens, ancestry, ACL and identity gate as enumerate(), without
 // encoding records for a Python consumer. The callback runs while page pins live.
 void enumerate_entries(const Grant&, const Task&, Ancestors&, const Check&, const Reserve&, const EntriesOutput&);

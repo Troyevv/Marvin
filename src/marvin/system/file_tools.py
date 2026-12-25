@@ -121,6 +121,7 @@ def register(gateway, files):
         name_contains: Annotated[str, Field(max_length=128)] = "",
         min_bytes: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
         candidates_only: bool = False,
+        wait_seconds: Annotated[int, Field(ge=0, le=10)] = 0,
     ) -> Result[AnalysisView]:
         """Read a bounded v3 page and native subtree summary from the shared session snapshot.
         Requires system_file_metadata. Pass the request_id from a request, a Dot completion or
@@ -128,17 +129,28 @@ def register(gateway, files):
         the request. Use children for a tree, files for recursive search by name_contains,
         min_bytes or candidates_only, directories for folder sizes. Follow next_offset with the
         same filters and revision. Restart at zero on snapshot_revision_changed.
+        After requesting a scan use view=summary and wait_seconds=8 to wait for the result.
+        A ready snapshot returns immediately. On timeout read again with the same request_id.
         NTFS returns state only until completed. Values reflect the scan interval. Logical and
         allocated sizes count names, root allocated_unique_bytes deduplicates hard links.
-        For large NTFS trees page_only counts just this page. Partial folder sizes are lower
-        bounds, never evidence of an empty directory. Use view=summary with directory and no
-        filters for checked totals across the whole subtree or drive and up to limit largest
-        immediate folders. For summary_in_progress repeat with the same request, directory,
-        view and limit, passing the returned revision and opaque next_offset as offset
-        within 60 seconds. Each result is collected once. row_access_changed excludes denied
-        contributions. Null means unavailable. Use min_bytes with files for large trees.
+        For a whole NTFS drive scan every page includes scan-time totals for the requested
+        subtree. Use view=summary without filters to get them immediately with the largest
+        immediate folders. Returned names are checked live. Totals can include entries
+        no longer accessible or omitted from the page. For separate large folder scans,
+        page_only counts just this page. Request view=summary for checked subtree totals.
+        For summary_in_progress repeat with the same request, directory, view and limit,
+        passing revision and opaque next_offset as offset within 60 seconds. Null means
+        unavailable. Partial results cannot establish that a directory is empty.
         fresh means no change detected. Never infer current free space or permission to delete.
         Revocation, lost visibility evidence or elevation blocks publication."""
+        if wait_seconds:
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + wait_seconds
+            while loop.time() < deadline:
+                receipt = await asyncio.to_thread(files.analysis.receipt, request_id, scope_id)
+                if receipt["state"] not in ("queued", "running"):
+                    break
+                await asyncio.sleep(min(.1, max(0, deadline - loop.time())))
         try:
             value = await asyncio.to_thread(files.analysis.external_report, request_id, scope_id,
                 directory=directory, kind=view, revision=revision, offset=offset, limit=limit,

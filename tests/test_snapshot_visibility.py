@@ -295,6 +295,27 @@ class SnapshotVisibilityTests(unittest.TestCase):
         self.names.notices = [(5, "new")]
         self.assertEqual(self.guard.check()["visibility"], "unverified")
 
+    def test_historical_write_and_vanished_temp_parent_keep_ticket_but_report_stale(self):
+        self.guard.prepare_historical()
+        ticket = self.guard.begin()
+        self.data.changed = True
+        self.names.notices = [(1, r"vanished\temporary.txt")]
+        state = self.guard.publication_state(ticket)
+        self.assertFalse(state["fresh"])
+        self.assertEqual(state["visibility"], "verified")
+
+    def test_new_populated_temp_tree_checks_nested_profile_markers(self):
+        self.guard.prepare_historical()
+        child = self.root / "created" / "child"
+        child.mkdir(parents=True)
+        (child / "temp").touch()
+        self.names.notices = [(1, "created")]
+        self.assertEqual(self.guard.check()["visibility"], "verified")
+        (child / "core.sqlite").touch()
+        (child / "settings.json").touch()
+        self.names.notices = [(1, "created")]
+        self.assertEqual(self.guard.check()["visibility"], "unverified")
+
     def test_historical_acl_event_after_prior_staleness_rejects_ticket_without_hiding_totals(self):
         self.guard.prepare_historical()
         self.data.changed = True

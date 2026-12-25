@@ -736,6 +736,37 @@ class FileAnalyticsTests(unittest.IsolatedAsyncioTestCase):
         link.exchange.assert_awaited_once_with("reply", result=dict(
             request_id=call["request_id"], error="permission_denied"))
 
+    async def test_mcp_volume_summary_and_cleanup_browsing_share_sealed_totals(self):
+        class Volume(OrdinaryNTFS):
+            volume_snapshot = True
+
+        gateway = self.gateway()
+        self.next_types.append(Volume)
+        receipt = await self.read_mcp(gateway, "system_request_file_analysis", idempotency_key="volume")
+        identifier = receipt["request_id"]
+        with patch("marvin.system.file_analytics.summary_page", side_effect=AssertionError), (
+             patch("marvin.system.file_analytics.page_totals", side_effect=AssertionError)):
+            waiting = asyncio.create_task(self.read_mcp(gateway, request_id=identifier, view="summary",
+                                                         wait_seconds=3, limit=1))
+            self.assertEqual(await self.run_one(), identifier)
+            total = await waiting
+            self.assertEqual(total["state"], "completed")
+            self.assertEqual(total["summary"]["logical_bytes"], 143)
+            self.assertEqual([(r["path"], r["logical_bytes"]) for r in total["items"]], [("alpha", 112)])
+            self.assertIsNone(total.get("next_offset"))
+            native = self.snapshot(identifier).native
+            self.assertTrue(all(call[0] == "children" for call in native.query_calls))
+            children = await self.read_mcp(gateway, request_id=identifier, view="children", directory="beta")
+            self.assertEqual(children["summary"]["logical_bytes"], 31)
+            self.assertIsNone(children.get("progress"))
+            self.assertEqual(children["items"][0]["logical_bytes"], 31)
+            self.assertFalse(children["items"][0]["directory"])
+            files = await self.read_mcp(gateway, request_id=identifier, view="files", min_bytes=100)
+            self.assertEqual(files["summary"], total["summary"])
+            self.assertEqual([r["logical_bytes"] for r in files["items"]], [101])
+            self.assertEqual(files["snapshot_id"], children["snapshot_id"])
+            self.assertEqual(len(self.native), 1)
+
     async def test_mcp_bounded_totals_and_narrower_request_use_same_store(self):
         gateway = self.gateway()
         self.next_types.append(OrdinaryNTFS)

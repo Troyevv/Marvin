@@ -345,7 +345,8 @@ class SnapshotVisibility:
             self.private = self._private_binding()
             for path in self.private:
                 self.private_watches.append(_Signal(path, 0x03))
-            if self.check()["visibility"] == "unverified":
+            self.check()
+            if self.visibility == "unverified":
                 raise ValueError("snapshot_visibility_unavailable")
             return tuple(self.private)
 
@@ -455,43 +456,63 @@ class SnapshotVisibility:
             # A known parent is removed together with late native batches.
             self._hide(parent)
 
+    def _checked_addition(self, relative, renamed):
+        # A newly created temporary tree can already be populated by the
+        # time the notification arrives. Validate markers under pinned LIST
+        # handles, without adding anything to the historical snapshot.
+        pending = [relative]
+        remaining = _MAX_NOTICES
+        while pending:
+            current = pending.pop()
+            with _listing(self.scope, _join(self.directory, current), self.token) as (folder, _):
+                with os.scandir(folder) as entries:
+                    for item in entries:
+                        if renamed or remaining == 0:
+                            return False
+                        remaining -= 1
+                        if item.is_dir(follow_symlinks=False):
+                            pending.append(_join(current, item.name))
+        return True
+
     def _historical_changes(self):
         # A notification is a hint, never proof that a row is accessible.
         # Names are rechecked against the original chain at every publication.
         if self.security.poll():
-            self.change_generation += 1  # Also reject a second change on a stale page.
-            self._stale()
+            self.change_generation += 1  # Always reject a change of security evidence.
+            self.fresh = False
             for _ in range(_MAX_PAGES):
                 self.security.rearm()
                 if not self.security.poll():
                     break
+        # A write can make historical sizes stale without changing the ACL
+        # proof. Return final freshness instead of aborting a long summary.
         if self.attributes.poll() or self.data.poll():
-            self._stale()
+            self.fresh = False
         for action, name in self.names.poll():
             if action not in (1, 2, 3, 4, 5):
                 raise ValueError("snapshot_invalid_notice")
             relative = _relative(name)
             path = self.binding.root.joinpath(*relative.split("\\"))
-            self._stale()
+            self.fresh = False
             if action in (1, 3, 5) and not any(path.is_relative_to(p) for p in self.private):
                 # FileScope checks every parent for reparse points, exact
                 # spelling and markers, including notifications in 8.3 form.
                 parent = relative.rpartition("\\")[0] or "."
-                with _pin(self.scope, _join(self.directory, parent), self.token, directory=True):
-                    if action in (1, 5):
-                        try:
-                            mode = path.lstat().st_mode
-                        except FileNotFoundError:
-                            continue
-                        if stat.S_ISDIR(mode):
-                            # Empty additions cannot contain a profile. Check the
-                            # pinned name, never follow a link or walk a new tree.
-                            with _listing(self.scope, _join(self.directory, relative), self.token) as (folder, _):
-                                with os.scandir(folder) as entries:
-                                    if next(entries, None) is None:
-                                        continue
-                            self._revoke("namespace_changed")
-                            return
+                try:
+                    with _pin(self.scope, _join(self.directory, parent), self.token, directory=True):
+                        if action in (1, 5) and stat.S_ISDIR(path.lstat().st_mode):
+                            if not self._checked_addition(relative, action == 5):
+                                self._revoke("namespace_changed")
+                                return
+                except FileNotFoundError:
+                    # A temporary parent can disappear before its queued notice.
+                    # No new names enter the Store. Live rows still require a pin.
+                    continue
+                except PermissionError:
+                    # A system directory may report activity without granting
+                    # LIST. Do not follow it or claim complete coverage.
+                    self.visibility = "partial"
+                    self.reason = "row_access_changed"
 
     def _poll(self):
         if self.historical:
@@ -542,6 +563,14 @@ class SnapshotVisibility:
                             self._revoke("binding_changed")
                         else:
                             self._poll()
+                            # Processing a burst on a live volume can itself
+                            # span the next notice. Drain a bounded number of
+                            # batches; a persistent backlog still blocks reads.
+                            if self.historical:
+                                for _ in range(_MAX_PAGES - 1):
+                                    if self.visibility == "unverified" or not self.names.pending():
+                                        break
+                                    self._poll()
                             if self.visibility != "unverified":
                                 if self.binding != _capture_binding(self.scope, self.token, self.directory, self.authorize):
                                     self._revoke("binding_changed")

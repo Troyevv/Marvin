@@ -9062,7 +9062,7 @@
     },
     "system_get_file_analysis": {
       "name": "system_get_file_analysis",
-      "description": "Read a bounded v3 page and native subtree summary from the shared session snapshot.\n        Requires system_file_metadata. Pass the request_id from a request, a Dot completion or\n        system_get_file_index. This never scans. directory is scope-relative and must stay within\n        the request. Use children for a tree, files for recursive search by name_contains,\n        min_bytes or candidates_only, directories for folder sizes. Follow next_offset with the\n        same filters and revision. Restart at zero on snapshot_revision_changed.\n        NTFS returns state only until completed. Values reflect the scan interval. Logical and\n        allocated sizes count names, root allocated_unique_bytes deduplicates hard links.\n        For large NTFS trees page_only counts just this page. Partial folder sizes are lower\n        bounds, never evidence of an empty directory. Use view=summary with directory and no\n        filters for checked totals across the whole subtree or drive and up to limit largest\n        immediate folders. For summary_in_progress repeat with the same request, directory,\n        view and limit, passing the returned revision and opaque next_offset as offset\n        within 60 seconds. Each result is collected once. row_access_changed excludes denied\n        contributions. Null means unavailable. Use min_bytes with files for large trees.\n        fresh means no change detected. Never infer current free space or permission to delete.\n        Revocation, lost visibility evidence or elevation blocks publication.",
+      "description": "Read a bounded v3 page and native subtree summary from the shared session snapshot.\n        Requires system_file_metadata. Pass the request_id from a request, a Dot completion or\n        system_get_file_index. This never scans. directory is scope-relative and must stay within\n        the request. Use children for a tree, files for recursive search by name_contains,\n        min_bytes or candidates_only, directories for folder sizes. Follow next_offset with the\n        same filters and revision. Restart at zero on snapshot_revision_changed.\n        After requesting a scan use view=summary and wait_seconds=8 to wait for the result.\n        A ready snapshot returns immediately. On timeout read again with the same request_id.\n        NTFS returns state only until completed. Values reflect the scan interval. Logical and\n        allocated sizes count names, root allocated_unique_bytes deduplicates hard links.\n        For a whole NTFS drive scan every page includes scan-time totals for the requested\n        subtree. Use view=summary without filters to get them immediately with the largest\n        immediate folders. Returned names are checked live. Totals can include entries\n        no longer accessible or omitted from the page. For separate large folder scans,\n        page_only counts just this page. Request view=summary for checked subtree totals.\n        For summary_in_progress repeat with the same request, directory, view and limit,\n        passing revision and opaque next_offset as offset within 60 seconds. Null means\n        unavailable. Partial results cannot establish that a directory is empty.\n        fresh means no change detected. Never infer current free space or permission to delete.\n        Revocation, lost visibility evidence or elevation blocks publication.",
       "inputSchema": {
         "properties": {
           "request_id": {
@@ -9146,6 +9146,13 @@
             "default": false,
             "title": "Candidates Only",
             "type": "boolean"
+          },
+          "wait_seconds": {
+            "default": 0,
+            "maximum": 10,
+            "minimum": 0,
+            "title": "Wait Seconds",
+            "type": "integer"
           }
         },
         "required": [

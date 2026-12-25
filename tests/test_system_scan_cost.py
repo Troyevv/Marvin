@@ -508,6 +508,67 @@ class ScanCost(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(revoked["items"], [])
         self.assertNotIn(snapshot.identifier, analysis.snapshots)
 
+    async def test_preexisting_profile_and_all_aliases_excluded_through_mcp(self):
+        from marvin.mcp.gateway import Gateway
+        from marvin.system import file_tools
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"])))
+        child = root / "saved-profile"
+        nested = child / "nested"
+        nested.mkdir(parents=True)
+        (child / "core.sqlite").touch()
+        (child / "settings.json").touch()
+        (nested / "data.bin").write_bytes(b"hidden")
+        for name in ("alias1", "alias2"):
+            os.link(nested / "data.bin", root / name)
+        (root / "visible.txt").write_bytes(b"visible")
+        fixture = ServiceFixture(root, Path(self.enterContext(tempfile.TemporaryDirectory())))
+        self.addAsyncCleanup(fixture.close)
+        if os.getenv("MARVIN_QA_ELEVATED") == "1":
+            report = await fixture.complete(await fixture.start())
+        else:
+            gateway = Gateway("analysis", probe=fixture.files.module.probe)
+            file_tools.register(gateway, fixture.files)
+            args = dict(scope_id=fixture.token)
+            reply = await gateway.call_tool("system_request_file_analysis",
+                                            dict(args, idempotency_key="scan-with-profile"))
+            identifier = reply[1]["data"]["request_id"]
+            claim = fixture.stores["core"].run(fixture.jobs.claim)
+            await fixture.jobs.run_provider(claim[0], claim[1], claim[3])
+            reply = await gateway.call_tool("system_get_file_analysis",
+                                            dict(args, request_id=identifier, view="children"))
+            report = reply[1]["data"]
+            totals = await gateway.call_tool("system_get_file_analysis",
+                                             dict(args, request_id=identifier, view="summary"))
+            self.assertEqual(totals[1]["data"]["summary"]["logical_bytes"], 7)
+        self.assertEqual(report["state"], "completed")
+        self.assertEqual([row["path"] for row in report["items"]], ["visible.txt"])
+        self.assertEqual(report["summary"]["logical_bytes"], 7)
+        self.assertEqual(report["summary"]["file_count"], 1)
+        self.assertTrue(report["summary"]["partial"])
+        self.assertGreaterEqual(report["coverage"]["policy_excluded"], 1)
+
+    async def test_unlistable_private_child_excludes_unproven_aliases(self):
+        from native_snapshot_windows import denied
+
+        base = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"])))
+        root, private = base / "approved", base / "private"
+        root.mkdir()
+        locked = private / "locked"
+        locked.mkdir(parents=True)
+        (locked / "private.bin").write_bytes(b"secret")
+        os.link(locked / "private.bin", root / "outside.bin")
+        (root / "visible.txt").write_bytes(b"visible")
+        fixture = ServiceFixture(root, Path(self.enterContext(tempfile.TemporaryDirectory())))
+        self.addAsyncCleanup(fixture.close)
+        fixture.files.scope.private_roots.add(private)
+        with denied(locked, 1):
+            report = await fixture.complete(await fixture.start())
+            self.assertEqual([row["path"] for row in report["items"]], ["visible.txt"])
+            self.assertEqual(report["summary"]["logical_bytes"], 7)
+            self.assertTrue(report["summary"]["partial"])
+            self.assertGreaterEqual(report["coverage"]["policy_excluded"], 1)
+
     async def test_marker_after_ready_closes_entire_generation(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ["MARVIN_TEST_NTFS_ROOT"])))
         child = root / "folder"

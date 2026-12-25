@@ -217,6 +217,13 @@ class Devices(unittest.IsolatedAsyncioTestCase):
         hello = await rpc("initialize", protocolVersion="2025-11-25", capabilities={},
                           clientInfo=dict(name="lab", version="1"))
         self.assertIn("events", hello["result"]["capabilities"])
+        instructions = hello["result"]["instructions"]
+        for name in ("HTTP 429", "marvin_list_devices", "marvin_list_device_tools",
+                     "marvin_get_device_tool_schema", "marvin_call_device_tool"):
+            self.assertIn(name, instructions)
+        tools = (await rpc("tools/list"))["result"]["tools"]
+        discovery = next(t for t in tools if t["name"] == "marvin_list_devices")
+        self.assertIn("HTTP 429", discovery["description"])
         listing = (await rpc("events/list"))["result"]["events"]
         self.assertEqual(set(EVENTS), {event["name"] for event in listing})
         self.assertTrue(all(event["inputSchema"]["required"] == ["device_id"] for event in listing))

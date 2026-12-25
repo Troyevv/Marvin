@@ -131,6 +131,7 @@ void Store::rotate(Index& root, Index child, unsigned which) {
     rank_update(parent, which); rank_update(child, which);
 }
 void Store::rank_insert(Index& root, Index id, unsigned which) {
+    if (defer_ranks_) return;
     auto& rank = nodes_[id].rank[which]; rank = Rank{};
     Index parent = none, current = root;
     while (current != none) {
@@ -145,6 +146,7 @@ void Store::rank_insert(Index& root, Index id, unsigned which) {
     while (rank.parent != none && mix(id) < mix(rank.parent)) rotate(root, id, which);
 }
 void Store::rank_remove(Index& root, Index id, unsigned which) {
+    if (defer_ranks_) return;
     auto& rank = nodes_[id].rank[which];
     while (rank.left != none || rank.right != none) {
         Index child = rank.left == none ? rank.right : rank.right == none ? rank.left :
@@ -179,7 +181,7 @@ Index Store::rank_next(Index id, unsigned which) const {
     }
     return parent;
 }
-Store::Store(Identity root, U64 limit, U64 reserve, Reader reader) : reader_(reader), budget_(limit, reserve), nodes_(&budget_),
+Store::Store(Identity root, U64 limit, U64 reserve, Reader reader) : reader_(reader), defer_ranks_(reader == Reader::volume), budget_(limit, reserve), nodes_(&budget_),
     names_(&budget_), categories_(&budget_), by_name_(&budget_), by_identity_(&budget_) {
     nodes_.ensure(1);
     categories_.ensure(1); categories_.append({});
@@ -187,6 +189,34 @@ Store::Store(Identity root, U64 limit, U64 reserve, Reader reader) : reader_(rea
     nodes_.append(node);
     status_.revision = 1; status_.directories = 1;
     enqueue(0);
+}
+// A volume snapshot is unreadable until completion. Rank final sizes once,
+// after exclusions, instead of reordering every ancestor on every batch.
+void Store::seal() {
+    if (!defer_ranks_) return;
+    defer_ranks_ = false;
+    std::pmr::vector<Index> order(&budget_);
+    order.reserve(nodes_.size());
+    for (Index id = 1; id < nodes_.size(); ++id) {
+        if (!visible(id)) continue;
+        rank_insert(nodes_[nodes_[id].parent].children, id, 0);
+        order.push_back(id);
+    }
+    const auto split = std::partition(order.begin(), order.end(), [&](Index id) {
+        return !(nodes_[id].flags & MARVIN_SNAPSHOT_DIRECTORY);
+    });
+    auto less = [&](Index a, Index b) { return before(a, b); };
+    std::sort(order.begin(), split, less);
+    std::sort(split, order.end(), less);
+    auto build = [&](auto& self, size_t start, size_t end, Index parent) -> Index {
+        if (start == end) return none;
+        const size_t mid = start + (end - start) / 2;
+        const Index id = order[mid];
+        nodes_[id].rank[1] = {self(self, start, mid, id), self(self, mid + 1, end, id), parent, Index(end - start)};
+        return id;
+    };
+    files_rank_ = build(build, 0, split - order.begin(), none);
+    directories_rank_ = build(build, split - order.begin(), order.size(), none);
 }
 const Node& Store::node(Index id) const {
     if (id >= nodes_.size()) throw StoreError{87};
@@ -647,6 +677,7 @@ std::uint32_t Store::hide(U64 value, U64 expected) {
 bool Store::matches(Index id, const Filter& filter) const {
     const auto& n = nodes_[id];
     if (n.logical < filter.min_bytes ||
+        ((filter.flags & MARVIN_SNAPSHOT_FOLDERS_ONLY) && !(n.flags & MARVIN_SNAPSHOT_DIRECTORY)) ||
         ((filter.flags & MARVIN_SNAPSHOT_CANDIDATES_ONLY) && !(n.flags & MARVIN_SNAPSHOT_TEMP_CANDIDATE))) return false;
     if (filter.name.empty()) return true;
     if (filter.name.size() > n.name_length) return false;
@@ -678,7 +709,8 @@ std::uint32_t Store::query(Index kind, U64 parent_value, U64 expected, U64 offse
     if (!length) return 87;
     *length = 0;
     if (!destination || kind > MARVIN_SNAPSHOT_NODE || parent_value >= nodes_.size() || !limit || limit > 4096 ||
-        filter.name.size() > 255 || (filter.flags & ~MARVIN_SNAPSHOT_CANDIDATES_ONLY)) return 87;
+        filter.name.size() > 255 || (filter.flags & ~(MARVIN_SNAPSHOT_CANDIDATES_ONLY | MARVIN_SNAPSHOT_FOLDERS_ONLY)) ||
+        ((filter.flags & MARVIN_SNAPSHOT_FOLDERS_ONLY) && kind != MARVIN_SNAPSHOT_CHILDREN)) return 87;
     if (expected && expected != status_.revision) return 1237;
     const Index parent = Index(parent_value);
     if (!visible(parent)) return 2;

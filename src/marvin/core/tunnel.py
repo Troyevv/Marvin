@@ -598,7 +598,11 @@ class Tunnel:
             elif result["control_http_status"] == 403:
                 result["error"] = "Доступ запрещён (HTTP 403). Проверьте организацию, номер туннеля и права Read и Use."
             elif result["control_http_status"] == 429:
-                result["error"] = "OpenAI ограничил частоту запросов (HTTP 429). Подождите и повторите проверку."
+                result["error"] = (
+                    "OpenAI ограничил частоту запросов (HTTP 429). Если ПК подключён к Marvin Server, "
+                    "попросите ChatGPT выбрать этот ПК через marvin_list_devices в Marvin Server. "
+                    "Для прямого подключения повторите проверку позднее."
+                )
             elif (result["control_http_status"] or 0) >= 500:
                 result["error"] = "Сервис OpenAI временно недоступен. Повторите проверку позднее."
             elif result["control_plane"].startswith(("degraded/", "error/")):
