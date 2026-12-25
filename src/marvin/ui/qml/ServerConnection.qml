@@ -10,10 +10,10 @@ ColumnLayout {
     property string problem: ""
     property bool deferred: false
     property bool pairing: false
-    property int selection: -1
-    property bool confirmMode: false
+    property bool browsing: false
+    readonly property bool directReady: !!panel.state.settings?.tunnel_id && !!panel.state.settings?.connect_at_start
     readonly property bool viaServer: !!catalogue.connected_mode
-    readonly property bool showServer: selection < 0 ? viaServer : selection === 1
+    readonly property bool showServer: viaServer || browsing
     readonly property bool working: busy || !!catalogue.action
     property string query: ""
     property string device: ""
@@ -35,7 +35,7 @@ ColumnLayout {
     function wizard(open) {
         pairing = open
         device = ""
-        selection = 1
+        browsing = paired
         query = ""
         page = 0
         problem = ""
@@ -64,13 +64,15 @@ ColumnLayout {
                 return
             }
             if (operation !== "server_catalogue" && operation !== "server_refresh") root.device = ""
+            if (operation === "server_mode" || operation === "server_forget" || result.connected_mode)
+                root.browsing = false
             root.catalogue = result
             root.page = result.page
             if (again && result.generation !== panel.state.server_generation && !root.pairing)
                 Qt.callLater(root.read, false)
             if (operation === "server_pair_confirm" || operation === "server_forget") {
                 root.pairing = false
-                root.selection = 1
+                root.browsing = operation === "server_pair_confirm" && !root.viaServer
                 root.query = ""
             }
         }
@@ -78,102 +80,72 @@ ColumnLayout {
     Card {
         Layout.fillWidth: true
         objectName: "server-mode-card"
-        pad: root.compact ? 12 : 14
-        spacing: 6
+        visible: !root.pairing
+        pad: root.compact ? 12 : 16
+        spacing: 10
         GridLayout {
             columns: root.compact ? 1 : 2
+            columnSpacing: 18
+            rowSpacing: 12
             Layout.fillWidth: true
             SectionTitle {
                 Layout.fillWidth: true
-                glyph: root.viaServer ? "stack" : "plug"
-                titleSize: 17
-                title: "Режим подключения"
-                subtitle: root.viaServer ? "Через сервер · прямой туннель приостановлен"
-                                         : "Автономный · прямое подключение этого компьютера"
+                glyph: root.viaServer || !root.catalogue.link ? "stack" : "plug"
+                title: root.viaServer ? "Основное подключение · Marvin Server"
+                     : root.catalogue.link ? "Прямое подключение · резерв" : "Marvin Server"
+                subtitle: !root.catalogue.state ? "Получаем состояние подключения…"
+                    : root.viaServer ? (root.directReady
+                        ? "Прямой туннель выключен. В резерве вызовы и подписки Dot через сервер для этого ПК приостановятся до ручного возврата."
+                        : "Прямой туннель не настроен или отключён. Для настройки резерва придётся приостановить вызовы и подписки Dot через сервер для этого ПК.")
+                    : root.catalogue.link ? "Вызовы и подписки Dot через сервер для этого ПК приостановлены. Выбор сохранится после перезапуска."
+                    : root.paired ? "Доступен только каталог. Для вызовов через сервер повторите сопряжение."
+                    : "Подключите этот ПК к серверу. После проверки используйте Marvin Server в ChatGPT для вызовов и подписок Dot."
             }
-            GridLayout {
+            MarvinButton {
+                objectName: "server-connect"
                 Layout.fillWidth: root.compact
-                Layout.alignment: Qt.AlignRight
-                columnSpacing: 4
-                columns: root.width < 310 ? 1 : 2
-                enabled: !root.working && !root.pairing
-                Repeater {
-                    model: ["Автономный", "Через сервер"]
-                    MarvinButton {
-                        required property int index
-                        required property string modelData
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: implicitWidth
-                        text: modelData
-                        glyph: root.compact ? "" : index ? "stack" : "desktop"
-                        horizontalPadding: root.compact ? 8 : 13
-                        selected: root.showServer === (index === 1)
-                        variant: "ghost"
-                        typeSize: 14
-                        objectName: "server-mode-tab-" + index
-                        onClicked: { root.selection = index; root.confirmMode = false }
-                    }
-                }
+                visible: !root.viaServer && !root.catalogue.link
+                enabled: !root.working && !!root.catalogue.state
+                text: "Подключить сервер"
+                variant: "primary"
+                onClicked: root.wizard(true)
             }
+            MarvinButton {
+                objectName: "server-switch"
+                Layout.fillWidth: root.compact
+                visible: root.viaServer || !!root.catalogue.link
+                enabled: !root.working && (root.viaServer || root.catalogue.state === "connected")
+                variant: root.viaServer ? "normal" : "primary"
+                glyph: root.viaServer ? "plug" : "stack"
+                text: root.viaServer ? (root.directReady ? "Включить резерв" : "Настроить резерв")
+                    : root.catalogue.problem === "probe" ? "Повторить проверку" : "Вернуться на сервер"
+                onClicked: root.request("server_mode", {mode: root.viaServer ? "standalone" : "server"})
+            }
+        }
+        MarvinButton {
+            objectName: "server-browse"
+            visible: root.paired && !root.viaServer
+            enabled: !root.working
+            text: root.browsing ? "Настройки прямого туннеля" : "Каталог и связь с сервером"
+            variant: "link"
+            onClicked: root.browsing = !root.browsing
         }
         Txt {
             Layout.fillWidth: true
             visible: !!text
             color: root.catalogue.problem ? Theme.amber : Theme.muted
-            text: root.catalogue.action === "check" ? "Проверяем доступность инструментов через общий Gateway…"
+            text: root.catalogue.action === "check" ? "Проверяем доступ к этому ПК через сервер…"
                 : root.catalogue.action ? "Ждём подтверждения от сервера…"
                 : root.catalogue.problem === "upgrade" ? "Для переключения обновите сервер до версии с адресными вызовами."
                 : root.catalogue.problem === "catalogue" ? "Не удалось обновить каталог. Показаны последние доступные данные."
-                : root.catalogue.problem === "probe" ? "Безопасное чтение не прошло. Проверьте право чтения и доступность Gateway."
+                : root.catalogue.problem === "probe" ? "Маршрут не изменился. Разрешите чтение на ПК и сервере, затем повторите проверку."
                 : root.catalogue.problem ? "Сервер не подтвердил действие. Проверьте состояние подключения."
-                : root.confirmMode ? (root.showServer
-                    ? "Новые вызовы пойдут через сервер после проверки инструментов. Локальные разрешения сохранятся."
-                    : "Новые вызовы пойдут через сохранённый прямой туннель. Связь с каталогом останется.")
+                : root.catalogue.link && !root.viaServer && root.catalogue.state !== "connected"
+                    ? "Возврат станет доступен после восстановления связи с сервером."
                 : ""
         }
-        Flow {
-            Layout.fillWidth: true
-            Layout.preferredHeight: childrenRect.height
-            spacing: 8
-            visible: root.showServer !== root.viaServer && !root.pairing &&
-                     (!root.showServer || (root.paired && root.catalogue.link))
-            MarvinButton {
-                objectName: "server-switch"
-                variant: "primary"
-                enabled: !root.working && (!root.showServer || root.catalogue.state === "connected")
-                text: root.confirmMode ? "Подтвердить" : !root.showServer ? "Включить автономный режим" :
-                      root.catalogue.problem ? "Повторить проверку" : "Проверить и переключить"
-                onClicked: {
-                    if (root.confirmMode) root.request("server_mode", {mode: root.showServer ? "server" : "standalone"})
-                    root.confirmMode = !root.confirmMode
-                }
-            }
-            MarvinButton { visible: root.confirmMode; text: "Отмена"; onClicked: root.confirmMode = false }
-        }
     }
-    ConnectionPage { Layout.fillWidth: true; visible: !root.showServer; enabled: !root.viaServer && !root.working }
-    Card {
-        visible: root.showServer && (!root.paired || !root.catalogue.link) && !root.pairing
-        Layout.fillWidth: true
-        GridLayout {
-            Layout.fillWidth: true
-            columns: root.compact ? 1 : 2
-            SectionTitle {
-                Layout.fillWidth: true
-                glyph: "stack"
-                title: "Marvin Server"
-                subtitle: root.catalogue.state ? root.paired ? "Подключён только каталог. Подтвердите новый допуск на сервере." : "Сначала выполните сопряжение. Режим изменится только после проверки."
-                                          : "Получаем состояние подключения…"
-            }
-            MarvinButton {
-                objectName: "server-connect"
-                text: "Подключить Marvin Server"
-                variant: "primary"
-                enabled: !root.busy
-                onClicked: root.wizard(true)
-            }
-        }
-    }
+    ConnectionPage { Layout.fillWidth: true; visible: !root.showServer && !root.pairing; enabled: !root.working }
     Loader {
         id: wizardPage
         active: root.pairing

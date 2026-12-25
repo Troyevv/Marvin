@@ -32,7 +32,7 @@ GridLayout {
         Txt {
             Layout.fillWidth: true
             color: Theme.muted
-            text: "Сервер получит доступ к разрешённым инструментам этого ПК только после переключения режима. Изменения требуют локального подтверждения."
+            text: "После сверки Marvin проверит доступ к этому ПК через сервер. Если проверка пройдёт, сервер станет основным, а прямой туннель остановится. Действуют разрешения этого ПК."
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
         Repeater {
@@ -171,7 +171,7 @@ GridLayout {
             MarvinButton {
                 objectName: "server-confirm"
                 variant: "primary"
-                text: "Сверить и подключить"
+                text: "Сверить и перейти на сервер"
                 enabled: !bridge.busy && !!verified.text.trim()
                 onClicked: bridge.request("server_pair_confirm", {fingerprint: verified.text.trim()})
             }

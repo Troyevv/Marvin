@@ -758,7 +758,7 @@ class Management:
                 raise ValueError("source_unavailable")
         if cmd.op in {"check_connection", "configure", "disconnect"} and (
                 self.catalogue.connected_mode or self.catalogue.action):
-            raise ValueError("Завершите проверку подключения и включите автономный режим.")
+            raise ValueError("Завершите проверку подключения и переключитесь на прямой резерв.")
         match cmd.op:
             case "server_mode" | "server_rename" | "server_revoke" | "server_pair_begin" | "server_pair_inspect" | "server_pair_confirm" | "server_forget" | "server_catalogue" | "server_refresh":
                 if not getattr(cmd, "panel_token", None):

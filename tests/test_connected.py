@@ -141,6 +141,47 @@ class Connected(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(client.connected_mode)
             self.assertFalse((client.path / "connected").exists())
 
+    async def test_verified_primary_and_offline_backup_survive_restart(self):
+        client = self.manager.catalogue
+        self.pair(client)
+        self.manager.settings = self.manager.settings.model_copy(
+            update={"tunnel_id": "tunnel_" + "1"*32, "connect_at_start": True})
+        with patch.object(client, "run"):
+            await client.confirm(fingerprint(self.host))
+            self.assertEqual(client.action, "check")
+            self.assertFalse(client.connected_mode)
+            await client.stop()
+        await self.manager.switch_mode(True)
+
+        def restart():
+            instance = self.manager.catalogue = Catalogue(self.path)
+            instance.bind(self.store, self.gateway, self.manager.switch_mode)
+            return instance
+
+        client = restart()
+        self.assertTrue(client.connected_mode)
+        self.manager.connect()
+        self.assertIsNone(self.manager.connecting)
+        self.manager.requests = Mock()
+        with patch.object(self.manager, "connect") as start:
+            client.update("offline", "network")
+            await client.command(SimpleNamespace(op="server_mode", mode="standalone"))
+            start.assert_called_once()
+            self.manager.requests.server_mode.assert_called_once_with(False)
+
+        client = restart()
+        with patch.object(client, "run"):
+            client.start()
+            self.assertTrue(client.view()["link"])
+            self.assertFalse(client.connected_mode)
+            self.assertFalse(client.action)
+            await client.stop()
+        client.update("connected")
+        await client.command(SimpleNamespace(op="server_mode", mode="server"))
+        self.assertEqual(client.action, "check")
+        self.assertFalse(client.connected_mode)
+        self.assertFalse((client.path / "connected").exists())
+
     async def test_fake_server_cannot_assert_success(self):
         client = self.manager.catalogue
         invite = self.pair(client)

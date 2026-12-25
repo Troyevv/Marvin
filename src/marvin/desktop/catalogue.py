@@ -379,6 +379,10 @@ class Catalogue:
         (self.path / "snapshot").unlink(missing_ok=True)
         self.pending = self.candidate = self.snapshot = None
         self.start()
+        # A newly confirmed v2 pair opts into the normal addressed read check.
+        # Ordinary startup must respect a manually selected direct route.
+        if self.state == "connecting" and self.connection.invitation.link_token and self.switch:
+            self.action = "check"
 
     async def forget(self):
         await self.stop()

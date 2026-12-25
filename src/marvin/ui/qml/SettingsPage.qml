@@ -13,6 +13,7 @@ ColumnLayout {
     }
     MarvinButton {
         objectName: "openOnboarding"
+        visible: !shell.viaServer
         text: panel.state.onboarding?.mode === "paused" ? "Продолжить настройку" : "Первоначальная настройка"
         glyph: "plug"
         onClicked: shell.go("onboarding")
