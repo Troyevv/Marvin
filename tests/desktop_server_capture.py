@@ -121,7 +121,9 @@ def capture(output):
           patch("marvin.ui.panel.ipc.request", request)):
         profile = Path(tmp)
         catalogue = Catalogue(profile)
-        panel = RuntimePanel(Mock(), LocalAccess(), profile, Mock(), Mock(), "a"*64)
+        access = LocalAccess()
+        access.set_grant("read", True)
+        panel = RuntimePanel(Mock(), access, profile, Mock(), Mock(), "a"*64)
         panel.timer.stop()
         window = panel.window
         try:

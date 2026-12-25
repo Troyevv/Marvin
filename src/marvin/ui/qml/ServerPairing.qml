@@ -13,6 +13,7 @@ GridLayout {
     property var draft: ({})
     property bool copied: false
     property bool alternative: false
+    readonly property bool canRead: panel.grants.some(g => g.name === "read" && g.enabled)
     readonly property string pin: bridge.catalogue.offer_pin || ""
     function join(value, fingerprint) {
         bridge.request("server_pair_quick", {label: label.text.trim(), invite: value, pin: fingerprint})
@@ -45,7 +46,7 @@ GridLayout {
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
         Repeater {
             model: !wizard.step && !bridge.paired
-                ? ["На сервере выберите профиль или общий доступ и создайте приглашение.", "Вставьте ссылку или найдите сервер в домашней сети и введите код.", "При следующем запуске Marvin подключится сам."]
+                ? ["На сервере выберите профиль или общий доступ и создайте приглашение.", "Вставьте ссылку или найдите сервер в домашней сети и введите код.", "Для автоматического входа после перезапуска сохраните чтение постоянно."]
                 : ["Название и запрос", "Ответ сервера", "Сверка отпечатка"]
             delegate: Txt {
                 required property int index
@@ -84,6 +85,13 @@ GridLayout {
                 enabled: !bridge.working
                 onAccepted: if (bridge.paired) begin.clicked(); else link.forceActiveFocus()
             }
+            GrantRow {
+                Layout.fillWidth: true
+                grantName: "read"
+                visible: !bridge.paired
+                enabled: !bridge.working
+                description: "Для проверки связи разрешите чтение состояния и списка модулей. «Постоянно» сохранит доступ после перезапуска."
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 visible: !bridge.paired
@@ -107,7 +115,7 @@ GridLayout {
                     objectName: "server-join"
                     text: "Подключить по ссылке"
                     variant: "primary"
-                    enabled: !bridge.working && !!label.text.trim() && !!link.text.trim()
+                    enabled: wizard.canRead && !bridge.working && !!label.text.trim() && !!link.text.trim()
                     onClicked: wizard.join(link.text.trim(), "")
                 }
                 MarvinButton {
@@ -151,7 +159,7 @@ GridLayout {
                     objectName: "server-join-code"
                     text: "Совпадает, подключить"
                     visible: !!wizard.pin
-                    enabled: !bridge.working && !!label.text.trim() && code.acceptableInput
+                    enabled: wizard.canRead && !bridge.working && !!label.text.trim() && code.acceptableInput
                     variant: "primary"
                     onClicked: wizard.join(code.text, wizard.pin)
                 }
