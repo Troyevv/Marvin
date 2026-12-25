@@ -2,6 +2,10 @@
 
 Общий трекер: [Marvin v1.0 — #1](https://github.com/Troyevv/Marvin/issues/1). Нормативная база: [ТЗ](docs/SPEC_V1.md), [EDGPT](docs/EDGPT_DATA.md), [Windows/Desktop](docs/WINDOWS_DESKTOP.md), [приёмка](docs/ACCEPTANCE.md).
 
+## Marvin Ecosystem — домашние устройства
+
+Подробный [план Ecosystem E0–E8](docs/integration/Marvin-Ecosystem.md) объединяет существующие задачи R7 [#34](https://github.com/Troyevv/Marvin/issues/34), R8 [#35](https://github.com/Troyevv/Marvin/issues/35) и R9 [#36](https://github.com/Troyevv/Marvin/issues/36). Marvin Server на Beelink — центр семейных профилей, общих и личных устройств, межустройственной телеметрии, адресного MCP и Dot. Первая поставка предполагает серверную основу и простое сопряжение Windows; далее нативный клиент Android для смартфона, планшета и TV, интеграция с общим брифингом и инициативой, голос и сквозная приёмка. Начат этап E0 — аудит базовой ревизии и подготовка стенда. Номера существующих работ и условия приёмки v1 сохраняются.
+
 **Обязательный план v1 включает 18 задач с учётом R1.8. Владелец принял общую сборку R1.8 на Windows.** Номер R обозначает устойчивый идентификатор работы, а номер GitHub — конкретную issue. Не переиспользовать один R-номер для другой механики.
 
 [Marvin Media #224](https://github.com/Troyevv/Marvin/issues/224) · реализация слита в main с [#225](https://github.com/Troyevv/Marvin/pull/225). Статус Windows-поставки указан в [README](README.md#статус-поставки). [Макеты и сравнение](docs/design/media/README.md) · [приёмка](docs/integration/Media.md).
