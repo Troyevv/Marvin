@@ -574,6 +574,8 @@ class RuntimePanel(QObject):
             self.steam_host.primary_pool.start(lambda: self.run_ipc(key, fn, token))
         else:
             lane = operation if ipc.read_only(operation, action) else None
+            if lane == "media" and action == "cover":
+                lane = "media-cover"
             self.queue.append((key, fn, lane, priority, token))
             self.dispatch_queue()
 
@@ -588,6 +590,9 @@ class RuntimePanel(QObject):
                     if self.running:
                         return
                     break
+                # Leave room for the latest track even with several queued covers.
+                if op == "media-cover" and op in self.running.values():
+                    continue
                 if op == "status" or sum(x != "status" for x in self.running.values()) < 2:
                     break
             else:
@@ -919,7 +924,6 @@ class RuntimePanel(QObject):
             if previous.get("game") == "x4" and previous.get("action") == "gaming_action":
                 self.operationDetails(previous["operation_id"])
         if self.media_dirty is not None and "media-view" not in self.pending and self.media_dirty.is_set():
-            self.media_dirty.clear()
             self.media_host.sync(None)
         self.flight_host.update()
         self.gameplay.poll(t)

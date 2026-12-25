@@ -86,6 +86,8 @@ class Session:
         self.label = source_label(self.app)
         self.observer = history.Observer()
         self.track = {}
+        self.track_revision = 0
+        self.check_properties = False
         self.dirty = True
         self.generation = 0
         self.events = ExitStack()
@@ -103,33 +105,96 @@ class Session:
                 raise
             self.events.callback(unsubscribe, getattr(source, f"remove_{event}_changed"), token)
 
+        self.metadata = self.cover_task = None
+        self.events.callback(self.invalidate)
+
+    def invalidate(self):
+        self.generation += 1
+        self.dirty = True
+        # Release the sampler even if a WinRT operation finishes after cancellation.
+        for pending in (self.metadata, self.cover_task):
+            if pending is not None:
+                pending.cancel()
+        self.metadata = self.cover_task = None
+
     def change(self, event):
         if event == "media_properties":
-            self.generation += 1
-            self.dirty = True
+            self.invalidate()
+        else:
+            # Playback/timeline events can follow a stale properties response.
+            # Coalesce them without cancelling an in-flight metadata read.
+            self.check_properties = True
         self.service.wake.set()
 
-    async def read(self, service, selected, game, info):
-        if self.dirty:
-            version = self.generation
-            props = await self.source.try_get_media_properties_async()
-            track = dict(title=clean(props.title), artist=clean(props.artist), album=clean(props.album_title),
-                         cover="", tones={}, jpeg=b"") if props else {}
-            if props and (selected or service.collecting):
-                try:
-                    thumbnail = props.thumbnail
-                    if thumbnail:
-                        async with asyncio.timeout(1):
-                            track["cover"], track["jpeg"], track["tones"] = await artwork(thumbnail)
-                except OSError:
-                    # Missing/protected artwork must not disable transport.
-                    pass
+    async def load_cover(self, thumbnail, track, version):
+        try:
+            async with asyncio.timeout(1):
+                cover, jpeg, tones = await artwork(thumbnail)
+        except (OSError, TimeoutError):
+            return
+        if version != self.generation or self.track is not track or not cover:
+            return
+        self.track = dict(track, cover=cover, jpeg=jpeg, tones=tones)
+        self.service.wake.set()
+
+    async def read_properties(self, with_art):
+        self.check_properties = False
+        version = self.generation
+        request = asyncio.ensure_future(self.source.try_get_media_properties_async())
+        # Release the sampler without waiting for the provider's cancellation
+        # handshake. A cancelled provider must not cancel the monitor itself.
+        waiter = self.metadata = asyncio.shield(request)
+        try:
+            props = await waiter
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            return False
+        except Exception:
             if version != self.generation:
+                return False
+            raise
+        finally:
+            self.metadata = None
+            if not request.done():
+                request.cancel()
+        if version != self.generation:
+            return False
+
+        title = clean(props.title) if props else ""
+        if not title and self.track.get("title"):
+            # Never commit the transient blank between two real titles.
+            return False
+        track = dict(title=title, artist=clean(props.artist), album=clean(props.album_title),
+                     cover="", tones={}, jpeg=b"") if props else {}
+        changed = any(track.get(k) != self.track.get(k) for k in ("title", "artist", "album"))
+        if not self.dirty and not changed:
+            return True  # no artwork work for ordinary position/status updates
+        if changed:
+            self.token = uuid4().hex
+        # GSMTC has no persistent song ID. Count transitions at the source,
+        # independently of timeline validity, mixer tokens and IPC batching.
+        if title and title.casefold() != self.track.get("title", "").casefold():
+            self.track_revision += 1
+        if self.cover_task is not None:
+            self.cover_task.cancel()
+            self.cover_task = None
+        if props and with_art:
+            try:
+                thumbnail = props.thumbnail
+            except OSError:
+                thumbnail = None
+            if thumbnail:
+                if not changed and self.track.get("cover"):
+                    track.update({k: self.track[k] for k in ("cover", "jpeg", "tones")})
+                self.cover_task = asyncio.create_task(self.load_cover(thumbnail, track, version))
+        self.track, self.dirty = track, False
+        return True
+
+    async def read(self, service, selected, game, info):
+        if self.dirty or (selected and self.check_properties):
+            if not await self.read_properties(selected or service.collecting):
                 return None
-            identity = ("title", "artist", "album")
-            if any(track.get(k) != self.track.get(k) for k in identity):
-                self.token = uuid4().hex
-            self.track, self.dirty = track, False
         stamp, duration, position = timeline_state(self.source)
         now = round(time.time()*1000)
         if stamp <= 0 or position is None or position < 0 or stamp > now+1000 or (duration and position > duration):
@@ -165,7 +230,8 @@ class Session:
         if self.device != previous_device:
             self.token = uuid4().hex
         return dict({k: v for k, v in self.track.items() if k != "jpeg"},
-                    source=self.id, token=self.token, playing=running, status=info.playback_status.name,
+                    source=self.id, token=self.token, trackRevision=self.track_revision,
+                    playing=running, status=info.playback_status.name,
                     position=position, stamp=stamp, rate=info.playback_rate or 1, caps=caps,
                     shuffle=info.is_shuffle_active, repeat=info.auto_repeat_mode,
                     volumeReason=self.volume_reason, volume=self.sound[1] if self.sound else None, muted=self.sound[2] if self.sound else None)
@@ -207,7 +273,6 @@ class Media:
     loop = None
     mixing_until = 0.0
     library = 0
-    revision = 0
     selected = ""
     stopping = False
     task = None
@@ -224,7 +289,15 @@ class Media:
         self.automatic = ""
         self.pinned = ""
         self.games = {}
-        self.view = {}
+        self._snapshot = ({}, 0)
+
+    @property
+    def view(self):
+        return self._snapshot[0]
+
+    @property
+    def revision(self):
+        return self._snapshot[1]
 
     def current_game(self):
         return (self.local_game and self.local_game()) or games.foreground(self.games)
@@ -258,8 +331,8 @@ class Media:
     def publish(self, view):
         current = dict(view, collecting=self.collecting, library=self.library)
         if current != self.view:
-            self.view = current
-            self.revision += 1
+            # A runtime IPC reader must never pair an old view with a new revision.
+            self._snapshot = current, self.revision + 1
             if self.dirty is not None:
                 self.dirty.set()
 
@@ -372,7 +445,14 @@ class Media:
         info = self.playback()
         view = {}
         game = self.current_game() if self.sessions else None
+        selected = next((s for s in self.sessions if s.id == self.selected), None)
+        version = selected.generation if selected else None
+
         def publish_selection():
+            # A newer event already scheduled a fresh sample, including when
+            # this pass was awaiting metadata from another player.
+            if view is None or (selected and selected.generation != version):
+                return
             sources = [dict(id=s.id, label=s.label, title=s.track.get("title",""))
                        for s in self.sessions]
             self.publish(dict(view, sources=sources, automatic=not self.pinned, game=game[0] if game else ""))
@@ -384,25 +464,27 @@ class Media:
                 async with asyncio.timeout(3):
                     data = await s.read(self, self.selected == s.id, game, info[s.id])
                 if data is None:
-                    # A second metadata change queued another pass. Don't
-                    # skip the other players' listening intervals.
-                    if s.id == self.selected and self.view.get("source") == s.id:
-                        view = self.view.copy()
+                    # Keep the last published selection while the provider
+                    # changes songs. Still observe the other players.
+                    if s.id == self.selected:
+                        view = None
                     continue
-                view.update(data)
+                if s.id == self.selected:
+                    view = data
             except Exception:
                 s.observer.last = None
                 if s.id == self.selected:
                     view = {"selected": s.id, "error": "Плеер не передал данные сессии."}
             # A background player can take the entire metadata timeout.
-            # Do not keep the selected track waiting for its thumbnail.
+            # Publish the selected track before reading the other players.
             if s.id == self.selected and len(self.sessions) > 1:
                 publish_selection()
         publish_selection()
 
     async def handle(self, cmd):
         if cmd.action == "view":
-            return dict(self.view, revision=self.revision)
+            view, revision = self._snapshot
+            return dict(view, revision=revision)
         if cmd.action == "report":
             return await asyncio.to_thread(history.report, self.store, cmd.period, cmd.anchor,
                                            cmd.section, cmd.filters, cmd.offset)

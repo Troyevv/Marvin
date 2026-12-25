@@ -459,12 +459,12 @@ class Library(unittest.TestCase):
             return identity, levels[app], False
         async def artwork(number):
             return str(number)*64,bytes([number]),{"accent":str(number)}
-        def sample(second):
+        def sample(second,position=None):
             stamp = self.start+second*1000
             for src in live:
                 timeline = src.get_timeline_properties.return_value
                 timeline.last_updated_time = datetime.fromtimestamp(stamp/1000,UTC)
-                timeline.position = timedelta(seconds=second)
+                timeline.position = timedelta(seconds=second if position is None else position)
             with patch("marvin.media.service.time.time",return_value=stamp/1000):
                 loop.run(service.sample())
         def send(action,target,token="",value=0):
@@ -474,6 +474,188 @@ class Library(unittest.TestCase):
         self.enterContext(patch.object(games,"foreground",return_value=None))
         self.enterContext(patch("marvin.media.service.artwork",side_effect=artwork))
         return service, live, sample, send, apps, levels
+
+    def test_latest_track_survives_late_metadata_and_cover(self):
+        from types import SimpleNamespace
+        service, live, sample, *_ = self.three_players()
+        service.collecting = False
+        del live[1:]
+        source = live[0]
+        source.try_get_media_properties_async.return_value.title = "A"
+        sample(0)
+        session = service.sessions[0]
+
+        async def exercise():
+            started = {key: asyncio.Event() for key in ("B","C","D")}
+            release = asyncio.Event()
+            late = []
+            async def hold(key):
+                late.append(asyncio.current_task())
+                started[key].set()
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    # Model a provider completing despite cancellation.
+                    await release.wait()
+
+            async def properties():
+                title = current
+                if title == "C":
+                    await hold(title)
+                return SimpleNamespace(title=title, artist="Band", album_title="", thumbnail=title)
+
+            async def cover(title):
+                if title == "B":
+                    await hold(title)
+                else:
+                    started[title].set()
+                return title.lower()*64, title.encode(), {"accent":title}
+
+            source.try_get_media_properties_async.side_effect = properties
+            with patch("marvin.media.service.artwork",new=cover):
+                try:
+                    current = "B"
+                    session.change("media_properties")
+                    first = asyncio.create_task(service.sample())
+                    await started["B"].wait()
+                    self.assertEqual(service.view["title"],"B")
+                    self.assertFalse(service.view["cover"])
+                    await first
+                    current = "C"
+                    session.change("media_properties")
+                    obsolete = asyncio.create_task(service.sample())
+                    await started["C"].wait()
+                    current = "D"
+                    session.change("media_properties")
+                    await obsolete
+                    self.assertTrue(service.wake.is_set())
+                    service.wake.clear()
+                    await service.sample()
+                    self.assertEqual(service.view["title"],"D")
+                    await started["D"].wait()
+                    self.assertTrue(service.wake.is_set())
+                    service.wake.clear()
+                    await service.sample()
+                    latest = await service.handle(SimpleNamespace(action="view"))
+                    self.assertEqual((latest["title"],latest["cover"],latest["tones"]),
+                                     ("D","d"*64,{"accent":"D"}))
+                finally:
+                    release.set()
+                    await asyncio.gather(*late)
+                self.assertFalse(service.wake.is_set())
+                await service.sample()
+                self.assertEqual(await service.handle(SimpleNamespace(action="view")),latest)
+                self.assertEqual(session.track["jpeg"],b"D")
+                self.assertFalse(session.dirty)
+
+        asyncio.run(asyncio.wait_for(exercise(),3))
+
+    def test_spotify_missing_duration_across_all_ipc_batches(self):
+        from datetime import timedelta
+        from types import SimpleNamespace
+        from marvin.ui.media import MediaHost
+
+        service, live, sample, *_ = self.three_players()
+        del live[1:]
+        src = live[0]
+        timeline = src.get_timeline_properties.return_value
+        props = src.try_get_media_properties_async.return_value
+        props.thumbnail = None
+        # The observed order matters. Position jumps forward after the first
+        # reset, then duration disappears across the duplicate title events.
+        rows = [(0,"initial","A",226667,233812),
+                (219,"timeline_properties","A",0,215979),
+                (407,"timeline_properties","A",214545,215979),
+                (657,"timeline_properties","A",0,0),
+                (657,"media_properties","D",0,0),
+                (657,"media_properties","D",0,0),
+                (3829,"timeline_properties","D",1994,245680)]
+        views = []
+        for ms,event,title,position,length in rows:
+            if views:
+                service.sessions[0].change(event)
+            props.title = title
+            timeline.end_time = timedelta(milliseconds=length)
+            sample(ms/1000,position/1000)
+            views.append(service.view)
+        self.assertEqual(views[4]["title"],"D")
+        self.assertIsNone(views[4]["duration"])
+        for mask in range(16):
+            host = SimpleNamespace(confirmed=None,skip=None)
+            # Any subset of the four intermediate views can be coalesced.
+            batch = [views[0]] + [v for i,v in enumerate(views[1:5]) if mask & (1<<i)] + views[5:]
+            events = [MediaHost._notification(host,v,v["status"])[0] for v in batch]
+            self.assertEqual(events.count("track"),1)
+            first_d = next(i for i,v in enumerate(batch) if v["title"]=="D")
+            self.assertEqual(events[first_d],"track")
+            self.assertIsNone(batch[first_d]["duration"])
+
+    def test_event_order_and_coalesced_track_revisions(self):
+        service, live, sample, *_ = self.three_players()
+        del live[1:]
+        src = live[0]
+        props = src.try_get_media_properties_async.return_value
+        props.title = "A"
+        sample(0)
+        session = service.sessions[0]
+        initial = service.view.get("trackRevision")
+        # The provider may still return A when Windows first signals new metadata.
+        session.change("media_properties")
+        sample(1)
+        props.title = "B"
+        session.change("playback_info")
+        sample(2)
+        self.assertEqual(service.view["title"],"B")
+        self.assertEqual(service.view["trackRevision"],initial+1)
+        props.title = "C"
+        session.change("timeline_properties")
+        sample(3)
+        self.assertEqual(service.view["title"],"C")
+        self.assertEqual(service.view["trackRevision"],initial+2)
+        for title in ("", "D", "D", "A"):
+            props.title = title
+            session.change("media_properties")
+            sample(4)
+        self.assertEqual(service.view["trackRevision"],initial+4)
+        self.assertEqual(service.view["title"],"A")
+        props.artist = "Corrected"
+        props.album_title = "Updated"
+        session.change("media_properties")
+        sample(5)
+        self.assertEqual(service.view["artist"],"Corrected")
+        with patch("marvin.media.service.artwork") as artwork:
+            for event in ("timeline_properties","playback_info","timeline_properties"):
+                session.change(event)
+            calls = src.try_get_media_properties_async.await_count
+            sample(6)
+            sample(7)
+            self.assertEqual(src.try_get_media_properties_async.await_count,calls+1)
+            artwork.assert_not_awaited()
+        self.assertEqual(service.view["trackRevision"],initial+4)
+
+    def test_cancelled_provider_does_not_stop_media(self):
+        service, live, sample, *_ = self.three_players()
+        del live[1:]
+        sample(0)
+        session = service.sessions[0]
+        src = live[0]
+        src.try_get_media_properties_async.side_effect = asyncio.CancelledError
+        session.change("media_properties")
+        sample(1)
+        src.try_get_media_properties_async.side_effect = None
+        src.try_get_media_properties_async.return_value.title = "Final"
+        session.change("media_properties")
+        sample(2)
+        self.assertEqual(service.view["title"],"Final")
+
+    def test_cover_timeout_keeps_current_transport(self):
+        service, live, sample, *_ = self.three_players()
+        del live[1:]
+        with patch("marvin.media.service.artwork",side_effect=TimeoutError):
+            sample(0)
+        self.assertEqual(service.view["title"],"Track 0")
+        self.assertFalse(service.view["cover"])
+        self.assertIn("next",service.view["caps"])
 
     def test_mixer_confirmation_is_from_post_write_readback(self):
         media, live, sample, send, apps, levels = self.three_players()
@@ -575,8 +757,12 @@ class Library(unittest.TestCase):
         for src in live[1:]:
             src.get_playback_info.return_value.playback_status.name = "PLAYING"
         service.manager.get_current_session.return_value = live[2]
+        service.wake.clear()
         sample(1)
         self.assertEqual(service.view["source"],service.sessions[2].id)
+        self.assertTrue(service.wake.is_set())  # thumbnail completion wakes monitor()
+        service.wake.clear()
+        sample(1)
         self.assertEqual(service.view["cover"],"3"*64)
         service.manager.get_current_session.return_value = live[1]
         sample(2)
