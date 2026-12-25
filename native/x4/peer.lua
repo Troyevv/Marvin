@@ -15,7 +15,8 @@ GetCommander = noop
 IsDockingPossible, CanTradeWith = yes, yes
 Helper = {traderuleOptions={{id=1,text="Все"},{id=2,text="Свои"}}}
 function GetComponentData(key, ...)
-    local data = {assignedpilot="20", sectorid="5", isplayerowned=true, name="Модуль", ispausedmanually=production, isfunctional=true}
+    local data = {assignedpilot="20", sectorid="5", isplayerowned=key~="98", name="Модуль",
+        classid="ship_m", primarypurpose="trade", isfleetlead=key==ship, ispausedmanually=production, isfunctional=true}
     local result = {}
     for i=1,select("#",...) do result[i] = data[select(i,...)] end
     return unpack(result, 1, select("#",...))
@@ -31,10 +32,14 @@ end
 function C.GetAmountOfWareAvailable() return 3 end
 function C.GetAllFactionShips(buf) buf[0]=ship; return 1 end
 function GetFreeCargoAfterTradeOrders() return 10 end
-function GetWareExchangeTradeList() return {{ware="ore", id="77",amount=6,isselloffer=true}} end
+function GetWareExchangeTradeList() return {[77]={ware="ore", id="77",amount=6,isselloffer=true}} end
 function GetOrderParams(_,i) return {{value=queue[i].target}} end
 function SetOrderParam(_,i,n,_,target) if n==1 then queue[i].target=target end end
-function AddTradeToShipQueue() C.CreateOrder(ship,"Trade"); transfer=true end
+function AddTradeToShipQueue()
+    C.CreateOrder(ship,"TradePerform")
+    table.insert(queue,1,{id="444",orderdef="Undock",state="started",enabled=true})
+    transfer=true
+end
 C.GetCurrentGameTime = zero
 C.GetPlayerID, C.GetNumAllFactionShips, C.GetNumAllFactionStations = id, id, id
 C.GetNumCargoTransportTypes, C.GetCargoTransportTypes, C.GetPlayerOccupiedShipID = zero, zero, zero
@@ -51,7 +56,8 @@ function C.PauseProductionModule(_,value) production=value end
 function C.IsGamePaused() return paused end
 function C.GetSubordinateGroupAssignment() return "" end
 function C.GetOrders3(buf,n) for i=1,n do buf[i-1]=queue[i] end; return n end
-function C.GetNumOrders() return #queue end
+function C.GetNumOrders(uid) return uid=="77" and 0 or #queue end
+function C.GetOrderQueueCurrentIdx() return 1 end
 function C.GetOrderID(_,i) return queue[i].id end
 function C.CreateOrder(_,name)
     table.insert(queue,{id=tostring(100+#queue), orderdef=name,state="setup"})
@@ -67,6 +73,10 @@ DebugError=print
 MarvinX4Pair="fixture"
 dofile("mod/ui/json.lua")
 if arg[1] == "native" then
+    C.EnableOrder=function()
+        table.insert(queue,1,{id="36918",orderdef="Undock",state="started",enabled=true})
+        return true
+    end
     dofile("mod/ui/transport.lua")
     dofile("mod/ui/game.lua")
     local m=assert(package.loadlib("MarvinX4.dll","luaopen_marvin_x4"))()
@@ -77,7 +87,7 @@ if arg[1] == "native" then
         repeat until m.ticks()-t>=12
     until m.ticks()-start>=2800
     m.close()
-    assert(#queue==2 and queue[1].id=="99" and queue[2].target==station)
+    assert(#queue==3 and queue[1].id=="36918" and queue[2].id=="99" and queue[3].target==station)
     return
 end
 local json = MarvinX4Json
@@ -111,9 +121,24 @@ local function sample()
 end
 local page=request("sample",{ships={ship},stations={station},token="t",directory={kind="ships",start=0}})
 assert(page.data.directory.items[1].key==ship)
+local listed = page.data.directory.items[1]
+assert(listed.lead and listed.ship_class=="ship_m" and listed.purpose=="trade")
+local extra = request("sample",{ships={ship},stations={station},token="t",world="m123_456",inspect="control",
+    target={addressed=true, ships={"77"}, stations={station}}})
+assert(extra.ok and extra.data.targeted and extra.data.fleet[1].ship_id==ship)
+assert(extra.data.details[1].ship_id=="77" and extra.data.details[1].docking[1].possible)
+assert(extra.data.details[1].ship_class=="ship_m" and extra.data.details[1].purpose=="trade")
+local isolated = request("sample",{ships={ship},stations={station},token="t",world="m123_456",inspect="fleet",
+    read={addressed=true,ships={"77"}}})
+assert(isolated.data.details[1].ship_id=="77" and not isolated.data.details[1].docking)
+assert(isolated.data.control[1].ship_id==ship and not isolated.data.targeted)
+local denied = request("sample",{ships={ship},stations={station},token="t",world="m123_456",inspect="control",
+    target={addressed=true,ships={"98"}}})
+assert(denied.ok and not denied.data.targeted and not denied.data.details)
 local ingredient=page.data.stations[3].inputs[1]
-assert(ingredient.quantity==12 and ingredient.available==3)
-local function run(key,action,args,delay,before)
+assert(ingredient.quantity==12 and ingredient.available==3 and ingredient.shortfall==9)
+local evidence
+local function run(key,action,args,delay,before,after)
     local actionargs={token="t",campaign="m123_456", operation_id="op",
         effect={effect="x4_"..action,subject=key,arguments=args}}
     sample()
@@ -122,13 +147,41 @@ local function run(key,action,args,delay,before)
     if not response then return "closed" end
     assert(response.ok,action)
     if response.data.status=="accepted" then
+        if after then after() end
         local verify = request("verify",{operation_id="op"})
         assert(verify.ok,action)
+        evidence = verify.data.evidence
         return verify.data.status
     end
+    evidence = response.data.evidence
     return response.data.status
 end
 local dock = {station_id=station}
+assert(page.data.control[1].docking[1].possible and not page.data.fleet[1].docking)
+assert(run(ship,"queue_dock",dock,nil,function() IsDockingPossible=function() return false end end)=="rejected")
+assert(evidence=="x4_dock_blocked" and #queue==1)
+IsDockingPossible=function() error("unknown") end
+assert(run(ship,"queue_dock",dock)=="rejected" and evidence=="x4_dock_unknown")
+IsDockingPossible=yes
+C.IsOrderSelectableFor=function() return false end
+assert(run(ship,"queue_dock",dock)=="rejected" and evidence=="x4_order_locked")
+C.IsOrderSelectableFor=yes
+C.GetPlayerOccupiedShipID=function() return ship end
+-- This test has no nearby radar data.
+GetContainedStations=function() return {} end
+C.GetContextByClass=zero
+assert(run(ship,"queue_dock",dock)=="rejected" and evidence=="x4_occupied")
+C.GetPlayerOccupiedShipID=zero
+assert(run(ship,"cancel_pending_order",{order_id="99"})=="rejected" and evidence=="x4_cancel_locked")
+assert(#queue==1 and queue[1].id=="99")
+local group=C.GetSubordinateGroupAssignment
+C.GetSubordinateGroupAssignment=function() return "defence" end
+local assign={commander_id=station,assignment="trade",group=1}
+assert(run(ship,"assign_commander",assign)=="rejected" and evidence=="x4_group")
+C.GetSubordinateGroupAssignment=group
+GetCommander=function(n) if n==station then return ship end end
+assert(run(ship,"assign_commander",assign)=="rejected" and evidence=="x4_chain")
+GetCommander=noop
 assert(run(ship,"queue_dock",dock)=="applied" and queue[1].id=="99" and queue[2].target==station)
 assert(run(ship,"cancel_pending_order",{order_id="101"})=="applied" and #queue==1)
 assert(run(ship,"queue_move",{sector_id="5"})=="applied")
@@ -142,15 +195,95 @@ end)=="applied" and production)
 queue[1].state="started"
 amount=6
 assert(run(module,"set_production_paused",{paused=false})=="applied" and not production)
+-- Verify the opposite side and a second observed ware after changing a rule.
+local cargo = C.GetCargo
+local getrule = C.GetContainerTradeRuleID
+C.GetNumCargo=function() return 2 end
+C.GetCargo=function(buf,n,key)
+    cargo(buf,n,key)
+    buf[1]={ware="silicon",amount=5}
+    return 2
+end
+local adjacent=-1
+C.GetContainerTradeRuleID=function(uid,side,ware)
+    if ware=="silicon" then return adjacent end
+    return getrule(uid,side)
+end
 assert(run(station,"set_trade_rule",{ware_id="ore",side="sell",rule_id=2})=="applied" and rule==2)
+assert(run(station,"set_trade_rule",{ware_id="ore",side="sell",rule_id=1},nil,nil,
+           function() adjacent=2 end)=="unknown")
+C.GetNumCargo,C.GetCargo,C.GetContainerTradeRuleID=id,cargo,getrule
 assert(run(ship,"queue_transfer",{from_id=station,to_id=ship,ware_id="ore",quantity=2})=="applied")
+assert(evidence==queue[#queue].id and evidence~="444")
 assert(run(ship,"queue_transfer",{from_id=station,to_id=ship,ware_id="ore",quantity=2})=="rejected")
+-- A second ship as defence commander, without promoting the new order.
+queue = {}
+local defence = {token="d",campaign="m123_456", operation_id="def",
+    effect={effect="x4_assign_commander",subject=ship,arguments={commander_id="77",assignment="defence",group=2}}}
+local pair=request("sample",{ships={ship,"77"},stations={station},token="d"})
+assert(pair.ok and request("action",defence).data.status=="accepted")
+assert(request("verify",{operation_id="def"}).data.status=="applied" and queue[1].target=="77")
+
+-- 1108: X4 can insert Undock inside EnableOrder or before the next frame.
+local function insert_undock()
+    table.insert(queue,1,{id="36918",orderdef="Undock",state="started",enabled=true})
+end
+local function readqueue()
+    return request("sample",{ships={ship},stations={station},token="t"}).data.fleet
+end
+local writes = 0
+C.CreateOrder=function(_,name)
+    writes=writes+1
+    table.insert(queue,{id="36916",orderdef=name,state="setup",enabled=true})
+    return #queue
+end
+for _,early in ipairs({true,false}) do
+    queue={}
+    C.EnableOrder=function() if early then insert_undock() end; return true end
+    writes=0
+    assert(run(ship,"queue_dock",dock,nil,nil,function() if not early then insert_undock() end end)=="applied")
+    assert(writes==1 and evidence=="36916")
+    local f=readqueue()
+    assert(f[2].order=="Undock" and not f[2].marvin and not f[2].cancelable)
+    assert(f[3].order=="DockAndWait" and f[3].marvin and f[3].cancelable and f[3].target==station)
+    C.GetOrderQueueCurrentIdx=function() error("unknown") end
+    assert(not readqueue()[3].cancelable)
+    C.GetOrderQueueCurrentIdx=function() return 2 end
+    assert(not readqueue()[3].cancelable)
+    assert(run(ship,"cancel_pending_order",{order_id="36916"})=="rejected" and #queue==2)
+    C.GetOrderQueueCurrentIdx=function() return 1 end
+    assert(run(ship,"cancel_pending_order",{order_id="36916"})=="applied")
+    assert(#queue==1 and queue[1].id=="36918")
+end
+C.EnableOrder=yes
+for _,change in ipairs({
+    function() queue[2].id="36917" end,
+    function() queue[2].target="888" end,
+    function() queue[2].state="failed" end,
+    function() queue[2].enabled=false end,
+    function() queue[2].orderdef="Wait" end,
+    function() queue[1].target="888" end,
+    function() queue[1].id="321" end,
+    function() table.insert(queue,1,{id="42",orderdef="Wait",state="started"}) end,
+    function() insert_undock(); table.insert(queue,1,{id="42",orderdef="Undock",state="started"}) end
+}) do
+    queue={{id="99", orderdef="MoveWait", state="started"}}
+    assert(run(ship,"queue_dock",dock,nil,nil,change)=="unknown")
+    for _,row in ipairs(readqueue()) do assert(not row.marvin) end
+end
+queue={{id="99", orderdef="MoveWait", state="started"}}
+assert(run(ship,"queue_dock",dock,nil,nil,insert_undock)=="applied")
+assert(readqueue()[4].marvin)
+queue[3].target="900"
+assert(not readqueue()[4].marvin)
+queue[3].target=station
+assert(not readqueue()[4].marvin)
 local n=#queue
 paused=true
-assert(run(ship,"queue_dock",dock)=="rejected")
+assert(run(ship,"queue_dock",dock)=="rejected" and evidence=="x4_paused")
 paused=false
-assert(run(ship,"queue_dock",dock,1950)=="rejected")
+assert(run(ship,"queue_dock",dock,1950)=="rejected" and evidence=="x4_deadline")
 assert(run(ship,"queue_dock",dock,6000)=="closed")
 scripts.onUpdate()
 assert(#queue==n)
-print("Synthetic queue, assignment, rules, production, transfer, pause and focus OK")
+print("Synthetic queue, Undock, provenance, assignment, rules, production, transfer, pause and focus OK")

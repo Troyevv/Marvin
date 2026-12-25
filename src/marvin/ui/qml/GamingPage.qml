@@ -224,9 +224,9 @@ ColumnLayout {
             }
             if (page.action === "disconnect") page.removingStream = page.expandedStream = ""
             page.warning = false
-            page.notice = ({x4_install:"Мод установлен. Запустите X4 и загрузите копию сохранения.", x4_rollback:"Предыдущий комплект восстановлен.",
+            page.notice = ({x4_rollback:"Предыдущий комплект восстановлен.",
                 x4_remove:"Мод удалён. Сохранения не изменены.", x4_focus:"Выбор обновлён. Ожидаем новый снимок.",connect:"Подключение добавлено.", disconnect:"Доступ отозван.", budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
-                revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:"Установка проверена."})[page.action]
+                revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:page.x4 ? "Папка игры выбрана." : "Установка проверена."})[page.action]
                 || ({unchanged:"Изменений файлов нет", waiting_for_save:"Ожидание сохранения",
                      queued:"Импорт в очереди", already_running:"Задание выполняется", deferred:"Обработка отложена"})[result.disposition] || ""
             if (page.action === "allow" || page.action === "revoke") {

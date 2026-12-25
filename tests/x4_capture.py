@@ -25,14 +25,15 @@ def capture(directory, profile):
                   module_id="11", station_id="2", ordinal=1, state="waitingforresources", cause="resources", inputs=[
                       dict(ware_id="ore", ware_name="Руда", quantity=120, available=45)])
     ship = dict(schema_id="x4.ship.v1", ship_id="1", name="Меркурий", code="RBT-251",
-                sector="Край еретиков", fleet_name="Снабжение", pilot=True)
+                sector="Край еретиков", fleet_name="Снабжение", pilot=True, ship_class="M")
     state = compact([station, station | dict(name="Солнечная электростанция", station_id="3", code="KBE-402"),
         module, module | dict(module_id="209813", name="Энергоэлементы", ordinal=2, cause="unknown", state="producing"),
         ship, ship | dict(ship_id="4", code="VCA-203", sector="Аргон Прайм"),
-        dict(schema_id="x4.ambient.v1", balance_text="12 453 000 Cr", ships=24, stations=3)])
+        dict(schema_id="x4.ambient.v1", balance_text="12 453 000 Cr", ships=24, stations=3)],
+        {"1":dict(docking=[dict(station_id="2", possible=True),dict(station_id="3", possible=False)])})
     game = dict(game_id="x4", title="X4: Foundations", profile_state="available", running=True, installed=True)
-    info = dict(**state, live=True, enabled=True, testing=True, observed=datetime.now(UTC).isoformat(),
-                headline="На связи", root="D:/SteamLibrary/steamapps/common/X4 Foundations", version="1.1.0",
+    info = dict(**state, live=True, verified=True, enabled=True, testing=True, observed=datetime.now(UTC).isoformat(),
+                headline="На связи", root="D:/SteamLibrary/steamapps/common/X4 Foundations", version="1.1.3",
                 source="fixture", rights=dict(collect=4, local=4, external=4), sources=[
                     dict(name=k,label=v,rights=dict(collect=True,local=True,external=True)) for k,v in LABELS.items()],
                 selected=dict(ships=["1","4"], stations=["2","3"]), permissions=[
@@ -120,6 +121,9 @@ def capture(directory, profile):
             window.resize(1032,780)
             evaluate("mainLoader.item.switchTab(0)")
             frame("overview",window)
+            center.setProperty("section",1)
+            frame("docking",window)
+            center.setProperty("section",0)
             observe = visual(window.contentItem(), "x4Observe")
             click(observe)
             QTest.qWait(100)
@@ -144,22 +148,40 @@ def capture(directory, profile):
             change = click_command(visual(window.contentItem(), "x4Access-external-switch"), "x4_access")
             assert change["right"] == "external" and change["enabled"] is False, change
             current = info.copy()
-            info.update(live=False, enabled=False, source="", root="", observed=None, paths=[current["root"]],
+            info.update(live=False, verified=False, enabled=False, source="", observed=None,
+                        otherGame="D:/Steam/steamapps/common/X4 Foundations/X4.exe",
+                        headline="Запущена другая копия X4",
+                        hint="Закройте игру и запустите X4.exe из папки мода. Ярлык Steam может открывать другую копию.")
+            evaluate("mainLoader.item.refresh()")
+            frame("other-game",window)
+            assert not center.property("installed") and center.property("bound")
+            info.update(root="", otherGame="", paths=[current["root"]],
                         headline="Требуется установка", hint="Закройте игру перед установкой. Используйте копию сохранения.")
             evaluate("mainLoader.item.refresh()")
             frame("install",window)
+            info.update(testing=False, recoverable=[current["root"]], hint="Найден мод вне профиля.")
+            evaluate("mainLoader.item.refresh()")
+            QTest.qWait(120)
+            click(visual(window.contentItem(), "x4Install"))
+            assert center.property("confirm")=="recover"
+            frame("recover",window)
+            center.setProperty("confirm","")
             info.clear()
             info.update(current)
-            step = dict(effect="x4_set_production_paused", caption="Приостановить производство",
-                        summary="Штаб-квартира · KBM-359 · Край еретиков\nЭнергоэлементы · № 2 · только этот модуль")
+            step = dict(effect="x4_queue_dock", caption="Добавить стыковку",
+                        summary="Меркурий · RBT-251 · Край еретиков · M\nК станции Штаб-квартира · KBM-359 · без резерва причала")
             plan = dict(action="gaming_action",game="x4",operation_id="a"*32,expires=int(time.time())+300,
                         revision=11,steps=[step],reversible=False)
             panel.set_dialog(dict(kind="plan", plan=plan, digest="b"*64))
             frame("decision",panel.consent)
             panel.set_dialog({})
-            panel.set_dialog(dict(kind="result", plan=plan, digest="b"*64, state="cancelled",error="stale_target"))
+            panel.set_dialog(dict(kind="result", plan=plan, digest="b"*64, state="cancelled",error="x4_dock_blocked"))
             frame("result",panel.consent)
             panel.set_dialog({})
+            for state in ("needs_review", "succeeded"):
+                panel.set_dialog(dict(kind="result", plan=plan, digest="b"*64, state=state))
+                frame(state,panel.consent)
+                panel.set_dialog({})
         panel.close()
 
 
