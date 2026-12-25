@@ -20,9 +20,25 @@ class Pair:
         self.key = None
         self.challenge = None
         self.done = False
+        self.resumed = 0
+        self.resume_nonce = None
+        self.resume_deadline = 0
 
     def request(self, path, body):
-        if self.done or monotonic() >= self.deadline:
+        if self.done:
+            if path == "/resume" and body == {}:
+                self.resume_nonce = secrets.token_hex(32)
+                self.resume_deadline = monotonic() + 15
+                return {"challenge": self.resume_nonce}
+            if (path == "/status" and self.resume_nonce and body["challenge"] == self.resume_nonce
+                    and monotonic() < self.resume_deadline):
+                self.key.verify(b64decode(body["signature"], validate=True),
+                                f"marvin-lab-resume-v1/{self.resume_nonce}".encode(), ec.ECDSA(hashes.SHA256()))
+                self.resume_nonce = None
+                self.resumed += 1
+                return {"verified": True}
+            raise ValueError
+        if monotonic() >= self.deadline:
             raise ValueError
         if path == "/pair" and self.key is None and self.attempts < 5:
             self.attempts += 1
@@ -67,6 +83,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--qr", type=Path)
+    parser.add_argument("--observe", action="store_true", help="keep accepting reconnects for 3 minutes")
     args = parser.parse_args()
     with HTTPServer(("127.0.0.1", 18768), Handler) as server:
         server.timeout = 1
@@ -80,3 +97,8 @@ if __name__ == "__main__":
         if not pair.done:
             raise SystemExit("expired")
         print("verified", flush=True)
+        if args.observe:
+            stop = monotonic() + 180
+            while monotonic() < stop:
+                server.handle_request()
+            print("reconnected", pair.resumed, flush=True)

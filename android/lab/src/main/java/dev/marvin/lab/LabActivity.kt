@@ -6,11 +6,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.text.InputFilter
 import android.text.InputType
-import android.util.Base64
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -20,13 +17,6 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.KeyPairGenerator
-import java.security.KeyStore
-import java.security.PrivateKey
-import java.security.Signature
 import java.util.concurrent.Executors
 
 /** Disposable loopback pairing experiment. No production address or personal data. */
@@ -36,7 +26,10 @@ class LabActivity : Activity() {
     private lateinit var code: EditText
     private lateinit var connect: Button
     private lateinit var qr: Button
-    private val alias = "marvin-lab"
+    private val guide by lazy { BackgroundGuide(this) }
+    private lateinit var battery: TextView
+    private lateinit var controls: LinearLayout
+    private val connection by lazy { Intent(this, LabConnection::class.java) }
     private val accent = Color.rgb(137, 207, 255)
 
     override fun onCreate(state: Bundle?) {
@@ -82,6 +75,25 @@ class LabActivity : Activity() {
             column.addView(this)
         }
         result = label("Ожидание подключения", 18f, accent)
+        battery = label("", 15f, Color.LTGRAY)
+        controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(controls)
+        fun action(title: String, run: () -> Unit) {
+            controls.addView(Button(this).apply {
+                text = title
+                setOnClickListener { run() }
+            })
+        }
+        action("Работа в фоне") { guide.show() }
+        action("Связь со стендом на 3 минуты") {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
+            } else {
+                startForegroundService(connection)
+            }
+        }
+        action("Остановить связь") { stopService(connection) }
         setContentView(ScrollView(this).apply {
             setBackgroundColor(Color.rgb(13, 21, 33))
             addView(column)
@@ -115,10 +127,11 @@ class LabActivity : Activity() {
         qr.isEnabled = false
         result.text = "Проверяем соединение…"
         worker.execute {
+            var success = false
             val message = try {
                 val value = readCode()
                 require(value.matches(Regex("[0-9]{6}")))
-                pair(value)
+                LabPeer.pair(value).also { success = true }
             } catch (_: IllegalArgumentException) {
                 "Проверьте код или изображение."
             } catch (_: Exception) {
@@ -127,6 +140,11 @@ class LabActivity : Activity() {
             runOnUiThread {
                 if (!isDestroyed) {
                     result.text = message
+                    if (success) {
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("paired", true).apply()
+                        updateControls()
+                        if (hasWindowFocus() && !isFinishing) guide.offer()
+                    }
                     connect.isEnabled = true
                     qr.isEnabled = true
                 }
@@ -134,44 +152,23 @@ class LabActivity : Activity() {
         }
     }
 
-    private fun pair(value: String): String {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (!store.containsAlias(alias)) {
-            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
-                initialize(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-                    .setDigests(KeyProperties.DIGEST_SHA256).build())
-                generateKeyPair()
-            }
-        }
-        val publicKey = store.getCertificate(alias).publicKey.encoded
-        val challenge = post("pair", JSONObject().put("code", value)
-            .put("key", Base64.encodeToString(publicKey, Base64.NO_WRAP)))
-        val token = challenge.getString("challenge")
-        val proof = Signature.getInstance("SHA256withECDSA").run {
-            initSign(store.getKey(alias, null) as PrivateKey)
-            update("marvin-lab-v1/$token".toByteArray())
-            sign()
-        }
-        val reply = post("verify", JSONObject().put("challenge", token)
-            .put("signature", Base64.encodeToString(proof, Base64.NO_WRAP)))
-        check(reply.getBoolean("verified"))
-        return reply.getString("message")
+    override fun onResume() {
+        super.onResume()
+        updateControls()
     }
 
-    private fun post(path: String, body: JSONObject): JSONObject {
-        val http = URL("http://127.0.0.1:18768/$path").openConnection() as HttpURLConnection
-        try {
-            http.instanceFollowRedirects = false
-            http.connectTimeout = 4000
-            http.readTimeout = 4000
-            http.requestMethod = "POST"
-            http.doOutput = true
-            http.setRequestProperty("Content-Type", "application/json")
-            http.outputStream.use { it.write(body.toString().toByteArray()) }
-            check(http.responseCode == 200)
-            return JSONObject(http.inputStream.use { String(it.readNBytes(4096), Charsets.UTF_8) })
-        } finally {
-            http.disconnect()
+    private fun updateControls() {
+        val paired = getPreferences(MODE_PRIVATE).getBoolean("paired", false)
+        controls.visibility = if (paired) android.view.View.VISIBLE else android.view.View.GONE
+        battery.text = if (paired) guide.status() else ""
+    }
+
+    override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, names, results)
+        if (code == 2 && results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            startForegroundService(connection)
+        } else if (code == 2) {
+            result.text = "Для проверки связи в фоне включите уведомления."
         }
     }
 
