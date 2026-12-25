@@ -15,7 +15,7 @@ import httpx
 from marvin.core.jobs import ProviderDeferred
 from marvin.core.link import profile_device
 from marvin.core.modules import Module
-from marvin.core.observations import drain_outbox
+from marvin.core.observations import Observation, drain_outbox
 from marvin.core.storage import Outbox
 from marvin.mcp.dependencies import before_publication
 from marvin.pr_testing.isolation import is_test_profile
@@ -136,6 +136,45 @@ class Steam(Module):
         if not c or self.state != "running" or self.connection is not c or not self.access.enabled("steam"):
             raise ValueError("permission_denied")
 
+    def research_subject(self, app=None):
+        """Personalized store research needs both current collections, even after dispatch."""
+        c = self.connection
+        self.current(c)
+        if not (c.profile.store and c.profile.library and c.profile.wishlist):
+            raise ValueError("permission_denied")
+        grants = [self.access.grant_identity(k) for k in (LIBRARY, WISHLIST, "dot_discovery")]
+        with self.store.reader() as db:
+            db.row_factory = self.store.db.row_factory
+            db.execute("BEGIN")
+            now = time.time()
+            for source in ("library", "wishlist"):
+                if read.source_status(db, c, source, now).state != "fresh":
+                    raise ValueError("source_unavailable")
+            if app and db.execute(
+                "SELECT 1 FROM membership WHERE scope=? AND app=? AND source IN ('library','wishlist')",
+                (c.scope, app),
+            ).fetchone():
+                raise ValueError("stale_target")
+        self.current(c)
+        return c.generation + "." + hashlib.sha256(json.dumps(grants).encode()).hexdigest()
+
+    def request_research(self, now):
+        subject = self.research_subject()
+        return self.publish_observation(Observation(
+            schema_version=1, kind="steam.research_requested", subject_id=subject,
+            source_event_id=uuid4().hex, position=int(now * 1000000), transition="point",
+            observed_at=sync.utc(now), expires_at=sync.utc(now + 1800), historical=False,
+            facts=dict(country=self.connection.profile.country, task=(
+                "Independently research Steam games. Check steam_list_library by playtime and recent play, "
+                "steam_list_wishlist and permitted activity/news. Search public Steam Store pages using "
+                "available web search. Compare candidates, verify the official app page. Never send private "
+                "profile data to search. Recommend one unowned, unwished game only if compelling. Explain "
+                "the match, a tradeoff and cite https://store.steampowered.com/app/<appid>/. Use "
+                "marvin_show_message with initiative, rich_response and finding kind store_recommendation "
+                "with integer app_id, title and summary. If no verified match, stay silent."
+            )),
+        ))
+
     def authorize_observation(self, kind, subject):
         c = self.connection
         self.current(c)
@@ -143,6 +182,10 @@ class Steam(Module):
             raise ValueError("permission_denied")
         grant = next(k.read_permission for k in KINDS if k.name == kind)
         self.access.require(grant)
+        if kind == "steam.research_requested":
+            if self.research_subject() != subject:
+                raise ValueError("permission_denied")
+            return
         if grant == WISHLIST:
             # Authorization may already hold Dot's inbox lock. Use a separate WAL reader.
             with self.store.reader() as db:
@@ -534,7 +577,9 @@ class Steam(Module):
             self.requests.discard(task)
 
     async def _request(self, c, source, app, manual=False, populate=False, background=False):
-        grant = {"library": LIBRARY, "wishlist": WISHLIST, "store": WISHLIST, "news": NEWS}.get(source)
+        grant = LIBRARY if source in sync.PRIVATE else {
+            "wishlist": WISHLIST, "store": WISHLIST, "news": NEWS
+        }.get(source)
         token = self.grant(grant) if background and grant else None
 
         def authorized():
@@ -556,7 +601,7 @@ class Steam(Module):
                 authorized()
                 now = time.time()
                 row = sync.status(db, c, source, app)
-                if populate and not eligible(db, c, source, app):
+                if (populate or background and source in ("schema", "progress")) and not eligible(db, c, source, app):
                     raise ValueError("source_unavailable")
                 if row and row["state"] == "fresh":
                     if populate and row["due"] > now:
@@ -649,7 +694,12 @@ class Steam(Module):
             authorized()
             pace.observe(time.monotonic() - started, error)
             if not applied:
-                await asyncio.to_thread(self.store.run, sync.record, c, source, app, time.time(), error)
+                def failed(db):
+                    authorized()
+                    sync.record(db, c, source, app, time.time(), error)
+                    authorized()
+
+                await asyncio.to_thread(self.store.run, failed)
             if manual:
                 raise ValueError("source_unavailable")
 
@@ -666,7 +716,7 @@ class Steam(Module):
         p = c.profile
         items = []
         rights = {name: self.grant(name) for name in (LIBRARY, WISHLIST, NEWS)}
-        if p.wishlist and rights[WISHLIST]:
+        if p.wishlist and rights[WISHLIST] and source in (None, "wishlist"):
             items.append(("wishlist", 0))
 
         def members(name, field):
@@ -675,12 +725,13 @@ class Steam(Module):
             rows = sync.members(db, c, name)
             return sorted(rows, key=lambda a: (-(json.loads(rows[a]["body"]).get(field) or 0), a))
 
-        wishes = members("wishlist", "added") if rights[WISHLIST] else []
-        recent = members("library", "last")[:4] if rights[LIBRARY] else []
+        wishes = members("wishlist", "added") if rights[WISHLIST] and source in (None, "store", "news") else []
+        owned = members("library", "last") if rights[LIBRARY] and source not in ("wishlist", "fx") else []
+        recent = owned[:4]
         # Prices already observed on sale go first inside Wishlist, but viewport
         # and selected games remain first. No automatic whole-library enrichment.
         discounts = {}
-        if p.store:
+        if p.store and source in (None, "store", "news"):
             discounts = {
                 app: json.loads(price).get("discount_pct", 0)
                 for app, price in db.execute(
@@ -689,18 +740,33 @@ class Steam(Module):
                 )
             }
         wishes.sort(key=lambda a: -(discounts.get(a) or 0))
-        if p.store and rights[WISHLIST]:
+        if p.store and rights[WISHLIST] and source in (None, "store"):
             apps = dict.fromkeys([*self.visible_apps, *wishes, *p.interests, *recent])
             items.extend(("store", a) for a in apps)
-        if p.news and rights[NEWS]:
-            apps = dict.fromkeys([*wishes, *p.interests, *recent])
+        if p.news and rights[NEWS] and source in (None, "news"):
+            # Cover the full library. Keep current games close to the front
+            # even if a large wishlist is being refreshed.
+            apps = dict.fromkeys([*wishes[:4], *p.interests, *recent, *wishes, *owned])
             items.extend(("news", a) for a in apps)
-        if p.library and c.sealed and rights[LIBRARY]:
+        if p.library and c.sealed and rights[LIBRARY] and source in (None, "library"):
             items.append(("library", 0))
-        if p.country == "KZ" and p.fx.mode == "auto":
+            if source == "library":
+                # Use idle capacity of this collector, not a second population job.
+                for app in dict.fromkeys([*self.visible_apps, *recent]):
+                    if app not in owned:
+                        continue
+                    schema = sync.status(db, c, "schema", app)
+                    if not schema or schema["due"] <= now:
+                        items.append(("schema", app))
+                    elif schema["state"] == "fresh" and db.execute(
+                        "SELECT 1 FROM achievement WHERE scope=? AND app=? AND source='schema' AND body<>'{}'",
+                        (c.scope, app),
+                    ).fetchone():
+                        items.append(("progress", app))
+        if p.country == "KZ" and p.fx.mode == "auto" and source in (None, "fx"):
             items.append(("fx", 0))
-        if source:
-            items = [item for item in items if item[0] == source]
+        if not items:
+            return []
         deadlines = {
             (s, a): due
             for s, a, due in db.execute(
@@ -711,7 +777,10 @@ class Steam(Module):
             previous = sync.status(db, c, "fx")
             if previous and previous["state"] == "fresh":
                 deadlines.pop(("fx", 0), None)
-        budget = dict(db.execute("SELECT host,due FROM budget"))
+        budget = dict(db.execute(
+            "SELECT host,CASE WHEN day=? AND count>=3000 THEN max(due,?) ELSE due END FROM budget",
+            (int(now // sync.DAY), (int(now // sync.DAY) + 1) * sync.DAY),
+        ))
         ready = {}
         for item in items:
             host = sync.HOST.get(item[0], "web")
@@ -719,6 +788,8 @@ class Steam(Module):
             # Preserve product priority among due sources, not the oldest epoch.
             if deadline <= now and item[0] not in ready:
                 ready[item[0]] = item
+                if source:
+                    break
         return list(ready.values())
 
     async def collect(self, source=None):
@@ -858,7 +929,13 @@ class Steam(Module):
             "steam.wishlist_released": "Игра вышла",
             "steam.official_news_published": "Новость Steam",
         }[item.kind]
-        body = facts.get("title") or f"Steam · AppID {facts['app_id']}"
+        body = facts.get("title")
+        if not body:
+            row = self.store.run(lambda db: db.execute(
+                "SELECT body FROM metadata WHERE scope=? AND app=? AND region=?",
+                (c.scope, facts["app_id"], c.profile.region),
+            ).fetchone())
+            body = (json.loads(row[0]).get("title") if row else None) or f"Steam · AppID {facts['app_id']}"
         price = facts.get("current") or facts.get("price", {}).get("current")
         if price:
             from decimal import Decimal

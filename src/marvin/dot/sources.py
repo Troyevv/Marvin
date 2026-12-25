@@ -17,7 +17,7 @@ PERMISSIONS = {
 }
 GROUPS = {
     "steam": ("steam.discount_started", "steam.price_dropped", "steam.wishlist_released",
-              "steam.official_news_published"),
+              "steam.official_news_published", "steam.research_requested"),
     "resources": ("system.resource_alert", "system.process_growth", "system.log_error_cluster"),
     "storage": ("system.volume_space", "system.free_space_drop", "system.folder_growth",
                 "system.disk_health_degraded", "system.file_analysis_completed"),

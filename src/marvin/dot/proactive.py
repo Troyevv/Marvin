@@ -169,6 +169,8 @@ class SignificantEvents(EventSubscription):
             if "server" not in updated.sources or updated.level == "off" or "system" not in updated.categories:
                 db.execute("UPDATE discovery_queue SET notify=0 WHERE source='server'")
             removed = [kind for kind, group in SOURCE.items() if group not in updated.sources]
+            if not updated.discovery or updated.level not in {"active", "companion"}:
+                removed.append("steam.research_requested")
             db.execute("""UPDATE significant_events SET grant_id=NULL,
                 state=CASE WHEN state='answered' THEN state ELSE 'revoked' END
                 WHERE work_request_id IS NULL AND kind IN (SELECT value FROM json_each(?))
@@ -312,6 +314,9 @@ class SignificantEvents(EventSubscription):
                 raise ValueError("queue_full")
             event = uuid4().hex
             first_due = now + cfg.debounce
+            # A sale or a batch of patches can arrive inside one notification
+            # interval. Keep the original expiry and receiver while waiting.
+            deliver_by = expires if owner == "steam" else min(expires, first_due + 300)
             db.execute(
                 """INSERT INTO significant_events
                 (id,provider,source_id,digest,kind,category,subject,observed,expires,body,created,transition,
@@ -333,7 +338,7 @@ class SignificantEvents(EventSubscription):
                     priority,
                     "waiting" if allowed else "suppressed",
                     first_due,
-                    min(expires, first_due + 300),
+                    deliver_by,
                     grant,
                     source_grant,
                     receiver,
@@ -356,6 +361,10 @@ class SignificantEvents(EventSubscription):
 
     @staticmethod
     def permitted_row(cfg, row, now):
+        if row["kind"] == "steam.research_requested" and (
+            not cfg.discovery or cfg.level not in {"active", "companion"}
+        ):
+            return False
         if requested_completion(row):
             # An accepted request's answer is not a new unsolicited initiative.
             # Explicit category/initiative withdrawal still revokes its receipt.
@@ -443,6 +452,9 @@ class SignificantEvents(EventSubscription):
                 return
             if finding and row["provider"] == "steam" and row["investigated_at"]:
                 self.discoveries.from_report(db, row, mid, finding)
+                if row["kind"] == "steam.research_requested":
+                    db.execute("UPDATE discovery_research SET state='saved',discovery_id=? WHERE id=?",
+                               (event_id, event_id))
             db.execute("UPDATE significant_events SET message_id=?,state='answered' WHERE id=?",
                        (mid, event_id))
         self.service.store.run(apply)
@@ -500,7 +512,12 @@ class SignificantEvents(EventSubscription):
                        (time.time(),row["id"]))
             related = []
             for child in db.execute("""SELECT * FROM significant_events WHERE state='suppressed'
-                    AND provider=? AND created>=? AND json_extract(body,'$.parent_event_id')=? LIMIT 4""",
+                    AND provider=? AND (provider='steam' OR created>=?)
+                    AND json_extract(body,'$.parent_event_id')=?
+                    ORDER BY CASE WHEN json_extract(body,'$.facts.news_type') IN ('patch','update','dlc')
+                                  THEN 1 ELSE 0 END DESC,
+                             coalesce(json_extract(body,'$.facts.price.discount_pct'),0) DESC,
+                             observed DESC LIMIT 4""",
                     (row["provider"], row["created"], row["id"])):
                 try:
                     self.authorize_row(child, self.sub, time.time())
@@ -516,7 +533,10 @@ class SignificantEvents(EventSubscription):
             "kind": obs.kind,
             "observed_at": obs.observed_at,
             "expires_at": obs.expires_at,
-            "facts": list(fields(obs.facts, "")) if row["provider"] == "steam" else [
+            "facts": list(fields(obs.facts, "")) + [
+                field for i, item in enumerate(related)
+                for field in fields({"kind": item.kind, **item.facts}, f"related[{i}]")
+            ] if row["provider"] == "steam" else [
                 {"name": f"{item.kind}.{key}", "value": value}
                 for item in related
                 for key, value in (item.facts | {"observed_at": item.observed_at.isoformat()}).items()
@@ -617,7 +637,7 @@ class SignificantEvents(EventSubscription):
                 ],
                 stats=dict(db.execute(
                     """WITH investigations(key,started) AS (
-                        SELECT 'research.'||id,created FROM discovery_research
+                        SELECT 'research.'||id,created FROM discovery_research WHERE repo!='Steam'
                         UNION ALL SELECT 'event.'||id,coalesce(investigated_at,first_sent)
                             FROM significant_events WHERE investigated_at IS NOT NULL OR message_id IS NOT NULL OR briefing_id IS NOT NULL
                         UNION ALL SELECT 'event.'||event_id,created FROM delegations
@@ -673,6 +693,24 @@ class SignificantEvents(EventSubscription):
                 data["expiry_reason"] = "delivery_window_closed"
         return data
 
+    @staticmethod
+    def group_steam(db, row, now):
+        # One investigation per burst and consent scope. No new queue.
+        kinds = ("steam.discount_started", "steam.price_dropped")
+        if row["kind"] not in kinds:
+            if row["kind"] != "steam.official_news_published":
+                return
+            kinds = (row["kind"], row["kind"])
+        db.execute(
+            """UPDATE significant_events SET state='suppressed',
+                   body=json_set(body,'$.parent_event_id',?)
+               WHERE provider='steam' AND id!=? AND kind IN (?,?) AND state='waiting'
+                 AND first_sent IS NULL AND expires>? AND receiver=? AND grant_id=? AND source_grant=?
+                 AND substr(subject,1,instr(subject,'.'))=?""",
+            (row["id"], row["id"], *kinds, now, row["receiver"], row["grant_id"], row["source_grant"],
+             row["subject"].partition(".")[0] + "."),
+        )
+
     def claim(self, db, sub):
         now = time.time()
         db.execute(
@@ -683,6 +721,8 @@ class SignificantEvents(EventSubscription):
             "UPDATE significant_events SET state='expired' WHERE state='delivered' AND reply_by<=?",
             (now,),
         )
+        db.execute("""UPDATE discovery_research SET state='no_finding'
+                      WHERE repo='Steam' AND state='open' AND expires<=?""", (now,))
         cfg = policy(db)
         for row in db.execute(
             """SELECT * FROM significant_events WHERE state IN ('waiting','sending') AND due<=?
@@ -706,7 +746,19 @@ class SignificantEvents(EventSubscription):
                     "SELECT count(*),max(first_sent) FROM significant_events WHERE first_sent>? AND work_request_id IS NULL",
                     (now - 86400,),
                 ).fetchone()
-                if count >= cfg.per_day or latest and latest + cfg.interval > now:
+                limited = count >= cfg.per_day or (latest is not None and latest + cfg.interval > now)
+                if row["provider"] == "steam" and limited:
+                    due = latest + cfg.interval
+                    if count >= cfg.per_day:
+                        due = max(due, db.execute(
+                            """SELECT first_sent FROM significant_events WHERE first_sent>?
+                               AND work_request_id IS NULL ORDER BY first_sent DESC LIMIT 1 OFFSET ?""",
+                            (now - 86400, cfg.per_day - 1),
+                        ).fetchone()[0] + 86400)
+                    if due < row["deliver_by"]:
+                        db.execute("UPDATE significant_events SET due=? WHERE id=?", (due, row["id"]))
+                        continue
+                if limited:
                     db.execute("UPDATE significant_events SET body=? WHERE id=?",
                                (json.dumps({"skip": "budget" if count >= cfg.per_day else "interval"}), row["id"]))
                     terminal("rate_limited")
@@ -717,6 +769,18 @@ class SignificantEvents(EventSubscription):
             ):
                 terminal("revoked")
                 continue
+            if row["provider"] == "steam" and row["first_sent"] is None:
+                try:
+                    self.authorize_row(row, sub, now)
+                except ValueError:
+                    terminal("revoked")
+                    continue
+                if row["kind"] == "steam.research_requested":
+                    if not self.discoveries.reserve_steam(db, row, cfg, now):
+                        terminal("rate_limited")
+                        continue
+                else:
+                    self.group_steam(db, row, now)
             reply_by = row["reply_by"] or min(row["expires"], now + 600)
             if row["attempts"] >= 3 or reply_by <= now:
                 terminal("failed")
@@ -752,6 +816,7 @@ class SignificantEvents(EventSubscription):
     async def run(self, stopping, drain):
         self.loop = asyncio.get_running_loop()
         await asyncio.to_thread(self.reconcile_messages)
+        next_research = 0
         while not stopping.is_set():
             self.wake.clear()
             delay = None
@@ -771,6 +836,9 @@ class SignificantEvents(EventSubscription):
                     await self.file_analysis.reconcile()
                 sub = self.sub
                 self.authorize(sub)
+                if self.service.steam_source and time.monotonic() >= next_research:
+                    next_research = time.monotonic() + 300
+                    await asyncio.to_thread(self.discoveries.request_steam)
                 event = await asyncio.to_thread(self.service.store.run, self.claim, sub)
                 if event:
                     eid = event["eventId"]
@@ -824,6 +892,8 @@ class SignificantEvents(EventSubscription):
                 )
                 if due is not None:
                     delay = max(0.01, due - time.time())
+                if next_research:
+                    delay = min(delay if delay is not None else 300, max(0.01, next_research - time.monotonic()))
             except ValueError:
                 pass
             except Exception as exc:

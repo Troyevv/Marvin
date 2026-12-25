@@ -44,7 +44,13 @@ class Publication(Facts):
     evidence: Evidence
 
 
+class Research(Facts):
+    country: str
+    task: str
+
+
 KINDS = (
+    EventKind("steam.research_requested", "games", WISHLIST, ("point",), Research, True),
     EventKind("steam.discount_started", "games", WISHLIST, ("entered",), Discount, True),
     EventKind("steam.price_dropped", "games", WISHLIST, ("point",), Drop, True),
     EventKind("steam.wishlist_released", "games", WISHLIST, ("point",), Release, True),
