@@ -28,6 +28,14 @@ def tap(node):
     adb("shell", "input", "tap", str((x+x2)//2), str((y+y2)//2))
 
 
+def wait_for_status(peer, count):
+    for _ in range(35):
+        if peer.resumed > count:
+            return
+        time.sleep(1)
+    raise RuntimeError("Missing authenticated background status")
+
+
 if __name__ == "__main__":
     with HTTPServer(("127.0.0.1", 18768), Handler) as server:
         server.pair = Pair()
@@ -35,14 +43,45 @@ if __name__ == "__main__":
         thread.start()
         adb("reverse", "tcp:18768", "tcp:18768")
         try:
+            adb("shell", "pm", "grant", "dev.marvin.lab", "android.permission.POST_NOTIFICATIONS")
             adb("shell", "am", "start", "-W", "-n", "dev.marvin.lab/.LabActivity")
             tap(find("class", "EditText"))
             adb("shell", "input", "text", server.pair.code)
             tap(find("text", "Подключиться"))
+            tap(find("text", "Позже"))
             find("text", "Ключ устройства подтверждён")
             assert server.pair.done
             print("Android Keystore and visible delivery verified")
+            adb("shell", "am", "force-stop", "dev.marvin.lab")
+            adb("shell", "am", "start", "-W", "-n", "dev.marvin.lab/.LabActivity")
+            tap(find("text", "Работа в фоне"))
+            tap(find("text", "Позже"))
+            tap(find("text", "Связь со стендом"))
+            wait_for_status(server.pair, 0)
+            adb("shell", "input", "keyevent", "KEYCODE_HOME")
+            wait_for_status(server.pair, server.pair.resumed)
+            adb("reverse", "--remove", "tcp:18768")
+            time.sleep(6)
+            before = server.pair.resumed
+            time.sleep(5)
+            assert server.pair.resumed == before
+            adb("reverse", "tcp:18768", "tcp:18768")
+            wait_for_status(server.pair, before)
+            print("Connection restored without entering another code")
+            adb("shell", "dumpsys", "battery", "unplug")
+            adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+            try:
+                state = adb("shell", "dumpsys", "deviceidle", "force-idle")
+                assert "deep" in state.lower(), state
+                time.sleep(6)
+            finally:
+                adb("shell", "dumpsys", "deviceidle", "unforce")
+                adb("shell", "dumpsys", "battery", "reset")
+                adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+            wait_for_status(server.pair, server.pair.resumed)
+            print("Fresh status after leaving Doze")
         finally:
+            adb("shell", "am", "force-stop", "dev.marvin.lab")
             server.shutdown()
             thread.join()
             adb("reverse", "--remove", "tcp:18768")
