@@ -51,6 +51,8 @@ class Household(unittest.IsolatedAsyncioTestCase):
         attached = [await self.attach(i, tools) for i in range(count)]
         sequences = [3] * count
         status = Counter()
+        known = [{} for _ in range(count)]
+        cold = []
         latency, discovery, polls, sizes = [], [], [], []
 
         async def send(i, action, **data):
@@ -64,11 +66,22 @@ class Household(unittest.IsolatedAsyncioTestCase):
         async def receive(i, idle):
             args, _ = attached[i]
             before = time.perf_counter()
-            response = await send(i, "poll", revision=args["expected_revision"])
+            response = await send(i, "poll", revision=args["expected_revision"], known_catalogues=known[i] or None)
             if idle:
-                polls.append((time.perf_counter() - before)*1000)
-                sizes.append(len(response.content))
-                self.assertNotIn("call", response.json())
+                data = response.json()
+                self.assertNotIn("call", data)
+                if not known[i]:
+                    cold.append(len(response.content))
+                    for entry in data["devices"]:
+                        self.assertEqual(len(entry["catalogue"]), len(tools))
+                        known[i][entry["device_id"]] = entry["catalogue_revision"]
+                    self.assertEqual(len(known[i]), count)
+                else:
+                    polls.append((time.perf_counter() - before)*1000)
+                    sizes.append(len(response.content))
+                    for entry in data["devices"]:
+                        self.assertNotIn("catalogue", entry)
+                        self.assertEqual(known[i][entry["device_id"]], entry["catalogue_revision"])
                 return
             call = response.json()["call"]
             self.assertEqual(call["device_id"], self.rows[i].device_id)
@@ -89,6 +102,8 @@ class Household(unittest.IsolatedAsyncioTestCase):
             for outcome in idle:
                 if isinstance(outcome, BaseException):
                     raise outcome
+            await asyncio.gather(*(receive(i, True) for i in range(count)))
+            self.assertLess(sum(sizes), sum(cold) // 10)
             for _ in range(3):
                 before = time.perf_counter()
                 roster = await self.route("list_devices")
@@ -107,12 +122,17 @@ class Household(unittest.IsolatedAsyncioTestCase):
             await send(0, "close")
             old = await self.route("call_device_tool", **attached[0][0])
             self.assertEqual(old.structuredContent["code"], "source_unavailable")
-            new, _ = await self.attach(0, tools)
+            new, session = await self.attach(0, tools)
             self.assertNotEqual(new["expected_revision"], attached[0][0]["expected_revision"])
+            refreshed = await self.post(0, "poll", session, 3, revision=new["expected_revision"],
+                                        known_catalogues=known[0])
+            changed = [d for d in refreshed.json()["devices"] if "catalogue" in d]
+            self.assertEqual([d["device_id"] for d in changed], [new["device_id"]])
+            self.assertEqual(changed[0]["catalogue_revision"], new["expected_revision"])
         finally:
             print("ecosystem", json.dumps(dict(
                 clients=count, http=dict(status), reads=len(latency),
                 elapsed_s=round(time.perf_counter()-started, 3), cpu_s=round(time.process_time()-cpu, 3),
-                rss_sample_max_mib=round(max(memory)/2**20, 1), idle_bytes=sum(sizes),
+                rss_sample_max_mib=round(max(memory)/2**20, 1), cold_bytes=sum(cold), idle_bytes=sum(sizes),
                 poll_ms=percentiles(polls) if polls else None, discovery_ms=percentiles(discovery) if discovery else None,
                 read_ms=percentiles(latency) if latency else None)))

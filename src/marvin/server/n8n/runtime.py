@@ -113,10 +113,10 @@ async def browser_listener(api, settings, directory, shell=None):
 
 
 @asynccontextmanager
-async def serve(app, sock, **tls):
+async def serve(app, sock, *, limit_concurrency=16, **tls):
     server = PrivateServer(uvicorn.Config(app, **tls, proxy_headers=False, access_log=False,
                                          log_level="warning", ws="none", lifespan="off",
-                                         limit_concurrency=16, timeout_graceful_shutdown=8))
+                                         limit_concurrency=limit_concurrency, timeout_graceful_shutdown=8))
     task = asyncio.create_task(server.serve(sockets=[sock]))
     try:
         while not server.started:

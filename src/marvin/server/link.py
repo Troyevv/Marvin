@@ -28,6 +28,10 @@ from .pairing import devices
 from .shell import admin_session
 
 
+# Concurrent long polls plus short requests and reconnects. Other listeners keep their own limits.
+LINK_CONCURRENCY = 48
+
+
 def record(db, row, action="", label=None):
     """The owner file grants access. SQLite can narrow it, never grant it."""
     name = "desktop." + row.device_id
@@ -307,6 +311,9 @@ class Devices:
             for entry in response["devices"]:
                 if entry["online"]:
                     peer = self.sessions[entry["device_id"]]
+                    entry["catalogue_revision"] = peer.revision
+                    if frame.known_catalogues and frame.known_catalogues.get(peer.row.device_id) == peer.revision:
+                        continue
                     entry["catalogue"] = [dict(name=t["name"], title=t["name"], description=t["description"][:512],
                                                 effect="read" if t["read"] else "change", permissions=[t["grant"]],
                                                 inputs=list(t["schema"].get("properties", {}))[:32])
@@ -371,7 +378,7 @@ async def listener(app, *, port=LINK_PORT, clients=devices):
         watch = app.gateway.devices.watch
         observer = asyncio.create_task(watch.run())
         try:
-            async with serve(app.gateway.devices, sock):
+            async with serve(app.gateway.devices, sock, limit_concurrency=LINK_CONCURRENCY):
                 yield sock.getsockname()[1]
         finally:
             observer.cancel()
