@@ -39,6 +39,89 @@ GridLayout {
     readonly property var filtered: rows.filter(row => group === "all" ||
         (group === "shared" ? !!row.shared : row.profile_id === group))
     readonly property var choices: ["all", "shared"].concat(owners)
+    component Measurements: ColumnLayout {
+        id: pane
+        required property string device
+        readonly property var view: tools.view.metrics?.[device] || null
+        readonly property var sample: view?.latest || ({})
+        readonly property var points: view?.trend || []
+        readonly property var labels: ({
+            battery: "Заряд", cpu: "CPU", gpu: "GPU", ram: "Память", disk: "Диск",
+            battery_c: "Батарея", cpu_c: "Процессор", gpu_c: "Видеокарта",
+            rx_bps: "Загрузка", tx_bps: "Отправка", disk_read_bps: "Чтение", disk_write_bps: "Запись"
+        })
+        readonly property var keys: Object.keys(labels).filter(k => points.some(p => p && p[k] != null))
+        readonly property string field: keys[choice.currentIndex] || keys[0] || ""
+        readonly property var values: points.filter(p => p && p[field] != null).map(p => p[field])
+        readonly property real ceiling: Math.max(field.endsWith("_bps") ? 1 : 100, ...values)
+        function format(k, n) {
+            if (n == null) return "—"
+            if (k.endsWith("_bps")) return n >= 1048576 ? (n / 1048576).toFixed(1) + " МБ/с" : (n / 1024).toFixed(1) + " КБ/с"
+            return Math.round(n) + (k.endsWith("_c") ? " °C" : "%")
+        }
+        Layout.fillWidth: true
+        visible: !!view && tools.connected && bridge.viaServer
+        spacing: 6
+        Txt {
+            Layout.fillWidth: true
+            color: pane.view?.fresh ? Theme.blue : Theme.muted
+            text: Object.keys(pane.labels).filter(k => pane.sample[k] != null)
+                .map(k => pane.labels[k] + " " + pane.format(k, pane.sample[k])).join(" · ")
+        }
+        Txt {
+            Layout.fillWidth: true
+            color: Theme.muted
+            size: 13
+            text: [pane.sample.charging ? "Зарядка" : "",
+                   ({wifi:"Wi-Fi", mobile:"Мобильная сеть", vpn:"VPN", other:"Другая сеть", offline:"Нет сети"})[pane.sample.network],
+                   pane.sample.observed ? (pane.view?.fresh ? "Измерено " : "Последний замер ") +
+                       Qt.formatDateTime(new Date(pane.sample.observed * 1000), "dd.MM HH:mm") : ""].filter(Boolean).join(" · ")
+        }
+        Disclosure {
+            Layout.fillWidth: true
+            title: "История за 7 дней"
+            objectName: "history-" + pane.device
+            visible: pane.keys.length > 0
+            Choice {
+                id: choice
+                Layout.fillWidth: true
+                Accessible.name: "Показатель"
+                model: pane.keys.map(k => pane.labels[k])
+            }
+            Row {
+                id: graph
+                Layout.fillWidth: true
+                Layout.preferredHeight: 64
+                spacing: 2
+                Repeater {
+                    model: pane.points
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property var reading: modelData?.[pane.field]
+                        width: Math.max(1, (graph.width + 2) / Math.max(1, pane.points.length) - 2)
+                        height: reading == null ? 1 : 3 + 61 * Math.max(0, reading / pane.ceiling)
+                        y: 64 - height
+                        radius: 2
+                        color: reading == null ? Theme.border : Theme.blue
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Txt { text: "7 дней назад"; color: Theme.muted; size: 13 }
+                Item { Layout.fillWidth: true }
+                Txt { text: "Сейчас"; color: Theme.muted; size: 13 }
+            }
+            Txt {
+                Layout.fillWidth: true
+                color: Theme.muted
+                size: 13
+                text: pane.values.length ? "От " + pane.format(pane.field, Math.min(...pane.values))
+                    + " до " + pane.format(pane.field, Math.max(...pane.values))
+                    + " · последний замер каждых 6 ч. Пробелы означают отсутствие данных." : ""
+            }
+        }
+    }
     property bool removing: false
     property bool revoking: false
     columns: bridge.compact ? 1 : 2
@@ -147,6 +230,7 @@ GridLayout {
                 color: tools.connected ? Theme.green : Theme.muted
                 text: "Linux · Общий · " + Theme.serverStatus(tools.view.state)
             }
+            Measurements { device: tools.view.server_id || "" }
             MarvinButton {
                 text: bridge.device ? "Открыть каталог" : "Каталог открыт"
                 enabled: !bridge.busy && !!bridge.device
@@ -190,6 +274,7 @@ GridLayout {
                     text: !tools.connected || !bridge.viaServer ? "Последний снимок" : modelData.online ?
                         "В сети · инструментов " + modelData.tools : "Нет связи"
                 }
+                Measurements { device: modelData.device_id }
                 MarvinButton {
                     text: bridge.device === modelData.device_id ? "Каталог открыт" : "Открыть каталог"
                     variant: "link"

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from hashlib import sha256
 from uuid import uuid4
 
@@ -13,7 +14,7 @@ from marvin.core.link import canonical, encode
 from marvin.core.metadata import DeviceID, Digest
 from marvin.core.storage import audit
 from .shell import admin_session
-from . import household, watch_tools
+from . import household, measurements, watch_tools
 
 
 class Discovery(Model):
@@ -31,6 +32,15 @@ class Profile(Model):
 class Target(Model):
     device_id: str = Field(pattern=r"^(?:[0-9a-f]{32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$")
     normalize = field_validator("device_id")(canonical)
+
+
+class DeviceStatus(Target):
+    profile_id: DeviceID | None = None
+
+
+class DeviceHistory(DeviceStatus):
+    start: float = Field(ge=0, le=253402300799, description="Inclusive receipt time in Unix seconds")
+    end: float = Field(gt=0, le=253402300799, description="Exclusive receipt time in Unix seconds")
 
 
 class Page(Target):
@@ -55,6 +65,13 @@ METHODS = {
                                        "through Marvin Server if direct Marvin returns HTTP 429 (MCP SSE probe). "
                                        "Optional profile_id filters to personal and shared devices, not an access grant. "
                                        "Ask if ambiguous. Never substitute a device."),
+    "marvin_get_device_status": (DeviceStatus, "Read only the latest measurement, units, online state and freshness. "
+                                 "Pass device_id and, for personal devices, the explicit owner profile_id from "
+                                 "marvin_list_profiles. Ask if unclear. Missing metrics are unavailable, never zero."),
+    "marvin_get_device_history": (DeviceHistory, "Request history separately for device_id. Personal devices require "
+                                  "explicit owner profile_id. Ask if unclear. Pass start and end as Unix seconds "
+                                  "for up to seven days. Up to 120 minute samples newest first by receipt. Use "
+                                  "next_end as the next exclusive end with the same start. Gaps are not zero."),
     "marvin_list_device_tools": (Page, "List one selected device's tools and current catalogue_revision. Follow next_cursor."),
     "marvin_get_device_tool_schema": (Schema, "Read the input schema, effect and example for a selected device tool before calling."),
     "marvin_call_device_tool": (Call, "Call a tool on the explicitly selected device. Use its current catalogue_revision as expected_revision. "
@@ -143,6 +160,32 @@ def page(device, rev, tools, cursor):
                 next_cursor=tag(start+20) if start+20 < len(names) else None)
 
 
+def device_reading(devices, query):
+    device = query.device_id
+    family = devices.store.run(household.read)
+    if device == devices.server:
+        if query.profile_id is not None and query.profile_id not in family.profiles:
+            raise ValueError("invalid_argument")
+        watch = devices.watch
+        if not watch.enabled() or watch.policy["paused"] or not watch.policy["resources"]:
+            raise ValueError("source_unavailable")
+        key, online = watch.policy["generation"], True
+    else:
+        row = next((r for r in devices.clients() if r.device_id == device and r.link_digest), None)
+        if not row or not devices.valid(row):
+            raise ValueError("source_unavailable")
+        key = measurements.authorize(family, row, query.profile_id)
+        session = devices.sessions.get(device)
+        online = bool(session and session.row == row and session.active and session.fresh())
+    at = time.time()
+    if isinstance(query, DeviceHistory):
+        view = devices.store.run(measurements.history, device, key, query.start, query.end, at)
+    else:
+        view = devices.store.run(measurements.status, device, key, online, at)
+    return dict(view, online=online, units=measurements.UNITS, as_of=at,
+                missing_fields="unavailable or not shared by the device")
+
+
 async def handle(devices, method, arguments):
     gateway = devices.app.gateway
     request_id = uuid4().hex
@@ -179,6 +222,12 @@ async def handle(devices, method, arguments):
                               name=family.profiles[query.profile_id], devices=entries)
             return result(target, request_id, devices=entries)
         target = query.device_id
+        if isinstance(query, DeviceStatus):
+            data = device_reading(devices, query)
+            gateway.probe.check("server_read", epoch)
+            devices.store.run(audit, "device.history" if isinstance(query, DeviceHistory) else "device.status",
+                              target + "/" + request_id)
+            return result(target, request_id, **data)
         if target != devices.server:
             label = next((row["label"] for row in devices.roster() if row["device_id"] == target), "")
         rev, tools = await catalogue(devices, target)

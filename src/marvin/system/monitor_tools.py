@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 from marvin.core.config import Model
+from marvin.core.link import Measurement
 from marvin.mcp.probe import READ, Result, result
 
 
@@ -46,7 +47,32 @@ class CounterReading(Model):
     diskWrite: float | None = None
 
 
+def device_measurement(module, due):
+    epoch = module.check("resources")
+    monitor = module.monitor
+    if not monitor.settings.get("resources", True):
+        raise ValueError("permission_denied")
+    if not due:
+        return None
+    data = monitor.reading()
+    if data.get("sampleStale") or not data.get("measuredAt"):
+        return None
+    network = (monitor.network_epoch is not None and monitor.settings.get("network", True)
+               and monitor.network_epoch == monitor.permission("system_network"))
+    sample = Measurement(observed=data["measuredAt"], cpu=data.get("cpu"), ram=data.get("ram"),
+                         gpu=data.get("gpu") if monitor.settings.get("gpu", True) else None,
+                         gpu_c=data.get("gpuTemp"), cpu_c=data.get("cpuTemp"),
+                         cpu_c_observed=data.get("cpuTempMeasuredAt"),
+                         disk_read_bps=data.get("diskRead"), disk_write_bps=data.get("diskWrite"),
+                         rx_bps=data.get("netRx") if network else None,
+                         tx_bps=data.get("netTx") if network else None)
+    module.check("resources", epoch)
+    return sample
+
+
 def register(gateway, module):
+    gateway.device_measurement = lambda due: device_measurement(module, due)
+
     @gateway.guarded("system_inventory", annotations=READ)
     async def system_get_current_load() -> Result[CounterReading]:
         """Read the latest locally sampled CPU, RAM and supported GPU utilization in percent,

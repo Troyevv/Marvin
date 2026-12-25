@@ -30,6 +30,10 @@ class Link:
         self.command_generation = "server:" + token_hex(16)
         self.file_sequence = 0
         self.files = False
+        self.measurements = False
+        self.measurement_generation = 0
+        self.measurement_minute = self.sent_minute = None
+        self.metrics = {}
         self.revision = None
         self.peer_catalogues = {}
         self.requests = getattr(gateway, "requests", None)
@@ -64,6 +68,7 @@ class Link:
                     or self.session and self.session != reply["session"]):
                 raise Mismatch("device")
             if action == "open":
+                self.measurements = reply.get("measurements") == 1
                 self.files = reply.get("file_transfer") == 1
             if action != "files":
                 self.session = reply["session"]
@@ -85,6 +90,21 @@ class Link:
                               schema=tool.inputSchema, description=tool.description or ""))
         return sorted(items, key=lambda item: item["name"])
 
+    def measurement_fields(self, tools):
+        fields = dict(measurement_generation=self.measurement_generation)
+        reader = getattr(self.gateway, "device_measurement", None)
+        try:
+            if not reader or not any(t["name"] == "system_get_current_load" for t in tools):
+                raise ValueError("permission_denied")
+            sample = reader(self.measurement_minute != self.sent_minute)
+            if sample:
+                fields["measurement"] = sample
+                self.sent_minute = self.measurement_minute
+        except ValueError:
+            fields["withdraw_measurements"] = True
+            self.sent_minute = None
+        return fields
+
     async def announce(self, action):
         tools = await self.catalogue()
         current = revision(tools, self.session)
@@ -99,10 +119,15 @@ class Link:
         # Only acknowledge revisions received in this authenticated session. Older
         # servers never return them and reject unknown request fields.
         known = {device: rev for device, (rev, _) in self.peer_catalogues.items()}
-        response = await self.exchange(action, revision=current, tools=tools if current != self.revision else None,
+        metrics = self.measurement_fields(tools) if self.measurements and action == "poll" else {}
+        response = await self.exchange(action, **metrics, revision=current, tools=tools if current != self.revision else None,
                                        result={"file_transfer": 1} if self.files and action == "poll" else None,
                                        events=events, known_catalogues=known if known and action == "poll" else None)
         if action == "poll" and not response.get("call"):
+            if self.measurements:
+                self.measurement_generation = response["measurement_generation"]
+                self.measurement_minute = response["measurement_minute"]
+                self.metrics = response.setdefault("metrics", self.metrics)
             updated = {}
             for entry in response["devices"]:
                 if not entry["online"] or not (rev := entry.get("catalogue_revision")):

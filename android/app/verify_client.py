@@ -100,13 +100,28 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
 
         tool = "android_ext_sensors_available_sensors"
         self.assertNotIn(tool, session.tools)
+        async with asyncio.timeout(30):
+            while True:
+                result = await self.route("get_device_status", device_id=device)
+                self.assertFalse(result.isError, result)
+                if result.structuredContent["latest"]:
+                    self.assertIn("ram", result.structuredContent["latest"])
+                    self.assertNotIn("samples", result.structuredContent)
+                    break
+                await asyncio.sleep(.2)
         await click("Ноутбук")
         await click("Показать как ноутбук")
         await click("Готово")
         await snapshot("marvin-home")
+        await click("Это устройство")
+        await asyncio.to_thread(lambda: find("text", "За 7 дней", exact=True, package=APP))
+        await snapshot("marvin-measurements")
+        await click("Готово")
         await click("Модули")
         await click("Доступ к системе", "content-desc")
         await expect(lambda: len(session.tools) == 2 and session.revision != initial)
+        hidden = await self.route("get_device_status", device_id=device)
+        self.assertIsNone(hidden.structuredContent["latest"])
         stale = await self.route("call_device_tool", device_id=device, tool_name="android_get_battery",
                                  expected_revision=initial, arguments={})
         self.assertTrue(stale.isError)

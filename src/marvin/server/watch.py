@@ -15,6 +15,7 @@ from marvin.core.receiver import EventSubscription
 from marvin.core.server_watch import Facts, Incident, Reading, ServerWatch
 from marvin.core.storage import audit
 from marvin.core.subscription import SubscriptionFile
+from . import measurements
 from .watch_sources import ACTIVE, collect, observe, quiet, signals
 
 
@@ -99,6 +100,7 @@ class Watch(EventSubscription):
     def configure(self, selection=None):
         policy = dict(selection, generation=uuid4().hex, grant=self.bind(), paused=False) if selection else None
         self.reset()
+        self.store.run(measurements.discard, self.devices.server)
         self.state = dict(initial(), policy=policy, budget=self.state["budget"])
         self.save()
         self.record("enabled" if policy else "disabled", self.device)
@@ -222,6 +224,7 @@ class Watch(EventSubscription):
                 else:
                     state = "planned" if key in self.state["planned"] else "offline"
                 facts.readings.append(Reading(target=key, state=state))
+        self.store.run(measurements.from_server, self.devices.server, policy, facts)
         observe(self.state, facts)
         self.save()
         event = self.pending(time.time())
@@ -232,6 +235,7 @@ class Watch(EventSubscription):
         while True:
             self.wake.clear()
             try:
+                self.store.run(measurements.expire)
                 await self.tick()
             except Exception as exc:
                 logging.getLogger(__name__).warning("Server observation unavailable (%s)", type(exc).__name__)

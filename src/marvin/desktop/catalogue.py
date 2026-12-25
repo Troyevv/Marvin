@@ -225,6 +225,7 @@ class Catalogue:
         self.path = profile / ("server-lab" if self.isolated else "server-catalogue")
         self.instance = str(uuid4())
         self.observed = 0
+        self.metrics = {}
         self.action = self.problem = self.rename = ""
         self.connected_mode = False
         self.device_id = self.gateway = self.switch = None
@@ -288,6 +289,7 @@ class Catalogue:
                     link=bool(getattr(invite, "link_token", None)), isolated=self.isolated,
                     joining=bool(self.joining), join_error=self.join_error,
                     offer_pin=self.offer.pin if self.offer else "", offer_host=self.offer.host if self.offer else "",
+                    metrics=self.metrics if self.connected_mode and self.state == "connected" else {},
                     profiles=getattr(self.snapshot, "profiles", {}),
                     devices=[{k: v for k, v in row.items() if k != "catalogue"} for row in rows],
                     source=selected["label"] if selected else "", unavailable=bool(target and not items),
@@ -714,6 +716,7 @@ class Catalogue:
             intentional = True
             raise
         finally:
+            self.metrics = {}
             await self.transfers.disconnect()
             if commands and commands.server_link and commands.server_link[0] == link.command_generation:
                 commands.server_link = None
@@ -731,6 +734,10 @@ class Catalogue:
                     pass
 
     def roster(self, reply):
+        metrics = reply.get("metrics", {})
+        if self.metrics != metrics:
+            self.metrics = metrics
+            self.generation += 1
         devices = reply["devices"]
         def summary(rows):
             return [{k: v for k, v in row.items() if k != "last_seen"} for row in rows]

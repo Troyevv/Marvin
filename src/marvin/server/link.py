@@ -22,7 +22,7 @@ from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, encode, proo
 from marvin.core.metadata import LINK_HOST, LINK_PORT
 from marvin.core.models import now
 from marvin.core.storage import audit
-from . import addressed, enrollment, household
+from . import addressed, enrollment, household, measurements
 from .n8n.runtime import serve
 from .pairing import devices
 from .shell import admin_session
@@ -46,6 +46,7 @@ def record(db, row, action="", label=None):
         if action == "rename":
             data["label"] = label
         if action == "revoke":
+            measurements.discard(db, row.device_id)
             data["admitted"] = False
         data["last_seen"] = now()
         db.execute("INSERT OR REPLACE INTO local_preferences VALUES (?,?)", (name, json.dumps(data)))
@@ -72,6 +73,7 @@ class Session:
     active: bool = False
     files: bool = False
     file_sequence: int = 0
+    measurement_version: tuple | None = None
     poll_open: asyncio.Event = field(default_factory=asyncio.Event)
     waiting: bool = False
     receiver: asyncio.Future | None = None
@@ -162,6 +164,7 @@ class Devices:
         self.private_network = None
         self.server = app.core.device_id
         self.store = app.core.registry.core
+        self.store.run(measurements.initialize)
         self.sessions = {}
         self.relay = Relay(self)
         self.watch = Watch(self)
@@ -295,6 +298,7 @@ class Devices:
         response = dict(server=self.server, device=frame.device, session=live.session, addressed=True)
         if frame.action == "open" and frame.version == 2:
             response["file_transfer"] = 1
+            response["measurements"] = 1
         if frame.action == "check":
             live.catalogue(frame)
             live.checking = ""
@@ -322,6 +326,8 @@ class Devices:
             live.catalogue(frame)
             live.active = live.version == 2
             live.files = live.active and frame.result == {"file_transfer": 1}
+            if live.active and frame.measurement_generation is not None:
+                self.store.run(measurements.accept, self.store.run(household.read), row, frame, live.tools)
             live.receiver = asyncio.get_running_loop().create_future()
             live.poll_open.set()
             try:
@@ -350,6 +356,7 @@ class Devices:
         family = self.store.run(household.read)
         response["devices"] = self.roster(family)
         if live.active and frame.action == "poll" and not response.get("call"):
+            self.app.core.registry.check("server_read")
             if live.files:
                 self.relay.sweep()
                 offer = self.relay.incoming(live)
@@ -361,6 +368,19 @@ class Devices:
                     entry["files"] = bool(entry["online"] and self.sessions[entry["device_id"]].files)
             response["profiles"] = family.profiles
             response["server_watch"] = self.watch.share(row)
+            if frame.measurement_generation is not None:
+                response["measurement_generation"] = family.generation
+                online = {item["device_id"]: item["online"] for item in response["devices"]}
+                sources = list(measurements.shared_sources(family, row, self.clients(), online))
+                watch = response["server_watch"]
+                if watch and not watch["paused"] and self.watch.policy["resources"]:
+                    sources.append((self.server, watch["generation"], True))
+                at = time.time()
+                response["measurement_minute"] = int(at // 60)
+                version = self.store.run(measurements.version, sources, at)
+                if version != live.measurement_version:
+                    response["metrics"] = self.store.run(measurements.dashboard, sources, at)
+                    live.measurement_version = version
             for entry in response["devices"]:
                 if entry["online"]:
                     peer = self.sessions[entry["device_id"]]
