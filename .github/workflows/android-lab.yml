@@ -9,7 +9,7 @@ permissions:
 jobs:
   pairing:
     runs-on: ubuntu-latest
-    timeout-minutes: 22
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -47,7 +47,19 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           adb start-server
-          emulator -avd MarvinPhone -port 5582 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swangle -no-metrics > "$RUNNER_TEMP/boot.log" 2>&1 &
+          "$RUNNER_TEMP/headless/bin/python" - <<'PY'
+          import segno
+          value = "marvin://pair/10.0.2.2:8769#" + "a"*64 + "/00000000-0000-4000-8000-000000000001/" + "b"*64 + "/123456"
+          # The Pixel 5 imagefile camera shows the left 42% of a square target, centred vertically.
+          # Keep the entire code and its quiet zone inside that field of view.
+          qr = segno.make_qr(value).matrix
+          target = [bytearray(231) for _ in range(231)]
+          for y, row in enumerate(qr, (231 - len(qr)) // 2):
+              left = 49 - len(row) // 2
+              target[y][left:left+len(row)] = row
+          segno.writers.save(target, (231, 231), "lab-qr.png", scale=4, border=0)
+          PY
+          emulator -avd MarvinPhone -port 5582 -camera-back "imagefile:$PWD/lab-qr.png" -no-window -no-snapshot -no-boot-anim -no-audio -gpu swangle -no-metrics > "$RUNNER_TEMP/boot.log" 2>&1 &
           echo "EMU_PID=$!" >> "$GITHUB_ENV"
       - name: Build and lint
         run: "$RUNNER_TEMP/gradle-8.11.1/bin/gradle -p android :lab:assembleDebug :lab:lintDebug :app:assembleDebug :app:lintDebug :sensors:assembleDebug :sensors:lintDebug :app:assembleHome :app:lintHome :sensors:assembleHome :app:assembleDebugAndroidTest -PupdateTest --no-daemon"
@@ -74,6 +86,9 @@ jobs:
         with:
           name: android-screens
           path: |
+            qr-marvin.png
+            qr-covas.png
+            qr-invite.png
             marvin-home.png
             marvin-measurements.png
             marvin-reply.png
