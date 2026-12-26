@@ -224,6 +224,7 @@ internal class Channel(private val context: Context) {
         if (!allowed()) return result.put("error", "permission_denied")
         val value = try {
             if (name in inbox) Inbox.handle(context, device, call)
+            else if (name in ScreenLab.descriptions) ScreenLab.handle(binding, name, call.getJSONObject("arguments"))
             else if (name in Controls.names) Controls.handle(context, binding, name, call.getJSONObject("arguments"))
             else if (name in AppTools.names) AppTools.read(context, binding, name, call.getJSONObject("arguments"))
             else if (provider == null) read(name) else context.readExtension(provider, name)

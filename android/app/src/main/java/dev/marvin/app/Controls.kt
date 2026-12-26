@@ -38,12 +38,13 @@ internal object Controls {
         LIST to "Read recent Android operations in this connection. Optional cursor and limit (1..25).",
         CANCEL to "Cancel a pending Android operation or silence an active find-device signal by operation_id. Other completed actions are not undone."
     )
-    val names = descriptions.keys
+    val names = descriptions.keys + ScreenLab.descriptions.keys
 
     fun available(context: Context, key: String): Map<String, String> {
         val s = state.value
         if (!s.enabled || s.key != key || key.isEmpty() || Inbox.state.value.scope != key) return emptyMap()
-        return descriptions.filterKeys { tool ->
+        val lab = if (ScreenLab.connected(key)) ScreenLab.descriptions else emptyMap()
+        return lab + descriptions.filterKeys { tool ->
             when (tool) {
                 LAUNCH -> AppTools.sharing(context, key)
                 BRIGHTNESS -> context.canSetBrightness()
@@ -55,6 +56,7 @@ internal object Controls {
     }
 
     fun definition(name: String): JSONObject {
+        if (name in ScreenLab.descriptions) return ScreenLab.definition(name)
         val required = JSONArray().put("profile_id")
         val string = obj("type" to "string", "description" to "Owner profile_id from marvin_list_devices")
         fun number(low: Int, high: Int) = obj("type" to "integer", "minimum" to low, "maximum" to high)
@@ -101,6 +103,7 @@ internal object Controls {
         val s = state.value
         Finder.checkTime(context)
         if (s.key != key) {
+            ScreenLab.close()
             Finder.stop(context)
             val prefs = context.prefs()
             val owner = prefs.getString(OWNER, null)
@@ -138,6 +141,7 @@ internal object Controls {
             putString(OWNER, key.takeIf { on })
             if (!on) remove(FINDER)
         }
+        if (!on) ScreenLab.close()
         if (!on) Finder.stop(context)
         publish(context, ControlState(key, on))
     }
