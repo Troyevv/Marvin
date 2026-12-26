@@ -56,26 +56,48 @@ def cancel_saved_invite(folder, url, pin):
     # Private to this disposable emulator. Never upload the live test invitation.
     image = folder / "Marvin-invite.png"
     segno.make_qr(url).save(str(image), scale=8)
-    path = "/sdcard/Download/Marvin-invite.png"
+    album = "MarvinLab"
+    path = f"/sdcard/Pictures/{album}/{image.name}"
+    adb("shell", "mkdir", "-p", f"/sdcard/Pictures/{album}")
     adb("push", str(image), path)
     adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + path)
     # The scanner broadcast can return before the image reaches MediaStore.
     for _ in range(40):
         names = adb("shell", "content", "query", "--uri", "content://media/external/images/media",
-                    "--projection", "_display_name")
-        if image.name in names:
+                    "--projection", "_display_name:bucket_display_name")
+        if any(image.name in row and album in row for row in names.splitlines()):
             break
         time.sleep(.25)
     else:
         raise RuntimeError("Training invitation not indexed by Android MediaStore")
     tap(find("text", "Выбрать снимок QR-кода", exact=True, package=APP))
-    # Recents can be empty even after MediaStore indexed the PNG. Open its actual folder.
+    # Recents and Downloads are separate queries. Browse the indexed MediaStore album directly.
     picker = "com.android.documentsui"
+
+    def choose(label):
+        from xml.etree import ElementTree
+
+        for _ in range(8):
+            adb("shell", "uiautomator", "dump", "/data/local/tmp/lab.xml")
+            root = ElementTree.fromstring(adb("exec-out", "cat", "/data/local/tmp/lab.xml"))
+            nodes = [n for n in root.iter("node") if n.get("package") == picker]
+            for node in nodes:
+                # The grid can expose a thumbnail description instead of the list's text.
+                if any(node.get(field, "").startswith(label) for field in ("text", "content-desc")):
+                    tap(node)
+                    return
+            time.sleep(.5)
+        # This disposable picker has only the synthetic file. Never capture the QR's pixels.
+        visible = [(n.get("resource-id"), n.get("text") or n.get("content-desc")) for n in nodes
+                   if n.get("text") or n.get("content-desc")]
+        raise RuntimeError(f"Missing picker entry {label}: {visible}")
+
     bar = find("resource-id", ":id/toolbar", package=picker)
     drawer = next(node for node in bar.iter("node") if node.get("class") == "android.widget.ImageButton")
     tap(drawer)
-    tap(find("text", "Downloads", exact=True, package=picker))
-    tap(find("text", "Marvin-invite", package=picker))
+    choose("Images")
+    choose(album)
+    choose(image.stem)
     find("text", "Подключить устройство?", exact=True, package=APP)
     find("text", "10.0.2.2:8769 · " + pin[:16], package=APP)
     tap(find("text", "Отмена", exact=True, package=APP))
