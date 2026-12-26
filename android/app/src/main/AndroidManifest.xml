@@ -32,6 +32,15 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/updates" />
         </provider>
+        <activity android:name=".SelectedText" android:exported="true"
+            android:excludeFromRecents="true" android:taskAffinity="" android:allowTaskReparenting="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <activity android:name=".Home" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

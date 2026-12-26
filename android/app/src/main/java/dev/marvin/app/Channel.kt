@@ -242,7 +242,9 @@ internal class Channel(private val context: Context) {
                 prefs.getString("device", null) == device)) return result.put("error", "permission_denied")
         value.put("observed_at", System.currentTimeMillis())
         if (probe) return result.put("ok", value.getString("status") == "ok")
+        val jpeg = if (name == COLLECT_SHARE) value.remove("_jpeg") as? String else null
         val content = JSONArray().put(obj("type" to "text", "text" to value.toString()))
+        if (jpeg != null) content.put(obj("type" to "image", "mimeType" to "image/jpeg", "data" to jpeg))
         return result.put("reply", obj("content" to content, "structuredContent" to value, "isError" to false))
     }
 

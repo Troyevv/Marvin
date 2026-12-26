@@ -15,6 +15,7 @@ class UpdateTest : Instrumentation() {
     override fun onStart() {
         checkAlerts()
         checkControls()
+        checkPersonalTools()
         checkClockIntents()
         check(safeLink("https://example.org/a?x=1"))
         for (link in listOf("https://ok.org@other.org", "https://127.0.0.1/", "intent:www", "data:test",

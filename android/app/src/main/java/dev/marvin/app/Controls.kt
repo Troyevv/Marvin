@@ -26,7 +26,7 @@ internal object Controls {
     private const val CANCEL = "operations_cancel"
     val state = MutableStateFlow(ControlState())
     @Volatile var visible = false
-    private val descriptions = mapOf(
+    private val descriptions = PersonalTools.descriptions + mapOf(
         LAUNCH to "Request opening one launcher app by package_name from android_list_apps. Use a fresh operation_id. Await local approval or foreground. Launch submission is not proof of display.",
         VOLUME to "Request media volume percent (integer 0..100). Use a fresh operation_id. Check actual_percent and status. Never retry a lost effect with a new ID.",
         BRIGHTNESS to "Set display brightness percent (1..100, disables automatic brightness) OR automatic=true to restore adaptive mode. Requires Android write settings access. Use a fresh operation_id.",
@@ -62,6 +62,7 @@ internal object Controls {
     }
 
     fun definition(name: String): JSONObject {
+        if (name in personalTools) return PersonalTools.definition(name)
         if (name in ScreenLab.descriptions) return ScreenLab.definition(name)
         val required = JSONArray().put("profile_id")
         val string = obj("type" to "string", "description" to "Owner profile_id from marvin_list_devices")
@@ -143,7 +144,10 @@ internal object Controls {
         }
         val current = state.value
         if (!current.enabled) return
-        val next = current.expire(SystemClock.elapsedRealtime())
+        val expired = current.expire(SystemClock.elapsedRealtime())
+        val pending = expired.pending
+        val next = if (pending != null && pending.result.status == READY && !unlocked(context))
+            expired.finish(pending, ControlResult("cancelled", "screen_locked")) else expired
         if (current != next) publish(context, next)
         if (next.actions.isEmpty() && next.pending == null) return
         val enabled = available(context, key)
@@ -225,7 +229,7 @@ internal object Controls {
         var s = state.value.expire(now)
         if (!local(context, key) || s.pending != expected || expected.result.status == APPROVED) return
         val available = available(context, key).keys
-        if (allow && (expected.plan.tool !in available || expected.plan.tool == NAVIGATE)) return
+        if (allow && (expected.plan.tool !in available || expected.plan.tool == NAVIGATE || expected.plan.tool in personalTools)) return
         if (allow && selected.isNotEmpty()) {
             if (expected.delegated || expected.plan.tool !in selected ||
                 !s.permits(expected.plan) || !s.eligible(available).containsAll(selected)) return
@@ -250,7 +254,7 @@ internal object Controls {
         }
     }
 
-    // Only the authenticated poll worker performs effects, including after a local decision.
+    // Session commands run on the authenticated poll worker. Personal previews never enter this path.
     @Synchronized fun execute(context: Context, key: String) {
         val s = state.value.expire(SystemClock.elapsedRealtime())
         val command = s.pending?.takeIf { it.result.status == APPROVED } ?: return
@@ -317,6 +321,71 @@ internal object Controls {
         "ringing" to (plan.tool == FIND && Finder.current.value == plan.id),
         "remaining_seconds" to if (waiting) ((until - SystemClock.elapsedRealtime()).coerceAtLeast(0) / 1000) else 0)
 
+    // Only the local, resumed preview can supply a selection or open an editor.
+    @Synchronized fun personalChoice(context: androidx.activity.ComponentActivity, expected: Command,
+                                     choice: String, data: String = "", open: () -> Unit = {}): Boolean {
+        val s = state.value.expire(SystemClock.elapsedRealtime())
+        val cmd = s.pending ?: return false
+        if (cmd !== expected || cmd.plan.tool !in personalTools || s.key.isEmpty() || !s.enabled ||
+            Inbox.state.value.scope != s.key || !context.prefs().getBoolean("enabled", false) ||
+            context.prefs().getString("device", null) != s.key.substringBefore('/') ||
+            !context.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
+            context.isFinishing || !unlocked(context)) return false
+        val details = cmd.plan.personal ?: return false
+        val updated = when (choice) {
+            "deny" -> s.finish(cmd, ControlResult(if (cmd.result.status == READY) "cancelled" else "denied"))
+            "text", "image" -> {
+                if (cmd.plan.tool != REQUEST_SHARE || cmd.plan.target != choice || cmd.result.status != APPROVAL ||
+                    (choice == "text" && !validPersonalText(data)) ||
+                    (choice == "image" && data.length !in 1..1600000)) return false
+                val accepted = cmd.copy(result = ControlResult(READY), plan = cmd.plan.copy(
+                    personal = PersonalInput(token = details.token, text = data)))
+                s.copy(recent = s.recent.map { if (it === cmd) accepted else it })
+            }
+            "editor" -> {
+                if (cmd.plan.tool !in setOf(INSERT_TEXT, CREATE_NOTE, DRAFT_SMS, DRAFT_EVENT) ||
+                    cmd.result.status != APPROVAL) return false
+                try { open() } catch (_: android.content.ActivityNotFoundException) { return false }
+                catch (_: SecurityException) { return false }
+                s.finish(cmd, ControlResult("submitted", "editor_unverified"))
+            }
+            else -> return false
+        }
+        publish(context, updated)
+        return true
+    }
+
+    private fun personalRequest(context: Context, s: ControlState, name: String, args: JSONObject, operation: String,
+                                old: Command?): JSONObject {
+        if (name == COLLECT_SHARE) {
+            val token = args.opt("collection_token") as? String ?: invalid()
+            if (!token.matches(Regex("[0-9a-f]{32}"))) invalid()
+            if (old == null || old.plan.tool != REQUEST_SHARE || !old.waiting ||
+                old.plan.personal?.token != token || !unlocked(context)) throw AppRequestError("permission_denied")
+            if (old.result.status != READY) return old.receipt()
+            val next = s.finish(old, ControlResult("succeeded", "collected"))
+            publish(context, next)
+            val receipt = next.recent.first { it.plan.id == operation }.receipt()
+            return receipt.put("kind", old.plan.target).put("untrusted", true)
+                .put(if (old.plan.target == "image") "_jpeg" else "text", old.plan.personal.text)
+        }
+        val plan = PersonalTools.prepare(name, operation, args)
+        if (old != null) {
+            if (old.plan.tool != name || old.plan.inputDigest != plan.inputDigest) invalid()
+            // The token is returned to the creating call only, never on a replay or in a receipt.
+            return old.receipt()
+        }
+        if (s.pending != null) throw AppRequestError("busy")
+        val next = s.request(plan, false, SystemClock.elapsedRealtime())
+        publish(context, next)
+        val response = requireNotNull(next.pending).receipt()
+        if (name == REQUEST_SHARE) {
+            val details = requireNotNull(plan.personal)
+            response.put("collection_token", details.token).put("check_code", details.code)
+        }
+        return response
+    }
+
     @Synchronized fun priorStep(key: String, plan: ControlPlan): JSONObject? {
         val s = state.value
         if (!s.enabled || s.key != key || key.isEmpty()) throw AppRequestError("permission_denied")
@@ -355,6 +424,7 @@ internal object Controls {
         val id = args.opt("operation_id") as? String ?: invalid()
         if (!id.matches(Regex("[a-zA-Z0-9_-]{8,64}"))) invalid()
         val old = s.recent.find { it.plan.id == id }
+        if (name in personalTools) return personalRequest(context, s, name, args, id, old)
         if (name == GET || name == CANCEL) {
             if (old == null) missing()
             if (name == CANCEL && old.plan.tool == FIND && Finder.current.value == id) {
@@ -366,7 +436,7 @@ internal object Controls {
             if (name == GET || !old.waiting) return old.receipt()
             val next = s.finish(old, ControlResult("cancelled"))
             publish(context, next)
-            return next.recent.first().receipt()
+            return next.recent.first { it.plan.id == id }.receipt()
         }
         val target = when (name) {
             VOLUME -> number("percent", 0..100, -1).toString()
@@ -409,7 +479,7 @@ internal object Controls {
     @SuppressLint("MissingPermission")
     private fun notify(context: Context, command: Command?) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (command == null || command.result.status == APPROVED || command.plan.tool == NAVIGATE) {
+        if (command == null || command.result.status in setOf(APPROVED, READY) || command.plan.tool == NAVIGATE) {
             manager.cancel(NOTICE)
             return
         }

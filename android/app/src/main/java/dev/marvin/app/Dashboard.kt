@@ -293,7 +293,11 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
         }
     }
     var control by rememberSaveable { mutableStateOf(false) }
-    key(generation) { ControlDialogs(state.inboxKey, control) { control = false } }
+    // Returning from DocumentsUI increments generation. Keep the picker callback and preview
+    // for this exact request alive, but discard both on expiry, cancellation or reassignment.
+    val commands by Controls.state.collectAsState()
+    val preview = commands.pending?.takeIf { it.plan.tool in personalTools }
+    key(preview ?: generation) { ControlDialogs(state.inboxKey, control) { control = false } }
     if (alerts) AlertPanel(state, generation) { alerts = false }
     BackHandler(enabled = page != 0 || reading) {
         if (reading) reading = false else if (apps) apps = false else page = 0

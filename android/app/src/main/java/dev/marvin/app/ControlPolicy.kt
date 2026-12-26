@@ -38,14 +38,29 @@ internal fun clockTime(hour: Int, minute: Int): String {
     return hour.toString().padStart(2, '0') + ":" + minute.toString().padStart(2, '0')
 }
 
+internal const val REQUEST_SHARE = "android_request_share"
+internal const val COLLECT_SHARE = "android_collect_share"
+internal const val INSERT_TEXT = "android_prepare_text"
+internal const val DRAFT_SMS = "android_compose_message"
+internal const val CREATE_NOTE = "android_create_note"
+internal const val DRAFT_EVENT = "android_prepare_calendar_event"
+internal const val READY = "ready"
+internal val personalTools = setOf(REQUEST_SHARE, COLLECT_SHARE, INSERT_TEXT, DRAFT_SMS, CREATE_NOTE, DRAFT_EVENT)
+
+// In-memory payload of one pending command only. Never returned in operation history.
+internal class PersonalInput(val token: String = "", val text: String = "", val title: String = "",
+                             val location: String = "", val start: Long = 0, val end: Long = 0) {
+    val code get() = token.take(6).uppercase()
+}
 internal data class ControlPlan(val id: String, val tool: String, val target: String, val title: String,
                                 val component: String = "", val installed: Long = 0, val label: String = "",
                                 val action: String = "", val window: Int = -1,
-                                val inputDigest: String = label.toByteArray().digest().hex())
+                                val inputDigest: String = label.toByteArray().digest().hex(),
+                                val personal: PersonalInput? = null)
 internal data class ControlResult(val status: String, val reason: String = "", val actual: Int? = null)
 internal data class Command(val plan: ControlPlan, val until: Long, val result: ControlResult,
                             val delegated: Boolean = false, val permanent: Boolean = false) {
-    val waiting get() = result.status in setOf(APPROVAL, FOREGROUND, APPROVED)
+    val waiting get() = result.status in setOf(APPROVAL, FOREGROUND, APPROVED, READY)
 }
 internal data class ControlState(val key: String = "", val enabled: Boolean = false,
                                  val actions: Set<String> = emptySet(), val until: Long = 0,
@@ -71,7 +86,7 @@ internal data class ControlState(val key: String = "", val enabled: Boolean = fa
     fun finish(command: Command, result: ControlResult): ControlState =
         copy(recent = recent.map { if (it == command) {
             val next = command.copy(result = result)
-            if (next.waiting) next else next.copy(plan = next.plan.copy(label = ""))
+            if (next.waiting) next else next.copy(plan = next.plan.copy(label = "", personal = null))
         } else it })
 
     fun session(selected: Set<String>, now: Long): ControlState {
@@ -83,7 +98,7 @@ internal data class ControlState(val key: String = "", val enabled: Boolean = fa
     fun request(plan: ControlPlan, visible: Boolean, now: Long): ControlState {
         require(enabled && pending == null && recent.none { it.plan.id == plan.id })
         val permanent = finder && plan.tool == FIND
-        val delegated = !permanent && now < until && plan.tool in actions && permits(plan)
+        val delegated = !permanent && plan.tool !in personalTools && now < until && plan.tool in actions && permits(plan)
         val status = when {
             !delegated && !permanent -> APPROVAL
             plan.tool in foregroundTools && !visible -> FOREGROUND
