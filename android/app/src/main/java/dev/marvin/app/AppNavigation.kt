@@ -176,7 +176,12 @@ class AppNavigation : AccessibilityService() {
             val node = queue.removeFirst()
             if (!node.isVisibleToUser || node.isEditable || node.isPassword ||
                 node.windowId != root.windowId || node.packageName?.toString() != pkg) continue
-            if (node.isScrollable && node.isEnabled && node.actionList.any { it.id == action }) {
+            // Android can cache the top-of-list actions after a successful page down.
+            // Re-read scrollable nodes, including visibility, before deciding the next direction.
+            if (node.isScrollable && !node.refresh()) return null
+            if (node.isScrollable && node.isEnabled && node.isVisibleToUser && !node.isEditable && !node.isPassword &&
+                node.packageName?.toString() == pkg && node.windowId == root.windowId &&
+                node.actionList.any { it.id == action }) {
                 if (target != null) return null
                 target = node
             }

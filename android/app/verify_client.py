@@ -790,11 +790,26 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await call(nav, "page-001", **args))["status"], "submitted")
             await call(nav, "page-001", "invalid_argument", **dict(args, action="home"))
             await snapshot("marvin-scrolled")
-            self.assertEqual((await call(nav, "page-002", **dict(args, action="scroll_up")))["status"], "submitted")
-            await asyncio.sleep(.8)
+            reverse = await call(nav, "page-002", **dict(args, action="scroll_up"))
+            self.assertEqual(reverse["status"], "submitted", reverse)
+            await snapshot("marvin-reversed")
+            boundary = await call(nav, "page-top", **dict(args, action="scroll_up"))
+            self.assertEqual(boundary["reason"], "scroll_unavailable", boundary)
             self.assertEqual((await call(nav, "page-003", **dict(args, action="home")))["status"], "submitted")
             await asyncio.sleep(1)
             await call(nav, "badstep4", "source_unavailable", **args)
+            await shell("am", "start", "-W", "-n", lab + "/.SearchResults")
+            await asyncio.sleep(1)
+            # Fixed API 35 Pixel 5 fixture. UIAutomator would suspend the service before tapping Stop.
+            self.assertIn("1080x2340", await shell("wm", "size"))
+            await shell("input", "tap", "875", "220")
+            async with asyncio.timeout(8):
+                while (await call("android_get_app_actions", package_name=lab))["session_actions"]:
+                    await asyncio.sleep(.2)
+            step = await call(nav, "one-step", **dict(args, action="back"))
+            self.assertEqual(step["status"], "awaiting_approval", step)
+            await snapshot("marvin-one-step")
+            self.assertEqual((await call("operations_cancel", "one-step"))["status"], "cancelled")
         finally:
             await shell("settings", "delete", "secure", key)
             if previous == "null":
@@ -802,7 +817,6 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             else:
                 await shell("settings", "put", "secure", "accessibility_enabled", previous)
             await asyncio.to_thread(open_app)
-        await click("Остановить")
 
     async def podcasts(self, device, click, call, snapshot):
         devices = self.app.gateway.devices
