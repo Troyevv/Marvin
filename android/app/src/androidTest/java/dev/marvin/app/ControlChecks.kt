@@ -34,11 +34,26 @@ internal fun checkControls() {
     val background = both.request(app, false, 11)
     check(background.pending!!.result.status == FOREGROUND)
     check(background.session(emptySet(), 12).recent.first().result.status == "cancelled")
-    val catalogue = controlLabels.keys + setOf("operations_cancel", "android_get_ui_tree", "unknown")
+    val catalogue = controlLabels.keys + personalTools + setOf("operations_cancel", "android_get_ui_tree", "unknown")
     check(sessionActions(catalogue, false) == controlLabels.keys)
     check(sessionActions(catalogue, true) == controlLabels.keys - FIND)
     check(sessionActions(setOf(VOLUME, "operations_get"), false) == setOf(VOLUME))
     val all = s.session(sessionActions(catalogue, false), 50)
+    for (tool in personalTools - COLLECT_SHARE) {
+        check(runCatching { all.session(setOf(tool), 51) }.isFailure)
+        val request = ControlPlan("personal-1", tool, "text", "Action", personal = PersonalInput(text = "private"))
+        val waiting = all.request(request, true, 51)
+        val command = requireNotNull(waiting.pending)
+        check(!command.delegated && command.result.status == APPROVAL)
+        val ready = waiting.finish(command, ControlResult(READY))
+        check(ready.pending!!.plan.personal!!.text == "private")
+        check(ready.expire(300050).pending != null)
+        check(ready.expire(300051).recent.first().plan.personal == null)
+        for (outcome in listOf("denied", "submitted", "cancelled", "succeeded")) {
+            val result = ready.finish(ready.pending!!, ControlResult(outcome))
+            check(result.pending == null && result.recent.first().plan.personal == null)
+        }
+    }
     for (tool in listOf(ALARM, TIMER, BRIGHTNESS, FLASHLIGHT, FIND)) {
         val request = ControlPlan("example-3", tool, "1", "Action")
         check(s.request(request, true, 51).pending!!.result.status == APPROVAL)

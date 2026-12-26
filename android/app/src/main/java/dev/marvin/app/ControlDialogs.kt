@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 @Composable
-private fun remaining(until: Long): String {
+internal fun remaining(until: Long): String {
     val seconds by produceState(0L, until) {
         do {
             value = (until - SystemClock.elapsedRealtime() + 999).coerceAtLeast(0) / 1000
@@ -75,6 +75,7 @@ private fun AllActions(actions: Set<String>, start: () -> Unit) {
     if (actions.any { it in foregroundTools }) Text("Для запуска нужен открытый Marvin.",
         style = MaterialTheme.typography.bodySmall)
     Button(onClick = start, modifier = Modifier.fillMaxWidth()) { Text("Разрешить всё на 2 часа") }
+    Text("Текст, снимки и черновики подтверждаются отдельно.", style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -94,6 +95,10 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
     }
     val pending = s.pending
     if (pending?.plan?.tool == NAVIGATE) return
+    if (ready && pending != null && pending.plan.tool in personalTools) {
+        androidx.compose.runtime.key(pending) { PersonalPreview(pending) }
+        return
+    }
     if (ready && pending != null && pending.result.status != APPROVED) {
         var twoHours by remember(pending) { mutableStateOf(false) }
         fun answer(yes: Boolean) = Controls.decide(context, key, pending, yes,
@@ -232,7 +237,11 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                                 "playback_started" -> "Сигнал запущен"
                                 else -> "Выполнено"
                             }
-                            "submitted" -> if (cmd.plan.tool == ALARM || cmd.plan.tool == TIMER) "Запрос передан в «Часы»" else "Запрос передан Android"
+                            "submitted" -> when (cmd.plan.tool) {
+                                ALARM, TIMER -> "Запрос передан в «Часы»"
+                                INSERT_TEXT, CREATE_NOTE, DRAFT_SMS, DRAFT_EVENT -> "Передано в редактор"
+                                else -> "Запрос передан Android"
+                            }
                             "expired" -> "Время вышло"
                             "cancelled" -> "Отменено"
                             "denied" -> "Отклонено"

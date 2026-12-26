@@ -21,6 +21,7 @@
                 <data android:scheme="https" android:host="example.org" />
             </intent-filter>
         </activity>
+        <activity android:name=".TextEditor" android:exported="true" />
         <activity android:name=".Podcasts" android:exported="true" android:excludeFromRecents="true" />
         <activity android:name=".LabActivity" android:exported="true">
             <intent-filter>

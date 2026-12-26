@@ -34,6 +34,18 @@ import com.google.zxing.qrcode.QRCodeReader
 import dev.marvin.BackgroundGuide
 import java.util.concurrent.Executors
 
+@Composable
+internal fun MarvinTheme(amber: Boolean, content: @Composable () -> Unit) {
+    val accent = if (amber) Color(0xffffbc63) else Color(0xffa6d4ff)
+    val background = if (amber) Color(0xff110e0c) else Color(0xff0c131d)
+    val card = if (amber) Color(0xff281f18) else Color(0xff172332)
+    val ink = if (amber) Color(0xfffff1df) else Color(0xffedf5ff)
+    MaterialTheme(colorScheme = darkColorScheme(primary = accent, onPrimary = background,
+        background = background, surfaceContainerHigh = card,
+        surface = background, onSurface = ink, onBackground = ink, surfaceVariant = card,
+        onSurfaceVariant = if (amber) Color(0xffd9c6b3) else Color(0xffbfd1e2)), content = content)
+}
+
 class Home : ComponentActivity() {
     private val connection by lazy { Intent(this, Connection::class.java) }
     private val worker = Executors.newSingleThreadExecutor()
@@ -61,18 +73,11 @@ class Home : ComponentActivity() {
         setContent {
             InstallPrompt(this)
             var amber by remember { mutableStateOf(prefs().getBoolean("amber", false)) }
-            val accent = if (amber) Color(0xffffbc63) else Color(0xffa6d4ff)
-            val background = if (amber) Color(0xff110e0c) else Color(0xff0c131d)
-            val card = if (amber) Color(0xff281f18) else Color(0xff172332)
-            val ink = if (amber) Color(0xfffff1df) else Color(0xffedf5ff)
             val toggle = {
                 amber = !amber
                 prefs().edit().putBoolean("amber", amber).apply()
             }
-            MaterialTheme(colorScheme = darkColorScheme(primary = accent, onPrimary = background,
-                background = background, surfaceContainerHigh = card,
-                surface = background, onSurface = ink, onBackground = ink, surfaceVariant = card,
-                onSurfaceVariant = if (amber) Color(0xffd9c6b3) else Color(0xffbfd1e2))) {
+            MarvinTheme(amber) {
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                         if (paired) {
