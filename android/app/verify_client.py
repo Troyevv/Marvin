@@ -52,38 +52,52 @@ def check_camera():
 
 def cancel_saved_invite(folder, url, pin):
     import segno
-    from xml.etree import ElementTree
 
     # Private to this disposable emulator. Never upload the live test invitation.
     image = folder / "Marvin-invite.png"
     segno.make_qr(url).save(str(image), scale=8)
-    path = "/sdcard/Pictures/Marvin-invite.png"
+    album = "MarvinLab"
+    path = f"/sdcard/Pictures/{album}/{image.name}"
+    adb("shell", "mkdir", "-p", f"/sdcard/Pictures/{album}")
     adb("push", str(image), path)
     adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + path)
     # The scanner broadcast can return before the image reaches MediaStore.
-    # DocumentsUI may keep the empty first query until its next launch.
     for _ in range(40):
         names = adb("shell", "content", "query", "--uri", "content://media/external/images/media",
-                    "--projection", "_display_name")
-        if image.name in names:
+                    "--projection", "_display_name:bucket_display_name")
+        if any(image.name in row and album in row for row in names.splitlines()):
             break
         time.sleep(.25)
     else:
         raise RuntimeError("Training invitation not indexed by Android MediaStore")
     tap(find("text", "Выбрать снимок QR-кода", exact=True, package=APP))
-    for _ in range(12):
-        adb("shell", "uiautomator", "dump", "/data/local/tmp/lab.xml")
-        root = ElementTree.fromstring(adb("exec-out", "cat", "/data/local/tmp/lab.xml"))
-        match = next((node for node in root.iter("node")
-                      if node.get("package", "").endswith(".documentsui")
-                      and any("Marvin-invite" in node.get(field, "") for field in ("text", "content-desc"))), None)
-        if match is not None:
-            tap(match)
-            break
-        time.sleep(.5)
-    else:
-        controls = sorted({(x.get("package", ""), x.get("resource-id", "")) for x in root.iter("node")})
-        raise RuntimeError(f"Training invitation unavailable in the Android document picker: {controls}")
+    # Recents and Downloads are separate queries. Browse the indexed MediaStore album directly.
+    picker = "com.android.documentsui"
+
+    def choose(label):
+        from xml.etree import ElementTree
+
+        for _ in range(8):
+            adb("shell", "uiautomator", "dump", "/data/local/tmp/lab.xml")
+            root = ElementTree.fromstring(adb("exec-out", "cat", "/data/local/tmp/lab.xml"))
+            nodes = [n for n in root.iter("node") if n.get("package") == picker]
+            for node in nodes:
+                # The grid can expose a thumbnail description instead of the list's text.
+                if any(node.get(field, "").startswith(label) for field in ("text", "content-desc")):
+                    tap(node)
+                    return
+            time.sleep(.5)
+        # This disposable picker has only the synthetic file. Never capture the QR's pixels.
+        visible = [(n.get("resource-id"), n.get("text") or n.get("content-desc")) for n in nodes
+                   if n.get("text") or n.get("content-desc")]
+        raise RuntimeError(f"Missing picker entry {label}: {visible}")
+
+    bar = find("resource-id", ":id/toolbar", package=picker)
+    drawer = next(node for node in bar.iter("node") if node.get("class") == "android.widget.ImageButton")
+    tap(drawer)
+    choose("Images")
+    choose(album)
+    choose(image.stem)
     find("text", "Подключить устройство?", exact=True, package=APP)
     find("text", "10.0.2.2:8769 · " + pin[:16], package=APP)
     tap(find("text", "Отмена", exact=True, package=APP))
@@ -759,6 +773,40 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await absent()
         await asyncio.to_thread(open_app)
         await click("Модули")
+        await click("Управление")
+        await click("Открыть стенд")
+        await lab_click("Разрешить поиск по теме")
+        initial = await view()
+        prompt = next(x for x in initial["elements"] if x["role"] == "search")
+        self.assertEqual(prompt["allowed_text"], "Марс")
+        fill = dict(package_name=lab, screen_id=initial["screen_id"], action="set_text", element_id="search")
+        await call(action, "search-0", "invalid_argument", **fill)
+        await call(action, "search-1", "invalid_argument", **fill, text="x"*61)
+        self.assertEqual((await call(action, "other-01", **fill, text="Венера"))["reason"], "outside_plan")
+        self.assertEqual((await call(action, "search-2", **fill, text="Марс"))["status"], "succeeded")
+        await call(action, "search-2", "invalid_argument", **fill, text="Луна")
+        ready = await view()
+        self.assertEqual((await call(action, "search-3", package_name=lab, action="tap", element_id="submit",
+                                     screen_id=ready["screen_id"]))["status"], "succeeded")
+        result = await view()
+        self.assertEqual(result["remaining_steps"], 8)
+        self.assertEqual([x["text"] for x in result["elements"] if x["role"] == "title"],
+                         ["Марс · Следы воды", "Марс · Посадка ровера", "Марс · Пылевые бури"])
+        await snapshot("lab-search")
+        # A second caller cannot reuse a stale screen or extend the owner's ten steps.
+        self.assertEqual((await call(action, "search-4", **fill, text="Марс"))["reason"], "stale_screen")
+        for index in range(4):
+            self.assertEqual((await call(action, f"result-{index}", package_name=lab, action="tap",
+                                         element_id="row-0", screen_id=result["screen_id"]))["status"], "succeeded")
+            detail = await view()
+            self.assertEqual((await call(nav, f"return-{index}", package_name=lab, action="back",
+                                         screen_id=detail["screen_id"]))["status"], "succeeded")
+            result = await view()
+        self.assertEqual(result["remaining_steps"], 0)
+        self.assertEqual((await call(action, "over-limit", package_name=lab, action="tap",
+                                     element_id="row-0", screen_id=result["screen_id"]))["reason"], "access_ended")
+        await lab_click("Остановить")
+        await absent()
 
     async def test_real_android(self):
         self.rows[1] = self.rows[1].model_copy(update={"label": "Ноутбук"})
