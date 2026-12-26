@@ -56,6 +56,14 @@ def cancel_saved_invite(folder, url, pin):
     # Private to this disposable emulator. Never upload the live test invitation.
     image = folder / "Marvin-invite.png"
     segno.make_qr(url).save(str(image), scale=8)
+    pick_image(image, "Выбрать снимок QR-кода")
+    find("text", "Подключить устройство?", exact=True, package=APP)
+    find("text", "10.0.2.2:8769 · " + pin[:16], package=APP)
+    tap(find("text", "Отмена", exact=True, package=APP))
+    find("text", "Сканировать QR-код", exact=True, package=APP)
+
+
+def pick_image(image, button):
     album = "MarvinLab"
     path = f"/sdcard/Pictures/{album}/{image.name}"
     adb("shell", "mkdir", "-p", f"/sdcard/Pictures/{album}")
@@ -69,8 +77,8 @@ def cancel_saved_invite(folder, url, pin):
             break
         time.sleep(.25)
     else:
-        raise RuntimeError("Training invitation not indexed by Android MediaStore")
-    tap(find("text", "Выбрать снимок QR-кода", exact=True, package=APP))
+        raise RuntimeError("Training image not indexed by Android MediaStore")
+    tap(find("text", button, exact=True, package=APP))
     # Recents and Downloads are separate queries. Browse the indexed MediaStore album directly.
     picker = "com.android.documentsui"
 
@@ -87,21 +95,21 @@ def cancel_saved_invite(folder, url, pin):
                     tap(node)
                     return
             time.sleep(.5)
-        # This disposable picker has only the synthetic file. Never capture the QR's pixels.
+        # Only synthetic images. Never capture the invitation pixels.
         visible = [(n.get("resource-id"), n.get("text") or n.get("content-desc")) for n in nodes
                    if n.get("text") or n.get("content-desc")]
         raise RuntimeError(f"Missing picker entry {label}: {visible}")
 
+    # Android can remember the previous album for a second request.
     bar = find("resource-id", ":id/toolbar", package=picker)
+    if any(n.get("text") == album for n in bar.iter("node")):
+        choose(image.stem)
+        return
     drawer = next(node for node in bar.iter("node") if node.get("class") == "android.widget.ImageButton")
     tap(drawer)
     choose("Images")
     choose(album)
     choose(image.stem)
-    find("text", "Подключить устройство?", exact=True, package=APP)
-    find("text", "10.0.2.2:8769 · " + pin[:16], package=APP)
-    tap(find("text", "Отмена", exact=True, package=APP))
-    find("text", "Сканировать QR-код", exact=True, package=APP)
 
 
 def enter_link(link):
@@ -549,6 +557,16 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.isError, bool(error), result.structuredContent)
             if error:
                 self.assertEqual(result.structuredContent["code"], error)
+            if tool == "android_collect_share":
+                images = [item for item in result.content if item.type == "image"]
+                if result.structuredContent.get("kind") == "image":
+                    image, = images
+                    self.assertEqual(image.mimeType, "image/jpeg")
+                    self.assertTrue(base64.b64decode(image.data, validate=True).startswith(b"\xff\xd8"))
+                    self.assertNotIn("_jpeg", result.structuredContent)
+                    self.assertNotIn(image.data, str(result.structuredContent))
+                else:
+                    self.assertFalse(images)
             return result.structuredContent
 
         async def expect(operation, status):
@@ -614,6 +632,11 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await snapshot("covas-app-request")
         await click("Отклонить")
         await expect("query-001", "denied")
+        # COVAS theme. No real editor or message is involved.
+        await call("android_compose_message", "sms-test", text="Тестовый черновик")
+        await asyncio.to_thread(lambda: find("text", "Тестовый черновик", exact=True, package=APP))
+        await click("Отклонить")
+        await expect("sms-test", "denied")
         self.assertEqual((await call(run, "query-001", **query))["status"], "denied")
         await call(run, "query-001", "invalid_argument", **dict(query, query="other"))
         self.assertEqual((await call(link, "link-0001", **url))["status"], "awaiting_approval")
@@ -752,11 +775,98 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await expect("all-first", "succeeded")
         await call("operations_cancel", "all-first")
         self.assertEqual((await call(volume, "all-second", percent=35))["status"], "succeeded")
+        await self.personal(call, click, expect)
         await click("Остановить")
         self.assertEqual((await call(volume, "all-ended", percent=40))["status"], "awaiting_approval")
         await call("operations_cancel", "all-ended")
         print("Android lab capabilities", sorted(set(capabilities) & {alarm, timer, torch, finder}))
         await self.navigation(call, click, snapshot, lab, query)
+
+    async def personal(self, call, click, expect):
+        # Home APK, while the two-hour all-actions session is active.
+        request, collect = "android_request_share", "android_collect_share"
+        prepare = "android_prepare_text"
+        await call(request, "bad-kind", "invalid_argument", kind="window")
+        await call(request, "bad-user", "permission_denied", kind="text", profile_id="wrong")
+        await call(prepare, "bad-text", "invalid_argument", text="hidden\u202e")
+        await call("android_compose_message", "bad-send", "invalid_argument", text="x", recipient="123")
+        await call("android_prepare_calendar_event", "bad-time", "invalid_argument", title="Тест",
+                   start="2027-01-01T10:00", end="2027-01-01T11:00Z")
+        await call("android_create_note", "note-001", title="Пример", text="План на завтра")
+        await asyncio.to_thread(lambda: find("text", "План на завтра", exact=True, package=APP))
+        await click("Отклонить")
+        await expect("note-001", "denied")
+        event = await call("android_prepare_calendar_event", "cal-0001", title="Тест",
+                           start="2027-01-01T10:00+03:00", end="2027-01-01T11:00+03:00")
+        self.assertEqual(event["status"], "awaiting_approval")
+        await click("Отклонить")
+        await expect("cal-0001", "denied")
+
+        async def lab_click(label):
+            await asyncio.to_thread(lambda: tap(find("text", label, exact=True)))
+
+        original = await call(request, "share-01", kind="text")
+        self.assertEqual(original["status"], "awaiting_approval")
+        token = original["collection_token"]
+        self.assertEqual(original["check_code"], token[:6].upper())
+        self.assertNotIn("collection_token", await call(request, "share-01", kind="text"))
+        await call(request, "share-01", "invalid_argument", kind="image")
+        await call(prepare, "busy-001", "busy", text="new")
+        self.assertNotIn("text", await call(collect, "share-01", collection_token=token))
+        await asyncio.to_thread(adb, "shell", "am", "start", "-W", "-n", "dev.marvin.lab/.TextEditor")
+        await lab_click("Передать фрагмент")
+        await asyncio.to_thread(lambda: find("text", "Марс", exact=True, package=APP))
+        await click("Передать один раз")
+        await asyncio.to_thread(lambda: find("text", "Отмена", exact=True))
+        receipt = await expect("share-01", "ready")
+        self.assertNotIn("text", receipt)
+        history = await call("operations_list")
+        for private in (token, "Марс", "План на завтра", "collection_token"):
+            self.assertNotIn(private, str(history))
+        await call(collect, "share-01", "permission_denied", collection_token="a" * 32)
+        await call(collect, "share-01", "permission_denied", collection_token=token, profile_id="wrong")
+        result = await call(collect, "share-01", collection_token=token)
+        self.assertEqual(result["text"], "Марс")
+        self.assertTrue(result["untrusted"])
+        await call(collect, "share-01", "permission_denied", collection_token=token)
+        await expect("share-01", "succeeded")
+
+        revoked = await call(request, "share-02", kind="text")
+        await lab_click("Только чтение")
+        await click("Передать один раз")
+        await asyncio.to_thread(open_app)
+        await click("Отозвать")
+        await expect("share-02", "cancelled")
+        await call(collect, "share-02", "permission_denied", collection_token=revoked["collection_token"])
+        await asyncio.to_thread(adb, "shell", "am", "start", "-W", "-n", "dev.marvin.lab/.TextEditor")
+        for op, button, output in (("insert-1", "Заменить", "Венера"), ("insert-2", "Вставить после", "МарсВенера")):
+            data = await call(prepare, op, text="Венера")
+            self.assertEqual(data["status"], "awaiting_approval")
+            if op == "insert-1":
+                await lab_click("Только чтение")
+                await asyncio.to_thread(lambda: find("text", "Вставка доступна только", package=APP))
+                await click("Закрыть")
+                await expect(op, "awaiting_approval")
+            await lab_click("Обработать")
+            await click(button)
+            await asyncio.to_thread(lambda: find("text", output, exact=True))
+            self.assertEqual((await expect(op, "submitted"))["reason"], "editor_unverified")
+            await call(prepare, op, "invalid_argument", text="Другой текст")
+
+        await asyncio.to_thread(open_app)
+        image = await call(request, "share-03", kind="image")
+        with tempfile.TemporaryDirectory() as folder:
+            import segno
+            sample = Path(folder) / "Sample.png"
+            segno.make_qr("Marvin Lab preview").save(str(sample), scale=5)
+            await asyncio.to_thread(pick_image, sample, "Выбрать снимок")
+        await asyncio.to_thread(lambda: find("text", "JPEG · ", package=APP))
+        await expect("share-03", "awaiting_approval")
+        await click("Передать один раз")
+        await expect("share-03", "ready")
+        response = await call(collect, "share-03", collection_token=image["collection_token"])
+        self.assertEqual(response["kind"], "image")
+        await call(collect, "share-03", "permission_denied", collection_token=image["collection_token"])
 
     async def navigation(self, call, click, snapshot, lab, query):
         # Only the disposable API 35 CI emulator. Never alter an existing device configuration.
