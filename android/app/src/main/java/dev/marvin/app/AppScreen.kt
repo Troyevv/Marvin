@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 private fun duration(ms: Long): String {
     val minutes = ms / 60000
     return when {
-        minutes == 0L -> "меньше минуты"
+        minutes == 0L -> "< 1 мин"
         minutes < 60 -> "$minutes мин"
         else -> "${minutes / 60} ч ${minutes % 60} мин"
     }
@@ -50,14 +50,17 @@ private fun AppRow(app: LaunchApp, time: Long?, peak: Long, open: () -> Unit) {
         if (image != null) Image(image, null, Modifier.size(42.dp))
         else Icon(painterResource(R.drawable.ic_apps), null, Modifier.size(42.dp), tint = c.primary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(app.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(app.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                if (time != null) Text(duration(time), color = c.primary, style = MaterialTheme.typography.labelLarge)
+            }
             if (time != null) {
                 LinearProgressIndicator(progress = { time.toFloat() / peak }, modifier = Modifier.fillMaxWidth(),
                     color = c.primary, trackColor = c.surfaceVariant, drawStopIndicator = {})
             } else Text(app.id, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (time != null) Text(duration(time), color = c.primary, style = MaterialTheme.typography.labelLarge)
         Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
     }
     Rule()
@@ -156,8 +159,10 @@ internal fun AppScreen(key: String, generation: Int, wide: Boolean, back: () -> 
             Spacer(Modifier.height(16.dp))
             if (granted) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(!week, { week = false }, label = { Text("Сегодня") })
-                    FilterChip(week, { week = true }, label = { Text("7 дней") })
+                    val colors = FilterChipDefaults.filterChipColors(selectedContainerColor = c.primary.copy(.18f),
+                        selectedLabelColor = c.primary)
+                    FilterChip(!week, { week = false }, label = { Text("Сегодня") }, colors = colors)
+                    FilterChip(week, { week = true }, label = { Text("7 дней") }, colors = colors)
                 }
                 Text(if (loaded && times.isEmpty()) "Android пока не сообщил время за этот период."
                     else "Примерное время на экране по данным Android.", color = c.onSurfaceVariant,

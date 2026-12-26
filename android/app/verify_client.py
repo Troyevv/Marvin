@@ -397,6 +397,9 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             image = await asyncio.to_thread(subprocess.check_output,
                 ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15)
             Path("covas-apps.png").write_bytes(image)
+            await click("Marvin")
+            await asyncio.to_thread(lambda: find("text", f"Сборка · {marvin['version_code']}", exact=True, package=APP))
+            await click("Готово")
             await click("Время по приложениям", "content-desc")
             basic = await catalogue({listing, info})
             await call(stats, full, "stale_revision")
