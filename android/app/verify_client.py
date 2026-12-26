@@ -103,6 +103,54 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
+    async def check_tasks(self, profile):
+        from marvin.server import household
+        devices = self.app.gateway.devices
+        family = devices.store.run(household.read)
+        self.assertEqual(family.group(self.rows[0])["profile_id"], profile)
+        tools = [dict(name=name, read=True, grant="read", schema={}, description="Read")
+                 for name in (STATUS, "marvin_list_tasks")]
+        args, session = await self.attach(0, tools)
+        now = time.time()
+        lines = [dict(kind="backup", state="running", done=3, total=5, updated=now),
+                 dict(kind="system_file_analysis", state="running", done=5830, updated=now-20),
+                 dict(kind="codex", state="succeeded", done=1, updated=now-240),
+                 dict(kind="verify_storage", state="interrupted", done=1, total=5, updated=now-720)]
+
+        async def click(text):
+            await asyncio.to_thread(lambda: tap(find("text", text, exact=True, package=APP)))
+
+        async def online():
+            sequence = 3
+            wanted = False
+            while True:
+                result = await self.post(0, "poll", session, sequence, revision=args["expected_revision"],
+                                         measurement_generation=family.generation, task_source=True,
+                                         task_lines=lines if wanted else None)
+                wanted = result.raise_for_status().json().get("tasks_requested", False)
+                sequence += 1
+                if stop.is_set():
+                    (await self.post(0, "close", session, sequence)).raise_for_status()
+                    return
+
+        stop = asyncio.Event()
+        async with asyncio.TaskGroup() as group:
+            group.create_task(online())
+            for theme in ("MARVIN", "COVAS"):
+                if theme == "COVAS":
+                    await click("Настройки")
+                    await click("Сменить на COVAS")
+                await click("Задачи")
+                await asyncio.to_thread(lambda: find("text", "Шаги · 3 из 5", exact=True, package=APP))
+                screen = await asyncio.to_thread(subprocess.check_output,
+                    ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15)
+                Path(theme.lower() + "-tasks.png").write_bytes(screen)
+            stop.set()
+        await asyncio.to_thread(lambda: find("text", "Компьютер не в сети", package=APP))
+        await click("Настройки")
+        await click("Сменить на MARVIN")
+        await click("Обзор")
+
     async def modules(self, device, profile, read):
         session = self.app.gateway.devices.sessions[device]
         initial = session.revision
@@ -284,6 +332,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         publication = dict(generation=devices.store.run(household.read).generation, profile_id=profile, edition=edition)
         (await self.post(0, "poll", session, 3, revision=args["expected_revision"], publication=publication)).raise_for_status()
         (await self.post(0, "close", session, 4)).raise_for_status()
+        await self.check_tasks(profile)
         await self.modules(row.device_id, profile, read)
         await self.transfer(row.device_id)
         old = devices.sessions[row.device_id]

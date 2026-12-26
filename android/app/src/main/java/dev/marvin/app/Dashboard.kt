@@ -147,7 +147,7 @@ private fun Banner(amber: Boolean, state: Live, profile: String, read: () -> Uni
 }
 
 @Composable
-private fun DeviceList(state: Live, profile: String, wide: Boolean) {
+private fun DeviceList(state: Live, profile: String, wide: Boolean, tasks: (String) -> Unit) {
     val groups = state.peers.map { it.owner }.distinct()
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
@@ -233,6 +233,13 @@ private fun DeviceList(state: Live, profile: String, wide: Boolean) {
                 if (peer == server) Text(context.prefs().getString("host", "").orEmpty())
                 else {
                     if (peer.kind == "windows") {
+                        if (peer.tasks != null) {
+                            Button(onClick = { chosen = null; tasks(peer.id) }) {
+                                Icon(painterResource(R.drawable.ic_check_square), null, Modifier.size(21.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Задачи компьютера")
+                            }
+                        }
                         val laptop = peer.id in laptops
                         OutlinedButton(onClick = {
                             laptops = if (laptop) laptops - peer.id else laptops + peer.id
@@ -261,6 +268,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
     val files = state.files?.takeIf { filesOn && !it.closed }
     val profile = state.peers.firstOrNull { it.self }?.owner ?: prefs.getString("label", "М").orEmpty()
     val c = MaterialTheme.colorScheme
+    var selectedPc by rememberSaveable { mutableStateOf<String?>(null) }
     var reading by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = page != 0 || reading) { if (reading) reading = false else page = 0 }
     Column(Modifier.widthIn(max = 1024.dp).fillMaxSize()) {
@@ -282,7 +290,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
                         when (tab) {
                             0 -> {
                                 UpdatePanel(full = false)
-                                DeviceList(state, profile, wide)
+                                DeviceList(state, profile, wide) { selectedPc = it; page = 2 }
                             }
                             1 -> Modules(generation, filesOn) { enabled ->
                                 filesOn = enabled
@@ -290,6 +298,8 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
                                 if (!enabled) state.files?.close()
                             }
                             2 -> {
+                                TaskBoard(state, selectedPc) { selectedPc = it }
+                                Spacer(Modifier.height(24.dp))
                                 Heading("Передача файлов")
                                 if (files != null) {
                                     val task by files.state.collectAsState()

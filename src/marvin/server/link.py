@@ -75,6 +75,9 @@ class Session:
     files: bool = False
     file_sequence: int = 0
     measurement_version: tuple | None = None
+    task_reader: bool = False
+    task_source: bool = False
+    task_snapshot: tuple | None = None
     poll_open: asyncio.Event = field(default_factory=asyncio.Event)
     waiting: bool = False
     receiver: asyncio.Future | None = None
@@ -207,6 +210,9 @@ class Devices:
                 continue
             live = self.sessions.get(row.device_id)
             online = bool(live and live.row == row and live.active and live.fresh())
+            if live and live.task_snapshot and (not online or live.task_snapshot[0] != family.generation
+                                                or time.monotonic() - live.task_snapshot[1] >= 15):
+                live.task_snapshot = None
             result.append(dict(device_id=row.device_id, label=entry["label"], online=online,
                                kind=getattr(row, "kind", "windows"),
                                busy=online and (live.waiting or live.answer is not None),
@@ -301,6 +307,7 @@ class Devices:
             response["file_transfer"] = 1
             response["measurements"] = 1
             response["profile_briefing"] = 1
+            response["profile_tasks"] = 1
         if frame.action == "check":
             live.catalogue(frame)
             live.checking = ""
@@ -327,6 +334,12 @@ class Devices:
             self.app.core.registry.check("server_read")
             live.catalogue(frame)
             live.active = live.version == 2
+            live.task_reader = live.active and frame.task_reader is True
+            live.task_source = live.active and frame.task_source is True
+            live.task_snapshot = None
+            if (live.task_source and frame.task_lines is not None and live.tools.get("marvin_list_tasks", {}).get("read")
+                    and getattr(row, "kind", "windows") == "windows"):
+                live.task_snapshot = (frame.measurement_generation, time.monotonic(), frame.task_lines)
             live.files = live.active and frame.result == {"file_transfer": 1}
             if live.active and frame.measurement_generation is not None:
                 self.store.run(measurements.accept, self.store.run(household.read), row, frame, live.tools)
@@ -370,6 +383,8 @@ class Devices:
                 response["incoming_file"] = offer
                 for entry in response["devices"]:
                     entry["files"] = bool(entry["online"] and self.sessions[entry["device_id"]].files)
+            if live.task_source or live.task_reader:
+                self.profile_tasks(live, family, response)
             response["profiles"] = family.profiles
             response["server_watch"] = self.watch.share(row)
             if frame.briefing_reader:
@@ -400,6 +415,34 @@ class Devices:
                                                 inputs=list(t["schema"].get("properties", {}))[:32])
                                           for t in peer.tools.values()]
         return response
+
+    def profile_tasks(self, live, family, response):
+        # Resolve both ends again after the long poll. The common MCP roster never includes tasks.
+        profile = family.group(live.row)["profile_id"]
+        if not profile:
+            return
+        for entry in response["devices"]:
+            if (not entry["online"] or entry["device_id"] == live.row.device_id
+                    or entry["profile_id"] != profile):
+                continue
+            peer = self.sessions[entry["device_id"]]
+            if live.task_source and peer.task_reader:
+                response["tasks_requested"] = True
+            if not live.task_reader or entry["kind"] != "windows":
+                continue
+            if not peer.task_source:
+                entry["task_status"] = "upgrade"
+            elif not peer.tools.get("marvin_list_tasks", {}).get("read"):
+                entry["task_status"] = "denied"
+            else:
+                entry["task_status"] = "waiting"
+                if peer.task_snapshot:
+                    generation, observed, lines = peer.task_snapshot
+                    age = time.monotonic() - observed
+                    if generation == family.generation and age < 15:
+                        entry["task_status"] = "ready"
+                        entry["task_ttl_ms"] = int((15 - age) * 1000)
+                        entry["task_lines"] = [line.model_dump(exclude_none=True) for line in lines]
 
     async def respond(self, scope, receive, private_host=None):
         headers = Headers(scope=scope)

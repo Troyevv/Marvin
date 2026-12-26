@@ -55,6 +55,21 @@ class TaskPage(Model):
 
 
 def register(gateway, ops, registry, probe, jobs):
+    async def share_tasks():
+        epoch = probe.check("jobs")
+        try:
+            probe.check("operations", epoch)
+            include_operations = True
+        except ValueError:
+            include_operations = False
+        lines = await anyio.to_thread.run_sync(jobs.profile_tasks, include_operations)
+        probe.check("jobs", epoch)
+        if include_operations:
+            probe.check("operations", epoch)
+        return lines
+
+    gateway.share_tasks = share_tasks
+
     @gateway.guarded("jobs", annotations=READ, conditions=(('include linked operations', 'operations', 'additional'),))
     async def marvin_list_tasks(
         cursor: Annotated[int, Field(ge=0, le=2**63 - 1)] = 0,
