@@ -1036,15 +1036,26 @@
     },
     "system_prepare_file_changes": {
       "name": "system_prepare_file_changes",
-      "description": "Prepare local approval for explicit files or a directory expanded to 32 individual steps. Paths are relative; destinations must be absent.\n        create_text/replace_text require text (UTF-8, max 65536 bytes); copy/move require destination.\n        recycle uses the Windows shell; delete permanently removes a file. Poll operations_get; request a fresh rollback where available.",
+      "description": "Prepare one local approval for up to 32 steps including expanded directories.\n        Requires system_file_changes and operations. Use the analysis scope_id and exact items[].path\n        relative to that scope. Omission uses the local default, which may be a different drive.\n        Seeing metadata does not grant write access. Protected paths, dot-prefixed names and\n        links can block the whole plan. permission_denied may identify the zero-based changes\n        index and a filesystem or policy restriction. Do not retry unchanged or bypass a denial.\n        Destinations must be absent.\n        create_text/replace_text require text (UTF-8, max 65536 bytes); copy/move require destination.\n        recycle uses the Windows shell. delete permanently removes a file. Poll operations_get,\n        then system_get_file_report with operation_id for details. Never replay needs_review.",
       "inputSchema": {
         "properties": {
           "idempotency_key": {
+            "examples": [
+              "recycle-1"
+            ],
             "pattern": "^[a-zA-Z0-9_-]{1,80}$",
             "title": "Idempotency Key",
             "type": "string"
           },
           "changes": {
+            "examples": [
+              [
+                {
+                  "method": "recycle",
+                  "path": "Downloads/old.zip"
+                }
+              ]
+            ],
             "items": {
               "additionalProperties": false,
               "properties": {
@@ -1117,6 +1128,7 @@
               }
             ],
             "default": null,
+            "description": "Use the id returned by system_list_file_scopes for the desired drive or folder. Omit only to use the locally selected default scope.",
             "title": "Scope Id"
           }
         },
@@ -2114,7 +2126,7 @@
     },
     "system_prepare_cleanup": {
       "name": "system_prepare_cleanup",
-      "description": "Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle\n        omit scan_id and list original relative names, or supply paths=[] for all eligible files originally inside the local selection. More than 32 recycle entries use one paged manifest.\n        For all_scan_candidates pass paths=[] and a completed scan_id. One approval binds the entire exact candidate manifest; page it with system_get_cleanup_targets. A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report.",
+      "description": "Prepare a local approval plan. Requires system_file_changes and operations.\n        For temporary and all_scan_candidates pass the completed analysis request_id as scan_id.\n        Both require system_file_metadata and use that scan's scope_id even when omitted.\n        For temporary pass exact scope-relative items[].path values with temporary_candidate=true.\n        For other files use system_prepare_file_changes. For empty_recycle omit scan_id.\n        Use scope_id or the current default and list original relative names, or supply paths=[]\n        for all eligible files originally inside that scope. More than 32 recycle entries use one paged manifest.\n        For all_scan_candidates pass paths=[] and a completed scan_id. One approval binds the entire exact candidate manifest; page it with system_get_cleanup_targets. A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report.",
       "inputSchema": {
         "properties": {
           "idempotency_key": {
@@ -3163,7 +3175,7 @@
     },
     "system_get_file_report": {
       "name": "system_get_file_report",
-      "description": "Read per-target outcomes, skips, errors, estimated removed bytes and observed free-space change.\n        Recycle reports zero estimated removed bytes. Simultaneous disk activity can affect the measured delta.",
+      "description": "Read per-target outcomes, skips, errors, estimated removed bytes and observed free-space change.\n        Use after operations_get, including failed, partially_succeeded and needs_review.\n        filesystem_access_denied means the OS denied access before a change. PermissionError:5\n        means Windows denied access. For needs_review verify the actual state before any new plan.\n        Recycle reports zero estimated removed bytes. Simultaneous disk activity can affect the measured delta.",
       "inputSchema": {
         "properties": {
           "operation_id": {
@@ -8706,7 +8718,7 @@
     },
     "system_list_file_scopes": {
       "name": "system_list_file_scopes",
-      "description": "List only locally approved folder and drive roots with their exact scope_id (id).\n        Use one returned ID with scan, find, read and prepare. Omitting scope_id uses the\n        default root. Revocation invalidates work bound to that ID, including nested roots'\n        old approvals. Requires system_file_metadata. Does not grant or change access.",
+      "description": "List only locally approved folder and drive roots with their exact scope_id (id).\n        Use one returned ID with scan, find, read and prepare. New paths default to the\n        selected root. Scan-based cleanup uses the scan's root. Revocation invalidates\n        work bound to that ID, including nested roots' old approvals.\n        Requires system_file_metadata. Does not grant or change access.",
       "inputSchema": {
         "properties": {},
         "title": "system_list_file_scopesArguments",
@@ -10342,12 +10354,12 @@
       "offset": 0
     },
     "system_prepare_file_changes": {
-      "idempotency_key": "save-1",
+      "idempotency_key": "recycle-1",
+      "scope_id": "11111111111111111111111111111111",
       "changes": [
         {
-          "method": "create_text",
-          "path": "notes.txt",
-          "text": "Пример"
+          "method": "recycle",
+          "path": "Downloads/old.zip"
         }
       ]
     },

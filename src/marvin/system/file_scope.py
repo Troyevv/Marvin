@@ -32,6 +32,15 @@ class SavedScopes(Model):
     scopes: list[SavedScope] = Field(max_length=128)
 
 
+class FileTargetDenied(ValueError):
+    """Keep the original denial code without passing file names to diagnostics."""
+
+    def __init__(self, reason):
+        super().__init__("permission_denied")
+        self.reason = reason
+        self.index = None
+
+
 @contextmanager
 def filesystem_errors():
     if os.name != "nt":
@@ -161,7 +170,7 @@ def _directory_identity(path, listing_handle):
 
 
 @contextmanager
-def directory_lock(path, *, list_contents=False):
+def directory_lock(path, *, list_contents=False, add_file=False):
     if os.name != "nt":
         yield
         return
@@ -170,9 +179,8 @@ def directory_lock(path, *, list_contents=False):
 
     # Open the directory entry itself and exclude FILE_SHARE_DELETE so an ancestor
     # cannot be renamed or replaced while a child is inspected or mutated.
-    h = win32file.CreateFile(
-        str(path), 0x81 if list_contents else 0x80, 3, None, wc.OPEN_EXISTING, 0x02200000, None
-    )
+    access = 0x80 | (0x01 if list_contents else 0) | (0x02 if add_file else 0)
+    h = win32file.CreateFile(str(path), access, 3, None, wc.OPEN_EXISTING, 0x02200000, None)
     try:
         require_normalized_handle(h, path)
         attrs = win32file.GetFileInformationByHandle(h)[0]
@@ -181,6 +189,17 @@ def directory_lock(path, *, list_contents=False):
         yield h
     finally:
         h.Close()
+
+
+def check_add_file(parent):
+    """Request FILE_ADD_FILE on the pinned directory without creating a probe file."""
+    try:
+        with filesystem_errors(), directory_lock(parent, add_file=True):
+            pass
+    except PermissionError as exc:
+        if exc.winerror == 5:
+            raise FileTargetDenied("add_file") from exc
+        raise
 
 
 def volume_guid(path):
@@ -490,7 +509,7 @@ class FileScope:
         path = root.joinpath(*parts)
         blocked = self.blocked_metadata(path) if metadata else self.blocked(path)
         if blocked and not (inventory and not metadata and self.aggregate_only(path)):
-            raise ValueError("permission_denied")
+            raise FileTargetDenied("protected")
         return path
 
     @contextmanager
@@ -593,8 +612,10 @@ def stream_identity(stream):
 @filesystem_errors()
 def file_info(path):
     st = path.stat(follow_symlinks=False)
-    if is_link(st) or not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
-        raise ValueError("permission_denied")
+    if is_link(st) or not stat.S_ISREG(st.st_mode):
+        raise FileTargetDenied("link_or_special")
+    if st.st_nlink != 1:
+        raise FileTargetDenied("hardlink")
     if os.name == "nt":
         import win32file
 
@@ -656,6 +677,7 @@ def open_file(
     *,
     write=False,
     create=False,
+    on_created=None,
     delete_access=False,
     shell=False,
     append_reader=False,
@@ -683,6 +705,8 @@ def open_file(
             None,
         )
         try:
+            if create and on_created:
+                on_created()
             require_normalized_handle(handle, path)
             attrs = win32file.GetFileInformationByHandle(handle)[0]
             if attrs & (0x400 | 0x10):
@@ -699,6 +723,8 @@ def open_file(
             flags | os.O_NOFOLLOW | (os.O_CREAT | os.O_EXCL if create else 0),
             0o600,
         )
+        if create and on_created:
+            on_created()
     with os.fdopen(fd, "r+b" if write else "rb", buffering=0) as stream:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or is_link(st):

@@ -8,16 +8,27 @@ from mcp.types import ToolAnnotations
 from marvin.core.config import Model
 from marvin.core.file_plan import FileAction, Identifier, ShortPath
 from marvin.core.operations import Operation
-from marvin.mcp.gateway import ArgumentIssue
+from marvin.mcp.gateway import ArgumentIssue, PermissionIssue
 from marvin.mcp.probe import Key, READ, WRITE, Result, TaskId, result
 from . import cleanup_batch
 from .analysis_contracts import AnalysisReceipt, AnalysisView
 from .file_analytics import canonical
 from .file_operations import Change
+from .file_scope import FileTargetDenied
 from .native_file_snapshot import SnapshotChanged
 
 
 ANALYSIS = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+TARGET_DENIALS = {
+    "add_file": "Windows запретила создание файла в этой папке (FILE_ADD_FILE, код 5). "
+                "Выберите папку с правом записи. Разрешения Marvin не меняют права Windows.",
+    "filesystem": "Операционная система запретила доступ к объекту. Проверьте права пользователя на файл и папку.",
+    "protected": "Marvin защищает этот путь или элемент внутри папки от изменений. "
+                 "Защита распространяется в том числе на системные пути и имена, начинающиеся с точки.",
+    "hardlink": "У файла несколько жёстких ссылок. Marvin не изменяет такие файлы.",
+    "link_or_special": "В цели обнаружена ссылка, переход на другой том или специальный объект.",
+}
 
 AnalysisScope = Annotated[Identifier | None, Field(description=(
     "Use the id returned by system_list_file_scopes for the desired drive or folder. "
@@ -262,9 +273,10 @@ def register(gateway, files):
     @gateway.guarded("system_file_metadata", annotations=READ)
     async def system_list_file_scopes() -> Result[list[ScopeInfo]]:
         """List only locally approved folder and drive roots with their exact scope_id (id).
-        Use one returned ID with scan, find, read and prepare. Omitting scope_id uses the
-        default root. Revocation invalidates work bound to that ID, including nested roots'
-        old approvals. Requires system_file_metadata. Does not grant or change access."""
+        Use one returned ID with scan, find, read and prepare. New paths default to the
+        selected root. Scan-based cleanup uses the scan's root. Revocation invalidates
+        work bound to that ID, including nested roots' old approvals.
+        Requires system_file_metadata. Does not grant or change access."""
         epoch = files.check("system_file_metadata")
         scopes = [ScopeInfo(**row) for row in files.scope.list()]
         files.check("system_file_metadata", epoch)
@@ -328,8 +340,8 @@ def register(gateway, files):
     async def prepare(key, changes, scan=None, empty=False, bin_paths=(), scope_id=None):
         epoch = files.check("system_file_changes")
         files.check("operations", epoch)
-        return result(
-            await asyncio.to_thread(
+        try:
+            operation = await asyncio.to_thread(
                 files.operations.prepare,
                 files.jobs.operations,
                 key,
@@ -338,21 +350,34 @@ def register(gateway, files):
                 scan=scan,
                 empty=empty,
                 bin_paths=bin_paths, scope_id=scope_id,
-            ),
-            "operations",
-        )
+            )
+        except FileTargetDenied as exc:
+            files.check("system_file_changes", epoch)
+            files.check("operations", epoch)
+            field = "paths" if scan else "changes"
+            prefix = f"{field}[{exc.index}]. " if exc.index is not None else ""
+            raise PermissionIssue(prefix + TARGET_DENIALS[exc.reason] + " План не создан.") from None
+        return result(operation, "operations")
 
     conditions = (("immutable plan", "operations", "additional"),)
 
     @gateway.guarded("system_file_changes", annotations=WRITE, conditions=conditions)
     async def system_prepare_file_changes(
-        idempotency_key: Key,
-        changes: Annotated[list[Change], Field(min_length=1, max_length=32)],
-        scope_id: Identifier | None = None,
+        idempotency_key: Annotated[Key, Field(examples=["recycle-1"])],
+        changes: Annotated[list[Change], Field(min_length=1, max_length=32,
+            examples=[[{"method": "recycle", "path": "Downloads/old.zip"}]])],
+        scope_id: AnalysisScope = None,
     ) -> Result[Operation]:
-        """Prepare local approval for explicit files or a directory expanded to 32 individual steps. Paths are relative; destinations must be absent.
+        """Prepare one local approval for up to 32 steps including expanded directories.
+        Requires system_file_changes and operations. Use the analysis scope_id and exact items[].path
+        relative to that scope. Omission uses the local default, which may be a different drive.
+        Seeing metadata does not grant write access. Protected paths, dot-prefixed names and
+        links can block the whole plan. permission_denied may identify the zero-based changes
+        index and a filesystem or policy restriction. Do not retry unchanged or bypass a denial.
+        Destinations must be absent.
         create_text/replace_text require text (UTF-8, max 65536 bytes); copy/move require destination.
-        recycle uses the Windows shell; delete permanently removes a file. Poll operations_get; request a fresh rollback where available."""
+        recycle uses the Windows shell. delete permanently removes a file. Poll operations_get,
+        then system_get_file_report with operation_id for details. Never replay needs_review."""
         return await prepare(idempotency_key, changes, scope_id=scope_id)
 
     @gateway.guarded("system_file_changes", annotations=WRITE, conditions=conditions)
@@ -363,8 +388,13 @@ def register(gateway, files):
         scan_id: Identifier | None = None,
         scope_id: Identifier | None = None,
     ) -> Result[Operation]:
-        """Prepare permanent removal of named temporary candidates from the referenced scan. For empty_recycle
-        omit scan_id and list original relative names, or supply paths=[] for all eligible files originally inside the local selection. More than 32 recycle entries use one paged manifest.
+        """Prepare a local approval plan. Requires system_file_changes and operations.
+        For temporary and all_scan_candidates pass the completed analysis request_id as scan_id.
+        Both require system_file_metadata and use that scan's scope_id even when omitted.
+        For temporary pass exact scope-relative items[].path values with temporary_candidate=true.
+        For other files use system_prepare_file_changes. For empty_recycle omit scan_id.
+        Use scope_id or the current default and list original relative names, or supply paths=[]
+        for all eligible files originally inside that scope. More than 32 recycle entries use one paged manifest.
         For all_scan_candidates pass paths=[] and a completed scan_id. One approval binds the entire exact candidate manifest; page it with system_get_cleanup_targets. A later bin entry is outside that plan. No general undo. Poll operations_get and system_get_file_report."""
         if mode == "all_scan_candidates":
             if paths or not scan_id:
@@ -372,7 +402,7 @@ def register(gateway, files):
             epoch = files.check("system_file_changes")
             files.check("operations", epoch)
             files.check("system_file_metadata", epoch)
-            await asyncio.to_thread(files.analysis.external_access, scan_id, scope_id)
+            scope_id = await asyncio.to_thread(files.analysis.external_access, scan_id, scope_id)
             return result(
                 await asyncio.to_thread(
                     cleanup_batch.prepare,
@@ -391,7 +421,7 @@ def register(gateway, files):
         if not paths or not scan_id:
             raise ValueError("invalid_argument")
         files.check("system_file_metadata")
-        await asyncio.to_thread(files.analysis.external_access, scan_id, scope_id)
+        scope_id = await asyncio.to_thread(files.analysis.external_access, scan_id, scope_id)
         return await prepare(
             idempotency_key, [Change(method="delete", path=p) for p in paths], scan_id, scope_id=scope_id
         )
@@ -401,6 +431,9 @@ def register(gateway, files):
         operation_id: Identifier,
     ) -> Result[list[StepResult]]:
         """Read per-target outcomes, skips, errors, estimated removed bytes and observed free-space change.
+        Use after operations_get, including failed, partially_succeeded and needs_review.
+        filesystem_access_denied means the OS denied access before a change. PermissionError:5
+        means Windows denied access. For needs_review verify the actual state before any new plan.
         Recycle reports zero estimated removed bytes. Simultaneous disk activity can affect the measured delta."""
         epoch = files.check("system_file_changes")
         files.check("operations", epoch)
