@@ -44,7 +44,7 @@ def profile(value):
     require(isinstance(files, dict) and files.keys() <= fields
             and all(isinstance(path, str) and path.startswith("/")
                     for path in files.values()), "Допустимы только пути к реквизитам")
-    # AdGuard is only a standby.
+    # Both the native pair and an existing AdGuard-first pair need AmneziaWG.
     selected = {"core"} | (BEELINK if mode == "beelink" else set(parts))
     if "adguard" in selected:
         selected.add("amnezia")
@@ -72,7 +72,7 @@ def choose():
 def answers(parts):
     """Only in memory. The persisted selection never contains these fields."""
     values = {}
-    if "amnezia" in parts and not read("vpn"):
+    if "amnezia" in parts and not core.external_failover() and not read("vpn"):
         print("Подготовьте закрытый экспорт AmneziaWG. После применения потребуется новый вход SSH из LAN.")
         values["amnezia"] = input("Абсолютный путь к файлу .conf владельца root > ").strip()
         values["lan"] = input("Подключённая сеть LAN для SSH, например 192.168.1.0/24 > ").strip()
@@ -118,7 +118,10 @@ def preflight(parts, record, pending):
             require(not run("docker", "ps", "-aq", "--filter",
                             "label=com.docker.compose.project=" + workflows.PROJECT),
                     "Обнаружен неуправляемый проект n8n")
-    if "amnezia" in parts and not read("vpn"):
+    if core.external_failover():
+        # Fail before recording pending, stopping the admin plane or installing packages.
+        core.check_failover(Path(__file__).resolve().parents[1])
+    elif "amnezia" in parts and not read("vpn"):
         import network
         if shutil.which("nft") and shutil.which("ip"):
             network.check_conflicts()
@@ -130,8 +133,9 @@ def preflight(parts, record, pending):
         dns = True
     except OSError:
         dns = False
+    installing = parts - {"amnezia", "adguard"} if core.external_failover() else parts
     return dict(cpu=os.cpu_count(), ram=ram, debian_dns=dns, components=sorted(parts),
-                packages=sorted({pkg for part in parts for pkg in PACKAGES[part]}))
+                packages=sorted({pkg for part in installing for pkg in PACKAGES[part]}))
 
 
 def dependencies(packages, *, refresh=False):
@@ -207,7 +211,8 @@ def components(config, parts, interactive):
     if "amnezia" in parts:
         import network
         try:
-            dependencies([pkg for part in parts & {"adguard", "amnezia"} for pkg in PACKAGES[part]])
+            if not core.external_failover():
+                dependencies([pkg for part in parts & {"adguard", "amnezia"} for pkg in PACKAGES[part]])
             network.install(config, interactive, parts)
             report = network.report()
             if "adguard" not in parts:
@@ -312,7 +317,7 @@ def apply(args, info, key):
         if record and "desktop" in record["components"]:
             import connections
             result["desktop_connected"] = connections.asyncio.run(connections.connected())
-        if read("vpn"):
+        if core.external_failover() or read("vpn"):
             import network
             result["vpn"] = network.report()
         return result
@@ -380,6 +385,8 @@ def apply(args, info, key):
     else:
         require(args.action in ("install", "plan"), "Сначала установите Core")
     plan = preflight(parts, record, pending)
+    if core.external_failover():
+        plan["vpn"] = {"managed_by": core.FAILOVER, "primary": "adguard", "reserve": "amnezia"}
     plan.update(release=info, installed=record, downtime="Остановка Core и туннеля, снимок SQLite" if record else None)
     if args.action == "plan":
         return plan

@@ -1,0 +1,20 @@
+[Unit]
+Description=Marvin AdGuard primary with AmneziaWG standby
+After=network-online.target adguard-berlin.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+[Service]
+Type=simple
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/marvin-failover/watch.py
+ExecStopPost=/usr/bin/python3 -IB /usr/local/lib/marvin-failover/watch.py cleanup
+UMask=0077
+Restart=always
+RestartSec=8
+KillMode=mixed
+TimeoutStopSec=18
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target

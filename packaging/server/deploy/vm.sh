@@ -105,6 +105,29 @@ if wizard update; then exit 1; fi
 if printf 'no\n' | script -qec 'bash qa-update' /dev/null; then exit 1; fi
 cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp
 before=$(readlink "$current")
+# An owner-managed service can be enabled but currently paused. Use a
+# disposable profile and never bring up a VPN on the VM's management link.
+failover=/etc/systemd/system/marvin-failover.service
+install -m 644 "$current/kit/marvin-failover.service" "$failover"
+install -D -m 600 "$current/kit/adguard_primary.py" /usr/local/lib/marvin-failover/watch.py
+install -d -m 700 /var/lib/marvin-failover
+echo '["1.0.0.0/8"]' > /var/lib/marvin-failover/prefixes
+/usr/bin/python3 -IB - <<'PROFILE'
+import base64, os
+from pathlib import Path
+key = lambda: base64.b64encode(os.urandom(32)).decode()
+Path("/root/amnezia.conf").write_text(f"""[Interface]
+Address=100.80.1.2/32
+PrivateKey={key()}
+[Peer]
+PublicKey={key()}
+AllowedIPs=0.0.0.0/0
+Endpoint=1.1.1.1:23456
+""")
+PROFILE
+systemctl enable marvin-failover.service
+sha256sum "$failover" /root/amnezia.conf /usr/local/lib/marvin-failover/watch.py \
+    /var/lib/marvin-failover/prefixes > /root/vpn-upgrade
 "$current/python/bin/python3.12" -IB /root/check_admin.py
 test -d "/opt/marvin-server/$before"
 test ! -e /etc/marvin-server/admin-route
@@ -115,6 +138,17 @@ cmp /root/previous/marvin.pgp /opt/marvin-server/.installer/release.pgp.previous
 test "$(device_id)" = "$identity"
 sha256sum -c /root/upgrade
 echo "QA transition, device_id, route and access policy OK"
+sha256sum -c /root/vpn-upgrade
+systemctl is-enabled --quiet marvin-failover.service
+test "$(systemctl show -p ActiveState --value marvin-failover.service)" = inactive
+wizard status | grep -q '"primary": "adguard"'
+chmod 644 /root/amnezia.conf
+if wizard plan; then exit 1; fi
+chmod 600 /root/amnezia.conf
+wizard plan | grep -q '"reserve": "amnezia"'
+systemctl disable marvin-failover.service
+rm "$failover" /root/amnezia.conf /usr/local/lib/marvin-failover/watch.py /var/lib/marvin-failover/prefixes
+systemctl daemon-reload
 # Start a fresh systemd rate-limit interval after the distinct upgrade scenario.
 systemctl reset-failed marvin-server.service
 "$current/python/bin/python3.12" -IB /root/check_admin.py grant
@@ -238,6 +272,39 @@ Endpoint=1.1.1.1:23456
     send("192.168.1.12", 22, True)
 print("AmneziaWG UAPI, LAN and kernel drops OK")
 NETWORK
+unshare -n ./python/bin/python3.12 -IB - <<'FAILOVER'
+import sys
+sys.path.insert(0, "kit")
+import adguard_primary as pair
+ip = pair.ip
+for i, dev in enumerate(("wan", "tun0", pair.dev), 1):
+    ip(f"link add {dev} type dummy")
+    ip(f"addr add 192.0.2.{i}/32 dev {dev}")
+    ip(f"link set {dev} up")
+ip("route add default dev wan")
+ip("route add 192.168.10.0/24 dev wan")
+for net in ("1.0.0.0/8", "8.0.0.0/8", "94.140.14.0/24"):
+    ip(f"route add {net} dev tun0 table 880")
+ip("rule add pref 30801 lookup 880")
+ip("rule add pref 30790 to 8.8.4.4 lookup main")
+pair.rule(30752, True)
+pair.mirror(pair.prefixes())
+pair.select(False, True)
+assert "tun0" in pair.route("1.1.1.1")
+pair.select(True, True)
+for host in ("1.1.1.1", *pair.DNS):
+    assert pair.dev in pair.route(host)
+assert "tun0" in ip("route get 1.1.1.1 oif tun0")
+assert "wan" in pair.route("192.168.10.2") and "wan" in pair.route("8.8.4.4")
+assert "wan" in ip("route get 8.8.8.8 ipproto tcp sport 443 dport 48000")
+pair.select(False, True)
+assert "tun0" in pair.route("1.1.1.1")
+ip("link del tun0")
+assert pair.dev in pair.route("1.1.1.1")
+pair.select(False)
+assert "wan" in pair.route("1.1.1.1")
+print("AdGuard route handover and pause OK")
+FAILOVER
 cd /root/kit
 # Exercise managed installation and hot provider activation before resuming the ordinary wizard.
 lan=$(ip -4 -o addr show scope global | awk 'NR==1 {print $4}')
