@@ -19,7 +19,11 @@ internal fun checkControls() {
     val background = both.request(app, false, 11)
     check(background.pending!!.result.status == FOREGROUND)
     check(background.session(emptySet(), 12).recent.first().result.status == "cancelled")
-    val all = s.session(controlLabels.keys, 50)
+    val catalogue = controlLabels.keys + setOf("operations_cancel", "android_get_ui_tree", "unknown")
+    check(sessionActions(catalogue, false) == controlLabels.keys)
+    check(sessionActions(catalogue, true) == controlLabels.keys - FIND)
+    check(sessionActions(setOf(VOLUME, "operations_get"), false) == setOf(VOLUME))
+    val all = s.session(sessionActions(catalogue, false), 50)
     for (tool in listOf(ALARM, TIMER, BRIGHTNESS, FLASHLIGHT, FIND)) {
         val request = ControlPlan("example-3", tool, "1", "Action")
         check(s.request(request, true, 51).pending!!.result.status == APPROVAL)

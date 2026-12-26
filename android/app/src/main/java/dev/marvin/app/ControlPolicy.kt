@@ -12,6 +12,10 @@ internal val controlLabels = linkedMapOf(
     BRIGHTNESS to "Яркость экрана", FLASHLIGHT to "Фонарик",
     ALARM to "Будильники", TIMER to "Таймеры", FIND to "Поиск устройства"
 )
+// Only named device controls are eligible. Never include receipts or unrelated catalogue entries.
+internal fun sessionActions(available: Set<String>, permanentFinder: Boolean): Set<String> =
+    controlLabels.keys.filterTo(linkedSetOf()) { it in available && !(it == FIND && permanentFinder) }
+
 internal val foregroundTools = setOf(LAUNCH, ALARM, TIMER)
 internal const val APPROVAL = "awaiting_approval"
 internal const val FOREGROUND = "awaiting_foreground"
