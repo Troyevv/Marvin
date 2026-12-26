@@ -351,6 +351,43 @@ class Jobs:
 
         return self.core.run(select)
 
+    def profile_tasks(self, include_operations):
+        """Active first, then recent. Do not copy job payloads into the device link."""
+        from datetime import datetime
+        from typing import get_args
+        from .link import TaskKind, TaskLine
+
+        def select(db):
+            rows = db.execute(
+                """SELECT kind, params, state, checkpoint, updated,
+                   CASE WHEN kind='operation' THEN (SELECT count(*) FROM operation_steps WHERE operation_id=jobs.params)
+                        WHEN kind='edgpt_import' THEN CAST(params AS INTEGER)
+                        WHEN kind IN ('verify_storage','backup') AND json_valid(params) THEN json_array_length(params)
+                   END AS total
+                   FROM jobs WHERE owner=? AND (? OR kind!='operation')
+                   ORDER BY state IN ('running','queued') DESC, updated DESC, rowid DESC LIMIT 20""",
+                (self.owner, include_operations),
+            )
+            result = []
+            for row in rows:
+                kind = row["kind"]
+                if not self._provider_visible(row):
+                    continue
+                try:
+                    if kind == "operation" and (not self.operations or not self.operations.can_inspect(
+                            self.operations._view(db, row["params"]))):
+                        continue
+                    if kind not in get_args(TaskKind):
+                        kind = "other"
+                    result.append(TaskLine(kind=kind, state=row["state"], done=row["checkpoint"],
+                                           total=row["total"] or None,
+                                           updated=datetime.fromisoformat(row["updated"]).timestamp()))
+                except (ValueError, OverflowError, OSError):
+                    continue
+            return result
+
+        return self.core.run(select)
+
     def dashboard_counts(self):
         # The primary job and counters must describe the same profile at the same instant.
         return self.core.run(lambda db: dict(db.execute(

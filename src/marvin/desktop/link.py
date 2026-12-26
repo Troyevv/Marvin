@@ -32,6 +32,7 @@ class Link:
         self.files = False
         self.share_profile = None
         self.supports_briefings = False
+        self.supports_tasks = self.tasks_requested = False
         self.sent_publication = None
         self.measurements = False
         self.measurement_generation = 0
@@ -71,6 +72,7 @@ class Link:
                     or self.session and self.session != reply["session"]):
                 raise Mismatch("device")
             if action == "open":
+                self.supports_tasks = reply.get("profile_tasks") == 1
                 self.supports_briefings = reply.get("profile_briefing") == 1
                 self.measurements = reply.get("measurements") == 1
                 self.files = reply.get("file_transfer") == 1
@@ -141,6 +143,14 @@ class Link:
         known = {device: rev for device, (rev, _) in self.peer_catalogues.items()}
         publication = await self.publication(tools) if self.supports_briefings and action == "poll" else None
         metrics = self.measurement_fields(tools) if self.measurements and action == "poll" else {}
+        if self.supports_tasks and self.measurements and action == "poll":
+            metrics["task_source"] = True
+            if (self.tasks_requested and self.share_profile
+                    and any(t["name"] == "marvin_list_tasks" for t in tools)):
+                try:
+                    metrics["task_lines"] = await self.gateway.share_tasks()
+                except (ValueError, OSError):
+                    pass
         if publication is not None:
             metrics["publication"] = publication
         response = await self.exchange(action, **metrics, revision=current, tools=tools if current != self.revision else None,
@@ -150,6 +160,7 @@ class Link:
             if self.measurements:
                 self.share_profile = next((r.get("profile_id") for r in response["devices"]
                                            if r["device_id"] == self.device), None)
+                self.tasks_requested = response.get("tasks_requested") is True
                 self.measurement_generation = response["measurement_generation"]
                 self.measurement_minute = response["measurement_minute"]
                 self.metrics = response.setdefault("metrics", self.metrics)

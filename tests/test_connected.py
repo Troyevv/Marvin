@@ -271,6 +271,49 @@ class Connected(unittest.IsolatedAsyncioTestCase):
         await link.announce("poll")
         self.assertIsNone(seen[-1].edition)
 
+    async def test_profile_tasks_only_on_demand_with_live_grant(self):
+        from marvin.core.jobs import Jobs
+        from marvin.core.link import TaskLine
+
+        jobs = Jobs({"core": self.store}, self.path)
+        jobs.import_progress("hidden-id", "secret", 5, 10, "running")
+        jobs.import_progress("finished", "secret", 9, 9, "succeeded")
+        Jobs({"core": self.store}, self.path / "other").submit("backup", "hidden")
+        gateway = Gateway("Desktop", probe=self.gateway.probe)
+        register(gateway, None, SimpleNamespace(modules={}), self.gateway.probe, jobs)
+        client = self.manager.catalogue
+        link = Link(None, self.pair(client), client.key, client.instance, gateway)
+        link.session = str(uuid4())
+        owner, sent = str(uuid4()), []
+
+        async def exchange(action, **fields):
+            sent.append(fields)
+            return dict(devices=[dict(device_id=link.device, online=False, profile_id=owner)],
+                        measurement_generation=4, measurement_minute=30, tasks_requested=True)
+
+        link.exchange = exchange
+        self.access.set_grant("jobs", True)
+        await link.announce("poll")
+        self.assertNotIn("task_source", sent[-1])
+        link.measurements = link.supports_tasks = True
+        await link.announce("poll")
+        self.assertNotIn("task_lines", sent[-1])
+        await link.announce("poll")
+        lines = sent[-1]["task_lines"]
+        self.assertEqual([x.state for x in lines], ["running", "succeeded"])
+        self.assertEqual((lines[0].done, lines[0].total), (5, 10))
+        self.assertEqual(set(lines[0].model_dump()), {"kind", "state", "updated", "done", "total"})
+        with self.assertRaises(ValueError):
+            TaskLine(**lines[0].model_dump(), result="private")
+        link.tasks_requested = False
+        await link.announce("poll")
+        self.assertNotIn("task_lines", sent[-1])
+        self.access.set_grant("jobs", False)
+        await link.announce("poll")
+        self.assertNotIn("task_lines", sent[-1])
+        with self.assertRaises(ValueError):
+            await gateway.share_tasks()
+
     async def test_device_measurements_opt_in_and_permission_loss(self):
         from marvin.system.monitor_tools import device_measurement
 

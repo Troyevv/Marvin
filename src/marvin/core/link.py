@@ -75,6 +75,18 @@ class Publication(Model):
     edition: Edition | None = None
 
 
+TaskKind = Literal["backup", "verify_storage", "edgpt_import", "gaming_import", "operation", "codex",
+                   "system_diagnostics", "system_file_analysis", "system_disk_scan", "other"]
+
+
+class TaskLine(Model):
+    kind: TaskKind
+    state: Literal["queued", "running", "succeeded", "cancelled", "failed", "interrupted"]
+    updated: float = Field(ge=0, le=253402300799)
+    done: int = Field(ge=0, le=2**63 - 1)
+    total: int | None = Field(default=None, ge=1, le=2**63 - 1)
+
+
 class Frame(Model):
     version: Literal[1, 2] = 2
     server: DeviceID
@@ -86,6 +98,9 @@ class Frame(Model):
     action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close", "heartbeat", "files"]
     label: Label | None = None
     revision: Digest | None = None
+    task_reader: bool | None = None
+    task_source: bool | None = None
+    task_lines: list[TaskLine] | None = Field(default=None, max_length=20)
     briefing_reader: bool | None = None
     known_briefing: Digest | None = None
     publication: Publication | None = None

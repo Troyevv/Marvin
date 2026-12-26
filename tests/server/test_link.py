@@ -85,6 +85,57 @@ class Devices(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(checked.json()["verified"])
         return dict(device_id=device, tool_name=STATUS, expected_revision=rev, arguments={}), session
 
+    async def test_live_tasks_signed_profile_change_and_disconnect(self):
+        import asyncio
+        import time
+        from marvin.server import household
+
+        devices = self.app.gateway.devices
+        store = devices.store
+        credentials = {row.device_id: row.digest for row in self.rows}
+        store.run(household.change, 0, credentials, "create", "", "One")
+        profile, = store.run(household.read).profiles
+        pc, reader = [row.device_id for row in self.rows[:2]]
+        store.run(household.change, 1, credentials, "assign", pc, profile)
+        store.run(household.change, 2, credentials, "assign", reader, profile)
+        tools = [dict(name=name, read=True, grant="read", schema={}, description="Read")
+                 for name in (STATUS, "marvin_list_tasks")]
+        args, session = await self.attach(0, tools)
+        query, second = await self.attach(1, tools[:1])
+        task = dict(kind="backup", state="running", done=2, total=3, updated=time.time())
+
+        async def send(sequence, generation):
+            return (await self.post(0, "poll", session, sequence, revision=args["expected_revision"],
+                                    task_source=True, measurement_generation=generation,
+                                    task_lines=[task])).raise_for_status().json()
+
+        async def read(sequence):
+            reply = await self.post(1, "poll", second, sequence, revision=query["expected_revision"], task_reader=True)
+            return next(row for row in reply.raise_for_status().json()["devices"] if row["device_id"] == pc)
+
+        source, result = await asyncio.gather(send(3, 3), read(3))
+        self.assertTrue(source["tasks_requested"])
+        self.assertEqual(result["task_lines"], [task])
+        self.assertNotIn("task_lines", str(devices.roster()))
+        roster = await self.route("list_devices")
+        self.assertFalse(roster.isError)
+        self.assertNotIn("task_lines", str(roster.structuredContent))
+        # Reassignment during a pending poll must take effect before delivery.
+        pending = asyncio.create_task(read(4))
+        await asyncio.wait_for(devices.sessions[reader].poll_open.wait(), 2)
+        store.run(household.change, 3, credentials, "assign", reader, "shared")
+        self.assertNotIn("task_lines", await pending)
+        store.run(household.change, 4, credentials, "assign", reader, profile)
+        _, result = await asyncio.gather(send(4, 3), read(5))
+        self.assertEqual(result["task_status"], "waiting")
+        self.assertNotIn("task_lines", result)
+        _, result = await asyncio.gather(send(5, 5), read(6))
+        self.assertEqual(result["task_lines"], [task])
+        (await self.post(0, "close", session, 6)).raise_for_status()
+        result = await read(7)
+        self.assertFalse(result["online"])
+        self.assertNotIn("task_lines", result)
+
     async def test_signed_measurement_and_separate_profile_history(self):
         import time
         from marvin.server import household

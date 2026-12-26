@@ -17,7 +17,7 @@ import javax.crypto.spec.SecretKeySpec
 
 internal data class Peer(val name: String, val owner: String, val online: Boolean, val self: Boolean,
                          val id: String, val files: Boolean, val kind: String, val toolCount: Int?,
-                         val metrics: JSONObject? = null)
+                         val metrics: JSONObject? = null, val tasks: PcTasks? = null)
 
 internal class Channel(private val context: Context) {
     private val prefs = context.prefs()
@@ -31,6 +31,7 @@ internal class Channel(private val context: Context) {
     @Volatile private var session = ""
     private var revision = ""
     private var briefing = ReaderState()
+    private var supportsTasks = false
     private var measurements = false
     private var generation = 0L
     private var minute = -1L
@@ -84,6 +85,7 @@ internal class Channel(private val context: Context) {
         if (session.isNotEmpty()) frame.put("session", session)
         if (action == "check" || changed) frame.put("tools", tools).put("revision", revision)
         if (action == "poll") frame.put("revision", revision).put("known_catalogues", known)
+        if (action == "poll" && supportsTasks && taskScreenOpen) frame.put("task_reader", true)
         if (action == "poll" && briefing.supported) {
             frame.put("briefing_reader", true)
             briefing.revision?.let { frame.put("known_briefing", it) }
@@ -212,6 +214,7 @@ internal class Channel(private val context: Context) {
         val hello = exchange("open")
         check(hello.getBoolean("addressed"))
         briefing = ReaderState(supported = hello.optInt("profile_briefing") == 1)
+        supportsTasks = hello.optInt("profile_tasks") == 1
         measurements = hello.optInt("measurements") == 1
         val supportsFiles = hello.optInt("file_transfer") == 1
         catalogue()
@@ -233,6 +236,9 @@ internal class Channel(private val context: Context) {
             }
             val rows = reply.getJSONArray("devices")
             val owners = reply.getJSONObject("profiles")
+            val mine = (0 until rows.length()).map { rows.getJSONObject(it) }
+                .find { it.getString("device_id") == device }?.takeUnless { it.isNull("profile_id") }
+                ?.getString("profile_id")
             if (briefing.supported) {
                 val info = reply.optJSONObject("briefing")
                 val profile = info?.takeUnless { it.isNull("profile_id") }?.getString("profile_id")
@@ -249,7 +255,8 @@ internal class Channel(private val context: Context) {
                 val owner = if (row.optBoolean("shared")) "Общее" else owners.optString(row.optString("profile_id"), "Без профиля")
                 Peer(row.getString("label"), owner, row.getBoolean("online"), peer == device, peer, row.optBoolean("files"),
                     row.optString("kind"), if (row.isNull("tools")) null else row.getInt("tools"),
-                    metrics.optJSONObject(peer))
+                    metrics.optJSONObject(peer), if (mine != null && mine == row.optString("profile_id") &&
+                        row.optString("kind") == "windows") pcTasks(row, supportsTasks) else null)
             }
             update(peers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"),
                 metrics.optJSONObject(target.server), briefing)
