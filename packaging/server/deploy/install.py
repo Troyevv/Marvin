@@ -26,6 +26,7 @@ ROUTE = CONFIG / "marvin-route"
 UNITS = Path("/etc/systemd/system")
 SERVER = "marvin-server.service"
 TUNNEL = "marvin-tunnel.service"
+FAILOVER = "marvin-failover.service"
 CLIENT_SHA = "6e70d8b256390aa4b7382a5a621eb48450e96606700c43e1afa438539c8dd906"
 
 
@@ -231,7 +232,34 @@ def pause_tunnel():
     return None
 
 
+def external_failover():
+    # Even a paused service with no tun0 owns the routing policy.
+    return os.path.lexists(UNITS / FAILOVER)
+
+
+def check_failover(tree):
+    """Check the verified candidate before changing current. No network effects."""
+    if not external_failover():
+        return
+    require(not os.path.lexists(BASE / ".installer/vpn"),
+            "Одновременно настроены два контроллера VPN. Проверьте конфигурацию до обновления")
+    client = tree / "amneziawg-go"
+    probe = tree / "kit/adguard_primary.py"
+    for path in (client, probe, tree / "kit/vpn.py", tree / "kit/common.py", tree / "kit/install.py",
+                 tree / "kit/vpn_portal.py"):
+        require(path.is_file() and path.resolve() == path, "Неполная поставка для резерва AmneziaWG")
+    require(os.access(client, os.X_OK) and digest(client) ==
+            "ea504eee87594ee79f9b650a9cfd1154e5c7ab202cf9b8067ec86593beceefa7",
+            "Проверьте клиент AmneziaWG из поставки")
+    # Use the same interpreter as the host unit. Neither the profile nor its
+    # parsed representation may cross the subprocess boundary.
+    check = subprocess.run(["/usr/bin/python3", "-IB", probe, "--check"], timeout=10,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    require(check.returncode == 0, "Резерв AmneziaWG несовместим с поставкой или недоступен профиль")
+
+
 def stage(tree, expected):
+    check_failover(tree)
     release = BASE / expected
     if os.path.lexists(release):
         # Also check a previously unpacked target before stopping either service.
