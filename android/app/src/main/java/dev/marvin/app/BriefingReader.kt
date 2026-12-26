@@ -111,8 +111,10 @@ internal fun BriefingReader(state: Live, profile: String, wide: Boolean, amber: 
                     Image(painterResource(R.drawable.dot_horizon), null,
                         Modifier.align(Alignment.CenterEnd).widthIn(max = 400.dp).fillMaxWidth().height(126.dp),
                         contentScale = ContentScale.FillWidth, colorFilter = dotTint(amber))
-                    Spacer(Modifier.matchParentSize().background(Brush.horizontalGradient(
-                        0f to c.background, .5f to c.background.copy(.87f), .74f to Color.Transparent)))
+                    Spacer(Modifier.matchParentSize().background(Brush.verticalGradient(
+                        0f to c.background, .23f to Color.Transparent, .76f to Color.Transparent, 1f to c.background))
+                        .background(Brush.horizontalGradient(0f to c.background, .5f to c.background.copy(.87f),
+                            .74f to Color.Transparent, .93f to Color.Transparent, 1f to c.background)))
                     Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(.7f).padding(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (current.profile != null) Text(profile, color = c.primary, fontWeight = FontWeight.SemiBold,

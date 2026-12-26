@@ -62,7 +62,8 @@ private fun Ring(plot: Plot, colors: List<Color>) {
                 start += angle
             }
         }
-        if (null !in values) Text(display(total, plot.unit), Modifier.widthIn(max = 98.dp),
+        val sum = values.filterNotNull().sumOf { it.toBigDecimal() }.stripTrailingZeros().toPlainString()
+        if (null !in values && sum.length + plot.unit.length < 10) Text(display(sum, plot.unit), Modifier.widthIn(max = 98.dp),
             fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
     plot.labels.forEachIndexed { i, label -> Legend(colors[i], label, display(values[i], plot.unit)) }
