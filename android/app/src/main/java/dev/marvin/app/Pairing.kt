@@ -85,6 +85,7 @@ internal object Keys {
 }
 
 internal class Refused : Exception()
+internal class LinkConflict : Exception()
 
 internal class Target(val host: String, val server: String, val pin: String) {
     init {
@@ -133,8 +134,10 @@ internal class Target(val host: String, val server: String, val pin: String) {
             http.setRequestProperty("Accept-Encoding", "identity")
             for ((key, value) in headers) http.setRequestProperty(key, value)
             http.outputStream.use { it.write(bytes) }
-            if (http.responseCode == 403) throw Refused()
-            check(http.responseCode == 200)
+            val status = http.responseCode
+            if (status == 403) throw Refused()
+            if (status == 409 && path == "link") throw LinkConflict()
+            check(status == 200)
             val limit = if (path == "enroll") 1024 else 8 * 1024 * 1024
             val length = http.contentLength
             require(length in 1..limit)

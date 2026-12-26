@@ -76,7 +76,6 @@ class Home : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) destination = intent.action
         paired = prefs().contains("device")
-        if (paired) resumeLink()
         setContent {
             InstallPrompt(this)
             var amber by remember { mutableStateOf(prefs().getBoolean("amber", false)) }
@@ -128,6 +127,7 @@ class Home : ComponentActivity() {
         generation++
         battery = guide.status()
         paired = prefs().contains("device")
+        if (paired && !live.value.online) resumeLink()
     }
 
     override fun onPause() {

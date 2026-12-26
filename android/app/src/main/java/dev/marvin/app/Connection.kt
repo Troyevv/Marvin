@@ -9,10 +9,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 internal data class ReaderState(val supported: Boolean = false, val profile: String? = null,
                                 val revision: String? = null, val edition: org.json.JSONObject? = null)
@@ -47,7 +51,16 @@ class Connection : Service() {
     private var last = ""
     private fun active() = !worker.isShutdown && prefs().getBoolean("enabled", false)
     override fun onBind(intent: Intent?) = null
-    override fun onStartCommand(intent: Intent?, flags: Int, id: Int) = START_STICKY
+    // Only the existing worker opens a channel. Waking a retry never replaces an active session.
+    private val wake = ArrayBlockingQueue<Unit>(1)
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { wake.offer(Unit) }
+    }
+    private var watching = false
+    override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
+        if (active() && !live.value.online) wake.offer(Unit)
+        return START_STICKY
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -64,6 +77,9 @@ class Connection : Service() {
         manager.cancel(6)
         manager.cancel(7)
         startForeground(1, notice(last), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        watching = runCatching {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+        }.isSuccess
         main.post(object : Runnable {
             override fun run() {
                 if (!active()) return
@@ -73,13 +89,16 @@ class Connection : Service() {
         })
         worker.execute {
             var delay = 1L
+            var conflicts = 0
             while (active()) {
+                wake.clear()
                 try {
                     val channel = Channel(this)
                     var transfers: Transfers? = null
                     try {
                         channel.run(::active) { peers, files, offer, serverMetrics, briefing, inbox, supported ->
                             delay = 1L
+                            conflicts = 0
                             if (files) {
                                 if (transfers == null || transfers?.closed == true) transfers = Transfers(this, channel)
                                 transfers?.poll(offer)
@@ -104,15 +123,31 @@ class Connection : Service() {
                         }
                     }
                     break
-                } catch (_: Exception) {
+                } catch (error: Exception) {
                     if (!active()) break
-                    publish(Live("Нет связи · повтор через $delay с"))
-                    try {
-                        Thread.sleep(delay * 1000)
+                    // Replacing an APK may leave the previous link alive for up to 15 seconds.
+                    // Retry a fresh handshake, never replay a command or take over that link.
+                    val conflict = error is LinkConflict
+                    conflicts = if (conflict) conflicts + 1 else 0
+                    val settling = conflicts in 1..8
+                    val seconds = if (settling) 2L else delay
+                    val reason = when {
+                        conflict -> "Сервер завершает прошлое подключение"
+                        error is javax.net.ssl.SSLHandshakeException -> "Проверьте сертификат сервера"
+                        error is java.net.SocketTimeoutException -> "Сервер не ответил"
+                        else -> "Нет связи"
+                    }
+                    publish(Live("$reason · повтор через $seconds с"))
+                    val resumed = try {
+                        wake.poll(seconds, TimeUnit.SECONDS) != null
                     } catch (_: InterruptedException) {
                         break
                     }
-                    delay = (delay * 2).coerceAtMost(60)
+                    delay = when {
+                        resumed -> 1L
+                        settling -> 2L
+                        else -> (delay * 2).coerceAtMost(60)
+                    }
                 }
             }
         }
@@ -137,6 +172,7 @@ class Connection : Service() {
     }
 
     override fun onDestroy() {
+        if (watching) runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         HomeAlerts.bind(this, "")
         Controls.bind(this, "")
         live.value.files?.close()

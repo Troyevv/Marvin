@@ -9,7 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import org.json.JSONArray
 
-/** Non-exported test host. No connection, invitations, commands or production data. */
+/** Shell-only test host. No connection, invitations, commands or production data. */
 class DisplayLab : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

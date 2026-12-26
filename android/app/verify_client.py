@@ -41,27 +41,60 @@ def landscape(height):
         time.sleep(2)
 
 
-def check_tv():
-    original = adb("shell", "settings", "get", "global", "animator_duration_scale").strip()
-    try:
-        with landscape(1080):
-            for mode, scale, name in (("animated", "1", "marvin"), ("reduced", "0", "covas")):
-                adb("shell", "settings", "put", "global", "animator_duration_scale", scale)
-                result = adb("shell", "am", "instrument", "-w", "-e", "displayTest", mode,
-                             APP + ".test/dev.marvin.app.UpdateTest")
-                for suffix in ("", "-focus", "-next"):
-                    file = f"{name}-tv{suffix}.png"
-                    screen = subprocess.run(["adb", "-s", "emulator-5582", "exec-out", "run-as", APP,
-                                             "cat", "cache/" + file], capture_output=True, timeout=15)
-                    if screen.stdout.startswith(b"\x89PNG"):
-                        Path(file).write_bytes(screen.stdout)
-                if "display_checks=passed" not in result:
-                    raise RuntimeError(result)
-    finally:
-        if original == "null":
-            adb("shell", "settings", "delete", "global", "animator_duration_scale")
-        else:
-            adb("shell", "settings", "put", "global", "animator_duration_scale", original)
+class AdaptiveDisplay(unittest.TestCase):
+    def test_remote(self):
+        def frame(name):
+            time.sleep(.8)
+            prefix = ["adb", "-s", "emulator-5582", "exec-out", "screencap"]
+            Path(name + ".png").write_bytes(subprocess.check_output([*prefix, "-p"], timeout=20))
+            raw = subprocess.check_output(prefix, timeout=20)
+            w, h = (int.from_bytes(raw[i:i + 4], "little") for i in (0, 4))
+            self.assertGreater(w, h)
+            pixels = raw[-w*h*4:]
+            return b"".join(pixels[4*(row*w+w*2//3):4*(row*w+w*11//12)] for row in range(h//5, 2*h//5))
+
+        def key(code):
+            adb("shell", "input", "keyevent", "KEYCODE_" + code)
+            time.sleep(.45)
+
+        def label(text):
+            return find("text", text, exact=True, package=APP)
+
+        original = adb("shell", "settings", "get", "global", "animator_duration_scale").strip()
+        try:
+            with landscape(1080):
+                for scale, name in (("1", "marvin"), ("0", "covas")):
+                    adb("shell", "settings", "put", "global", "animator_duration_scale", scale)
+                    adb("shell", "am", "start", "-S", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
+                        "--ez", "amber", "true" if scale == "0" else "false")
+                    base = name + "-tv"
+                    frame(base + "-start")
+                    label("Общие устройства")
+                    label("Телевизор")
+                    tree = adb("exec-out", "cat", "/data/local/tmp/lab.xml")
+                    self.assertNotIn("Личный телефон", tree)
+                    self.assertNotIn("Брифинг Dot", tree)
+                    first = frame(base)
+                    self.assertEqual(first == frame(base + "-next"), scale == "0")
+                    key("DPAD_LEFT")  # leave touch mode on the phone emulator
+                    key("DPAD_RIGHT")
+                    frame(base + "-focus")
+                    label("37%")
+                    key("DPAD_CENTER")
+                    label("Готово")
+                    key("BACK")
+                    label("Общие устройства")
+                    key("DPAD_UP")
+                    key("DPAD_CENTER")
+                    label("К устройствам")
+                    key("BACK")
+                    label("Общие устройства")
+        finally:
+            adb("shell", "am", "force-stop", APP)
+            if original == "null":
+                adb("shell", "settings", "delete", "global", "animator_duration_scale")
+            else:
+                adb("shell", "settings", "put", "global", "animator_duration_scale", original)
 
 
 def check_tablet():
@@ -505,7 +538,9 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await asyncio.to_thread(adb, "uninstall", "dev.marvin.sensors.debug")
         await expect(lambda: tool not in session.tools)
         await click("Настройки")
+        await snapshot("marvin-settings")
         await click("Сменить на COVAS")
+        await snapshot("covas-settings")
         await click("Обзор")
         await snapshot("covas-home")
         await click("Брифинг Dot")
@@ -1209,7 +1244,6 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         devices.store.run(household.change, 0, credentials, "create", "", "Дом")
         profile, = devices.store.run(household.read).profiles
         devices.store.run(household.change, 1, credentials, "assign", pc.device_id, profile)
-        await asyncio.to_thread(check_tv)
         await asyncio.to_thread(check_camera)
         ticket = link.offer(profile)
         url = f"marvin://pair/{link.host}#{pin}/{ticket.server}/{ticket.invitation}/{ticket.code}"
@@ -1297,8 +1331,9 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(.2)
         installed = await asyncio.to_thread(adb, "install", "-r", "android/app/build/outputs/apk/home/app-home.apk")
         self.assertIn("Success", installed)
-        # No launcher, no new invitation. MY_PACKAGE_REPLACED must restore the link.
-        status = await read("marvin_get_status", old)
+        # No launcher, no new invitation. The old server lease can remain fresh for 15 s.
+        async with asyncio.timeout(35):
+            status = await read("marvin_get_status", old)
         self.assertEqual(status["device_id"], row.device_id)
         self.assertEqual(len(devices.enrolled()), 1)
         self.assertEqual(len(devices.sessions[row.device_id].tools), 2)
@@ -1322,6 +1357,24 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await self.inbox(row.device_id, profile, after_update=True)
         self.assertNotIn("android_list_apps", devices.sessions[row.device_id].tools)
         self.assertNotIn("android_set_volume", devices.sessions[row.device_id].tools)
+        # A manual stop must survive another package replacement.
+        await click("Настройки")
+        await asyncio.sleep(.6)
+        await asyncio.to_thread(adb, "shell", "input", "swipe", "590", "1670", "590", "600", "380")
+        await click("Остановить связь")
+        await asyncio.to_thread(lambda: find("text", "Возобновить связь", exact=True, package=APP))
+        installed = await asyncio.to_thread(adb, "install", "-r", "android/app/build/outputs/apk/home/app-home.apk")
+        self.assertIn("Success", installed)
+        await asyncio.to_thread(open_app)
+        await click("Настройки")
+        await asyncio.sleep(.6)
+        await asyncio.to_thread(adb, "shell", "input", "swipe", "590", "1670", "590", "600", "380")
+        await asyncio.to_thread(lambda: find("text", "Возобновить связь", exact=True, package=APP))
+        await asyncio.sleep(16)
+        stopped = devices.sessions.get(row.device_id)
+        self.assertFalse(stopped and stopped.active and stopped.fresh())
+        await click("Возобновить связь")
+        self.assertEqual((await read("marvin_get_status", stopped))["device_id"], row.device_id)
         await asyncio.to_thread(adb, "shell", "am", "force-stop", APP)
 
 
