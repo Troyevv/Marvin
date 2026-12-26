@@ -49,6 +49,14 @@ internal class Channel(private val context: Context) {
         "android_get_storage" to "Read data partition capacity and available space in bytes",
         "android_get_network" to "Read active network type and internet validation status"
     )
+    private var supportsInbox = false
+    private var binding = ""
+    private val inbox = mapOf(
+        "marvin_show_message" to "Send a private Android reply. Supply profile_id, unique message_id, source, title and content_markdown or rich_response v1. Identical retries return the receipt.",
+        "marvin_get_message_status" to "Check stored or displayed delivery for profile_id and message_id. Does not read the text.",
+        "marvin_update_message" to "Stream a private Android reply for profile_id and message_id. Start at revision 1 with create, then append or replace and finish. Timeout 120s.",
+        "marvin_get_stream_status" to "Read the current Android delivery, revision and stream state for profile_id and message_id."
+    )
     private var names = core
     private var modules = emptyList<Extension>()
     private var tools = JSONArray()
@@ -57,6 +65,8 @@ internal class Channel(private val context: Context) {
         val active = context.activeExtensions()
         val next = LinkedHashMap(core)
         if (prefs.getBoolean(SYSTEM, true)) next.putAll(system)
+        if (supportsInbox && binding.isNotEmpty() && Inbox.state.value.enabled && binding == Inbox.state.value.scope)
+            next.putAll(inbox)
         for (module in active) for (tool in module.tools) {
             next[module.fullName(tool)] = "Read " + tool.replace('_', ' ') + " from Android extension " +
                 module.id + " (" + module.identity.toByteArray().digest().hex().take(16) + ")"
@@ -65,8 +75,20 @@ internal class Channel(private val context: Context) {
         modules = active
         names = next
         tools = JSONArray(names.map { (name, description) ->
-            obj("name" to name, "description" to description, "grant" to "read", "read" to true,
-                "schema" to obj("type" to "object", "properties" to JSONObject(), "additionalProperties" to false))
+            val message = name in inbox
+            val inputs = JSONObject()
+            if (message) {
+                for (field in listOf("profile_id", "message_id")) inputs.put(field, obj("type" to "string"))
+                if (name == "marvin_show_message") {
+                    for (field in listOf("title", "source", "content_markdown")) inputs.put(field, obj("type" to "string"))
+                    inputs.put("rich_response", obj("type" to "object"))
+                }
+                if (name == "marvin_update_message")
+                    inputs.put("revision", obj("type" to "integer")).put("update", obj("type" to "object"))
+            }
+            obj("name" to name, "description" to description, "grant" to if (message) "message" else "read",
+                "read" to (!message || name.startsWith("marvin_get_")),
+                "schema" to obj("type" to "object", "properties" to inputs, "additionalProperties" to false))
         })
         revision = canonical(JSONArray().put(session).put(tools)).toByteArray().digest().hex()
         return true
@@ -184,17 +206,21 @@ internal class Channel(private val context: Context) {
         val result = obj("request_id" to call.getString("request_id"))
         val name = call.getString("name")
         if (call.getString("device_id") != device || call.getString("revision") != revision ||
-            call.getJSONObject("arguments").length() != 0 || !names.containsKey(name) ||
+            (name !in inbox && call.getJSONObject("arguments").length() != 0) || !names.containsKey(name) ||
             !prefs.getBoolean("enabled", false) || probe && name != "marvin_get_status") {
             return result.put("error", "permission_denied")
         }
         val provider = modules.singleOrNull { m -> m.tools.any { m.fullName(it) == name } }
         fun allowed() = prefs.getBoolean("enabled", false) && prefs.getString("device", null) == device &&
             (name !in system || prefs.getBoolean(SYSTEM, true)) &&
+            (name !in inbox || (supportsInbox && Inbox.state.value.enabled && binding == Inbox.state.value.scope)) &&
             (provider == null || provider in context.activeExtensions())
         if (!allowed()) return result.put("error", "permission_denied")
         val value = try {
-            if (provider == null) read(name) else context.readExtension(provider, name)
+            if (name in inbox) Inbox.handle(context, device, call)
+            else if (provider == null) read(name) else context.readExtension(provider, name)
+        } catch (error: InboxError) {
+            return result.put("error", error.code)
         } catch (_: Exception) {
             return result.put("error", "source_unavailable")
         }
@@ -210,10 +236,11 @@ internal class Channel(private val context: Context) {
         return exchange("files", data).getJSONObject("transfer")
     }
 
-    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState) -> Unit) {
+    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState, String, Boolean) -> Unit) {
         val hello = exchange("open")
         check(hello.getBoolean("addressed"))
         briefing = ReaderState(supported = hello.optInt("profile_briefing") == 1)
+        supportsInbox = hello.optInt("profile_inbox") == 1
         supportsTasks = hello.optInt("profile_tasks") == 1
         measurements = hello.optInt("measurements") == 1
         val supportsFiles = hello.optInt("file_transfer") == 1
@@ -224,6 +251,15 @@ internal class Channel(private val context: Context) {
             val files = supportsFiles && prefs.getBoolean(FILES, true)
             val reply = exchange("poll", if (files) obj("file_transfer" to 1) else null, catalogue())
             if (!active()) break
+            if (supportsInbox) {
+                binding = reply.optJSONObject("inbox")?.let { Inbox.scope(device, it) }.orEmpty()
+                try {
+                    Inbox.bind(context, binding)
+                } catch (_: android.database.SQLException) {
+                    binding = ""
+                    supportsInbox = false
+                }
+            }
             val call = reply.optJSONObject("call")
             if (call != null) {
                 exchange("reply", respond(call))
@@ -259,7 +295,7 @@ internal class Channel(private val context: Context) {
                         row.optString("kind") == "windows") pcTasks(row, supportsTasks) else null)
             }
             update(peers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"),
-                metrics.optJSONObject(target.server), briefing)
+                metrics.optJSONObject(target.server), briefing, binding, supportsInbox)
         }
         exchange("close")
     }

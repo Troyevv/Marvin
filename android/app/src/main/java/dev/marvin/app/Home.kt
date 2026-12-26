@@ -41,9 +41,16 @@ class Home : ComponentActivity() {
     private var offer by mutableStateOf<Offer?>(null)
     private var generation by mutableIntStateOf(0)
     private var expanded by mutableStateOf(false)
+    private var openReplies by mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == OPEN_REPLIES) openReplies = true
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openReplies = savedInstanceState == null && intent.action == OPEN_REPLIES
         paired = prefs().contains("device")
         if (paired) resumeLink()
         setContent {
@@ -68,7 +75,7 @@ class Home : ComponentActivity() {
                             LaunchedEffect(state.online) {
                                 if (state.online && !isFinishing && !isDestroyed) guide.offer()
                             }
-                            Dashboard(amber, state, generation) {
+                            Dashboard(amber, state, generation, openReplies, { openReplies = false }) {
                                 Text("Оформление", style = MaterialTheme.typography.titleLarge)
                                 OutlinedButton(onClick = toggle) {
                                     Text(if (amber) "Сменить на MARVIN" else "Сменить на COVAS")
@@ -231,7 +238,7 @@ class Home : ComponentActivity() {
         TextButton(onClick = { expanded = true }) { Text("Забыть подключение") }
         if (expanded) AlertDialog(onDismissRequest = { expanded = false },
             title = { Text("Удалить ключ на этом устройстве?") },
-            text = { Text("Для повторного подключения понадобится приглашение. Удалите прежнюю запись и на сервере.") },
+            text = { Text("История ответов на устройстве удалится. Для повторного подключения понадобится приглашение. Удалите прежнюю запись и на сервере.") },
             dismissButton = { TextButton(onClick = { expanded = false }) { Text("Отмена") } },
             confirmButton = {
                 TextButton(onClick = {
@@ -242,7 +249,10 @@ class Home : ComponentActivity() {
                     live.value = Live("Связь остановлена")
                     offer = null
                     paired = false
-                    if (device != null) worker.execute { Keys.remove(device) }
+                    worker.execute {
+                        try { Inbox.bind(applicationContext, "") }
+                        finally { if (device != null) Keys.remove(device) }
+                    }
                 }) { Text("Удалить ключ") }
             })
     }

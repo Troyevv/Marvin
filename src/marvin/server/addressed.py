@@ -14,7 +14,7 @@ from marvin.core.link import canonical, encode
 from marvin.core.metadata import DeviceID, Digest
 from marvin.core.storage import audit
 from .shell import admin_session
-from . import household, measurements, watch_tools
+from . import household, measurements, phone_inbox, watch_tools
 
 
 class Discovery(Model):
@@ -244,8 +244,14 @@ async def handle(devices, method, arguments):
             raise ValueError("unsupported")
         item = tools[name]
         if not isinstance(query, Call):
-            return result(target, request_id, input_schema=item["schema"], description=item["description"],
-                          effect="read" if item["read"] else "change", example=example(item["schema"]),
+            schema = item["schema"]
+            sample = example(schema)
+            if (target != devices.server and name in phone_inbox.TOOLS
+                    and getattr(devices.sessions[target].row, "kind", None) in ("phone", "tablet")):
+                schema = phone_inbox.TOOLS[name].model_json_schema()
+                sample = phone_inbox.example(name, devices.store.run(household.read), devices.sessions[target].row)
+            return result(target, request_id, input_schema=schema, description=item["description"],
+                          effect="read" if item["read"] else "change", example=sample,
                           catalogue_revision=rev)
         devices.store.run(audit, "device.call", target + "/" + request_id)
         if target == devices.server:

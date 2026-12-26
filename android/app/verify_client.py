@@ -151,6 +151,89 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Сменить на MARVIN")
         await click("Обзор")
 
+    async def inbox(self, device, profile, after_update=False):
+        from marvin.server import household
+        devices = self.app.gateway.devices
+        session = devices.sessions[device]
+
+        async def click(text, attribute="text"):
+            await asyncio.to_thread(lambda: tap(find(attribute, text, exact=True, package=APP)))
+
+        async def wait_for(enabled):
+            async with asyncio.timeout(30):
+                while ("marvin_show_message" in session.tools) != enabled or not session.receiver:
+                    await asyncio.sleep(.2)
+
+        async def call(name, message="test", error=None, **data):
+            await wait_for(True)
+            result = await self.route("call_device_tool", device_id=device, tool_name="marvin_" + name,
+                                      expected_revision=session.revision,
+                                      arguments=dict(profile_id=profile, message_id=message, **data))
+            value = result.structuredContent
+            if error:
+                self.assertTrue(result.isError, value)
+                self.assertEqual(value["code"], error)
+            else:
+                self.assertFalse(result.isError, value)
+                self.assertNotIn("title", value)
+            return value
+
+        async def snapshot(name):
+            await asyncio.sleep(.6)
+            data = await asyncio.to_thread(subprocess.check_output,
+                ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15)
+            Path(name + ".png").write_bytes(data)
+
+        await click("Ответы")
+        await click("Включить приём")
+        await wait_for(True)
+        if after_update:
+            self.assertEqual((await call("get_message_status"))["delivery"], "displayed")
+            await snapshot("covas-inbox")
+            await click("Настройки ответов", "content-desc")
+            await asyncio.to_thread(lambda: find("text", "14 дней", exact=True, package=APP))
+            await click("Готово")
+            # Leave and rejoin the original profile between two polls.
+            family = devices.store.run(household.read)
+            credentials = {item.device_id: item.digest for item in devices.clients()}
+            for i, owner in enumerate(("shared", profile)):
+                devices.store.run(household.change, family.generation+i, credentials, "assign", device, owner)
+            await wait_for(False)
+            await click("Включить приём")
+            await call("get_message_status", error="source_unavailable")
+            return
+
+        schema = await self.route("get_device_tool_schema", device_id=device, tool_name="marvin_show_message")
+        self.assertIn("rich_response", schema.structuredContent["input_schema"]["properties"])
+        fields = dict(title="Проверка компьютера", source="ChatGPT", content_markdown="**Проверка завершена.**",
+                      rich_response=dict(version=1, blocks=[
+                          dict(type="metrics", items=[dict(label="Свободно", value=128, unit="ГБ")]),
+                          dict(type="status", tone="success", text="Ошибок нет")]))
+        for _ in range(2):
+            self.assertEqual((await call("show_message", **fields))["delivery"], "stored")
+        await call("show_message", error="conflict", **dict(fields, title="Changed"))
+        await click(fields["title"])
+        await asyncio.to_thread(lambda: find("text", "Ошибок нет", exact=True, package=APP))
+        await snapshot("marvin-reply")
+        self.assertEqual((await call("get_message_status"))["delivery"], "displayed")
+        await click("Все ответы")
+        for revision, update in enumerate((
+            dict(op="create", title="Отчёт", source="ChatGPT", response=dict(version=1, blocks=[])),
+            dict(op="append", blocks=[dict(type="markdown", text="Ожидаем данные")]),
+            dict(op="replace", index=0, block=dict(type="markdown", text="Готово")),
+            dict(op="finish")), 1):
+            value = await call("update_message", "stream", revision=revision, update=update)
+            self.assertEqual(value["revision"], revision)
+        self.assertEqual((await call("get_stream_status", "stream"))["stream_state"], "complete")
+        await click("Настройки ответов", "content-desc")
+        await click("30 дней")
+        await click("14 дней")
+        await click("Готово")
+        await click("Модули")
+        await click("Приём ответов", "content-desc")
+        await wait_for(False)
+        await click("Обзор")
+
     async def modules(self, device, profile, read):
         session = self.app.gateway.devices.sessions[device]
         initial = session.revision
@@ -333,6 +416,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         (await self.post(0, "poll", session, 3, revision=args["expected_revision"], publication=publication)).raise_for_status()
         (await self.post(0, "close", session, 4)).raise_for_status()
         await self.check_tasks(profile)
+        await self.inbox(row.device_id, profile)
         await self.modules(row.device_id, profile, read)
         await self.transfer(row.device_id)
         old = devices.sessions[row.device_id]
@@ -368,6 +452,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         status = await read("marvin_get_status", old)
         self.assertEqual(status["device_id"], row.device_id)
         self.assertEqual(len(devices.enrolled()), 1)
+        await self.inbox(row.device_id, profile, after_update=True)
         await asyncio.to_thread(adb, "shell", "am", "force-stop", APP)
 
 

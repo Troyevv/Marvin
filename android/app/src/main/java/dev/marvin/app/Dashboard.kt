@@ -38,7 +38,7 @@ private val brand = FontFamily(Font(R.font.manrope, weight = FontWeight.Bold,
     variationSettings = FontVariation.Settings(FontVariation.weight(680))))
 private val mint = Color(0xff9ae5ac)
 private val tabs = listOf("Обзор" to R.drawable.ic_house, "Модули" to R.drawable.ic_stack,
-    "Задачи" to R.drawable.ic_check_square, "Настройки" to R.drawable.ic_gear_six)
+    "Задачи" to R.drawable.ic_check_square, "Ответы" to R.drawable.ic_replies, "Настройки" to R.drawable.ic_gear_six)
 
 @Composable
 internal fun Brand(amber: Boolean) {
@@ -260,7 +260,8 @@ private fun DeviceList(state: Live, profile: String, wide: Boolean, tasks: (Stri
 }
 
 @Composable
-internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @Composable () -> Unit) {
+internal fun Dashboard(amber: Boolean, state: Live, generation: Int, openReplies: Boolean,
+                       opened: () -> Unit, settings: @Composable () -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
     val prefs = context.prefs()
@@ -270,6 +271,14 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
     val c = MaterialTheme.colorScheme
     var selectedPc by rememberSaveable { mutableStateOf<String?>(null) }
     var reading by rememberSaveable { mutableStateOf(false) }
+    val inbox by Inbox.state.collectAsState()
+    LaunchedEffect(openReplies) {
+        if (openReplies) {
+            reading = false
+            page = 3
+            opened()
+        }
+    }
     BackHandler(enabled = page != 0 || reading) { if (reading) reading = false else page = 0 }
     Column(Modifier.widthIn(max = 1024.dp).fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f)) {
@@ -279,8 +288,10 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
                     BriefingReader(state, profile, wide, amber) { reading = false }
                 }
             } else Crossfade(page, label = "navigation") { tab ->
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    if (tab == 0) Banner(amber, state, profile, { reading = true }) { page = 3 }
+                if (tab == 3) key(state.inboxKey) {
+                    ReplyScreen(state, inbox, amber, wide)
+                } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    if (tab == 0) Banner(amber, state, profile, { reading = true }) { page = 4 }
                     Column(Modifier.fillMaxWidth().padding(horizontal = if (wide) 32.dp else 19.dp)) {
                         if (tab != 0) {
                             Row(Modifier.padding(vertical = 21.dp)) { Brand(amber) }
@@ -311,7 +322,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
                                     else -> "Обмен файлами недоступен на сервере."
                                 }, Modifier.padding(top = 12.dp))
                             }
-                            3 -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            4 -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 Text(profile + " · " + prefs.getString("label", "").orEmpty(), color = c.primary)
                                 Text(state.status)
                                 settings()
@@ -330,7 +341,11 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
                 val ink = if (selected) c.primary else c.onSurfaceVariant
                 Column(Modifier.weight(1f).selectable(selected, role = Role.Tab, onClick = { reading = false; page = index })
                     .padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(painterResource(icon), null, Modifier.size(25.dp), tint = ink)
+                    Box {
+                        Icon(painterResource(icon), null, Modifier.size(25.dp), tint = ink)
+                        if (index == 3 && inbox.unread > 0 && inbox.scope == state.inboxKey && inbox.enabled)
+                            Badge(Modifier.align(Alignment.TopEnd).offset(x = 6.dp), containerColor = c.primary)
+                    }
                     Text(title, color = ink, fontSize = 12.sp)
                     Spacer(Modifier.height(4.dp))
                     Spacer(Modifier.width(52.dp).height(2.dp).background(Brush.horizontalGradient(

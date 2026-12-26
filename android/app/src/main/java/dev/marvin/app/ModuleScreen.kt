@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 @Composable
 private fun Toggle(name: String, on: Boolean, change: (Boolean) -> Unit) {
@@ -56,6 +57,16 @@ internal fun Modules(generation: Int, filesOn: Boolean, changeFiles: (Boolean) -
     Tile(R.drawable.ic_arrows_left_right, "Передача файлов", "Отправка и приём", onOpen = { builtIn = FILES }) {
         Toggle("Обмен файлами", filesOn, changeFiles)
     }
+    val connection by live.collectAsState()
+    val replies by Inbox.state.collectAsState()
+    if (replies.scope.isNotEmpty() && replies.scope == connection.inboxKey) {
+        val scope = rememberCoroutineScope()
+        Tile(R.drawable.ic_replies, "Ответы ChatGPT", "История на этом устройстве", onOpen = { builtIn = "inbox" }) {
+            Toggle("Приём ответов", replies.enabled) { value ->
+                scope.launch(Dispatchers.IO) { Inbox.configure(context, replies.scope, enabled = value) }
+            }
+        }
+    }
     Spacer(Modifier.height(15.dp))
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Text("Расширения", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = scheme.primary)
@@ -83,7 +94,7 @@ internal fun Modules(generation: Int, filesOn: Boolean, changeFiles: (Boolean) -
     if (builtIn.isNotEmpty()) {
         val isSystem = builtIn == SYSTEM
         AlertDialog(onDismissRequest = { builtIn = "" },
-            title = { Text(if (isSystem) "Система" else "Передача файлов") },
+            title = { Text(if (isSystem) "Система" else if (builtIn == FILES) "Передача файлов" else "Ответы ChatGPT") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (isSystem) {
@@ -97,6 +108,9 @@ internal fun Modules(generation: Int, filesOn: Boolean, changeFiles: (Boolean) -
                             }
                         }
                         Text("Состояние подключения и список доступных инструментов остаются в ядре.")
+                    } else if (builtIn == "inbox") {
+                        Text("Через Marvin Server можно отправлять ответы на это устройство и узнавать, открывали ли их. Переписка ChatGPT сюда не копируется.")
+                        Text("Срок хранения меняется во вкладке «Ответы». При смене профиля история удаляется.")
                     } else {
                         Text("Файл отправляется после согласия получателя. Обоим устройствам нужна связь с сервером.")
                         Text("Отключение остановит текущую передачу. Сохранённые файлы останутся в «Загрузках».")

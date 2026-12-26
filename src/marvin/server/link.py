@@ -22,7 +22,7 @@ from marvin.core.link import canonical, Frame, LIMIT, PATH, STATUS, encode, proo
 from marvin.core.metadata import LINK_HOST, LINK_PORT
 from marvin.core.models import now
 from marvin.core.storage import audit
-from . import addressed, editions, enrollment, household, measurements
+from . import addressed, editions, enrollment, household, measurements, phone_inbox
 from .n8n.runtime import serve
 from .pairing import devices
 from .shell import admin_session
@@ -255,6 +255,9 @@ class Devices:
             if "event_method" in call and call["params"]["name"] not in live.events:
                 raise ValueError("permission_denied")
         self.app.core.registry.check("server_read", epoch)
+        if call.get("name") in phone_inbox.TOOLS and getattr(live.row, "kind", None) in ("phone", "tablet"):
+            family = self.store.run(household.read)
+            phone_inbox.prepare(call, self.store.run(phone_inbox.scope, family, live.row))
         live.request_id = call["request_id"]
         live.answer = asyncio.get_running_loop().create_future()
         live.receiver.set_result(call)
@@ -264,6 +267,10 @@ class Devices:
                     await asyncio.wait((live.answer,), timeout=1)
                     if self.sessions.get(device) is not live or not live.fresh() or not self.valid(live.row):
                         raise ConnectionError
+                if "inbox" in call:
+                    family = self.store.run(household.read)
+                    if call["inbox"] != self.store.run(phone_inbox.scope, family, live.row):
+                        raise ValueError("permission_denied")
                 result = live.answer.result()
                 if "error" in result:
                     raise ValueError(result["error"])
@@ -308,6 +315,8 @@ class Devices:
             response["measurements"] = 1
             response["profile_briefing"] = 1
             response["profile_tasks"] = 1
+            if getattr(row, "kind", None) in ("phone", "tablet"):
+                response["profile_inbox"] = 1
         if frame.action == "check":
             live.catalogue(frame)
             live.checking = ""
@@ -372,6 +381,13 @@ class Devices:
             raise PermissionError
         family = self.store.run(household.read)
         response["devices"] = self.roster(family)
+        if live.active and frame.action == "poll" and getattr(row, "kind", None) in ("phone", "tablet"):
+            response["inbox"] = self.store.run(phone_inbox.scope, family, row)
+            if (call := response.get("call")) and "inbox" in call and call["inbox"] != response["inbox"]:
+                # Do not deliver a payload that was routed before reassignment.
+                if live.answer and not live.answer.done():
+                    live.answer.set_result({"error": "permission_denied"})
+                response.pop("call")
         if live.active and frame.action == "poll" and not response.get("call"):
             self.app.core.registry.check("server_read")
             if live.files:

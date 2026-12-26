@@ -19,7 +19,8 @@ internal data class ReaderState(val supported: Boolean = false, val profile: Str
 
 internal data class Live(val status: String, val peers: List<Peer> = emptyList(), val online: Boolean = false,
                          val files: Transfers? = null, val serverMetrics: org.json.JSONObject? = null,
-                         val briefing: ReaderState = ReaderState())
+                         val briefing: ReaderState = ReaderState(), val inboxKey: String = "",
+                         val inboxSupported: Boolean = false)
 internal val live = MutableStateFlow(Live("Связь остановлена"))
 
 internal fun Context.resumeLink() {
@@ -74,7 +75,7 @@ class Connection : Service() {
                     val channel = Channel(this)
                     var transfers: Transfers? = null
                     try {
-                        channel.run(::active) { peers, files, offer, serverMetrics, briefing ->
+                        channel.run(::active) { peers, files, offer, serverMetrics, briefing, inbox, supported ->
                             delay = 1L
                             if (files) {
                                 if (transfers == null || transfers?.closed == true) transfers = Transfers(this, channel)
@@ -83,12 +84,13 @@ class Connection : Service() {
                                 transfers?.close()
                                 transfers = null
                             }
-                            publish(Live("Сервер на связи", peers, true, transfers, serverMetrics, briefing))
+                            publish(Live("Сервер на связи", peers, true, transfers, serverMetrics, briefing, inbox, supported))
                         }
                     } finally {
                         transfers?.close()
                     }
                 } catch (_: Refused) {
+                    getSystemService(NotificationManager::class.java).cancel(3)
                     main.post {
                         if (active()) {
                             prefs().edit().putBoolean("enabled", false).apply()
