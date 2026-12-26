@@ -13,9 +13,14 @@ def adb(*args):
 
 
 def find(attribute, value, *, button=False, package="dev.marvin.lab", exact=False):
+    root = ElementTree.Element("hierarchy")
     for _ in range(12):
-        adb("shell", "uiautomator", "dump", "/data/local/tmp/lab.xml")
-        root = ElementTree.fromstring(adb("exec-out", "cat", "/data/local/tmp/lab.xml"))
+        # A null root during a transition leaves the previous file intact. Never tap stale bounds.
+        path = "/data/local/tmp/lab.xml"
+        if path not in adb("shell", "uiautomator", "dump", path):
+            time.sleep(.5)
+            continue
+        root = ElementTree.fromstring(adb("exec-out", "cat", path))
         for node in root.iter("node"):
             if button and node.get("class") != "android.widget.Button":
                 continue

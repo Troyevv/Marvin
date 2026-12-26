@@ -591,8 +591,14 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         async def choose(pkg):
             await asyncio.to_thread(lambda: tap(find("class", "android.widget.EditText", package=APP)))
             await asyncio.to_thread(adb, "shell", "input", "text", pkg)
-            await asyncio.to_thread(adb, "shell", "input", "keyevent", "KEYCODE_BACK")
+            await asyncio.to_thread(lambda: find("text", pkg, exact=True, package=APP))
+            # A hardware keyboard may leave the IME hidden. Back would dismiss the picker itself.
+            ime = await asyncio.to_thread(adb, "shell", "dumpsys", "input_method")
+            if "mInputShown=true" in ime:
+                await asyncio.to_thread(adb, "shell", "input", "keyevent", "KEYCODE_BACK")
             await click("Приложение " + pkg, "content-desc")
+            await asyncio.to_thread(lambda: find("text", "Выбрано · " + ("1" if pkg == lab else "2"),
+                                                exact=True, package=APP))
 
         await choose(lab)
         await snapshot("covas-choose-apps")
