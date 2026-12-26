@@ -26,10 +26,24 @@ def open_app():
 def enter_link(link):
     open_app()
     tap(find("text", "Ссылка с сервера", package=APP))
+    # Wait for the text editor and its input connection before injecting the invitation.
+    field = find("focused", "true", exact=True, package=APP)
+    if field.get("class") != "android.widget.EditText":
+        raise RuntimeError("Invitation field has no input focus")
     adb("shell", "input", "text", link)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     tap(find("text", "Подключить по ссылке", exact=True, package=APP))
-    tap(find("text", "Позже", exact=True, package=APP))
+    try:
+        tap(find("text", "Позже", exact=True, package=APP))
+    except RuntimeError:
+        # Only report known UI states, never the invitation or key material.
+        from xml.etree import ElementTree
+        screen = ElementTree.fromstring(adb("exec-out", "cat", "/data/local/tmp/lab.xml"))
+        markers = ("Подключить устройство", "Проверьте имя", "Сертификат сервера", "Код не принят",
+                   "Не удалось найти", "Мой дом", "Нет связи", "Сервер отклонил", "Сервер на связи")
+        print("Pairing state", [m for m in markers if any(n.get("text", "").startswith(m)
+                                                         for n in screen.iter("node"))])
+        raise
 
 
 class RealDevice(unittest.IsolatedAsyncioTestCase):
