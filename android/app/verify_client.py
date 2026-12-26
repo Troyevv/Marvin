@@ -30,7 +30,12 @@ def enter_link(link):
     field = find("focused", "true", exact=True, package=APP)
     if field.get("class") != "android.widget.EditText":
         raise RuntimeError("Invitation field has no input focus")
-    adb("shell", "input", "text", link)
+    # adb input emits individual hardware key events. Give the editor time to commit
+    # each segment, including the shifted characters in the invitation prefix.
+    for offset in range(0, len(link), 32):
+        adb("shell", "input", "text", link[offset:offset+32])
+    field = find("focused", "true", exact=True, package=APP)
+    print("Invitation length (masked / expected)", len(field.get("text", "")), len(link))
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     tap(find("text", "Подключить по ссылке", exact=True, package=APP))
     try:
