@@ -92,19 +92,22 @@ private fun Light() {
 }
 
 @Composable
+internal fun dotTint(amber: Boolean) = remember(amber) {
+    val matrix = ColorMatrix().apply { setToSaturation(.25f) }
+    val scale = ColorMatrix().apply {
+        if (amber) setToScale(1.09f, .97f, .78f, 1f) else setToScale(.64f, .94f, 1.24f, 1f)
+    }
+    scale.timesAssign(matrix)
+    ColorFilter.colorMatrix(scale)
+}
+
+@Composable
 private fun Banner(amber: Boolean, state: Live, profile: String, read: () -> Unit, open: () -> Unit) {
     val c = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val wide = maxWidth > 520.dp
         val width = if (wide) 520.dp else maxWidth
-        val tint = remember(amber) {
-            val matrix = ColorMatrix().apply { setToSaturation(.25f) }
-            val scale = ColorMatrix().apply {
-                if (amber) setToScale(1.09f, .97f, .78f, 1f) else setToScale(.64f, .94f, 1.24f, 1f)
-            }
-            scale.timesAssign(matrix)
-            ColorFilter.colorMatrix(scale)
-        }
+        val tint = dotTint(amber)
         Box(Modifier.width(width).aspectRatio(2f).align(Alignment.TopEnd)) {
             Image(painterResource(R.drawable.dot_horizon), null, Modifier.fillMaxSize(),
                 contentScale = ContentScale.FillBounds, colorFilter = tint)
@@ -265,7 +268,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
             val wide = maxWidth >= 740.dp
             if (reading) {
                 key(state.briefing.profile, state.briefing.revision) {
-                    BriefingReader(state, profile, wide) { reading = false }
+                    BriefingReader(state, profile, wide, amber) { reading = false }
                 }
             } else Crossfade(page, label = "navigation") { tab ->
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -309,7 +312,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, settings: @
                 }
             }
         }
-        if (files != null) FileExchange(files, state.peers, page)
+        if (files != null) FileExchange(files, state.peers, page, reading)
         Rule()
         Row(Modifier.fillMaxWidth().selectableGroup()) {
             tabs.forEachIndexed { index, (title, icon) ->

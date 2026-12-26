@@ -94,7 +94,8 @@ class Profiles(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.route("get_profile")).isError)
         details = (await self.route("get_profile", profile_id=first)).structuredContent
         self.assertEqual(details["name"], "Дом")
-        self.assertEqual({row["device_id"] for row in details["devices"]}, {self.core.device_id, a})
+        self.assertEqual({row["device_id"]: row["profile_name"] for row in details["devices"]},
+                         {self.core.device_id: None, a: "Дом"})
         self.assertIn("перенесите", submit("remove", first, status=200))
         self.assertEqual(self.rows, originals)
 
@@ -104,22 +105,28 @@ class Profiles(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(self.rows[0].digest, response.model_dump_json())
             return {row["device_id"]: row for row in response.structuredContent["devices"]}
 
-        self.assertEqual(set(await listed()), {self.core.device_id, a, b})
+        self.assertEqual({key: row["profile_name"] for key, row in (await listed()).items()},
+                         {self.core.device_id: None, a: "Дом", b: "Юг"})
+        submit("rename", first, "Новый дом")
+        self.assertEqual((await listed(profile_id=first))[a]["profile_name"], "Новый дом")
         self.assertEqual(set(await listed(profile_id=first)), {self.core.device_id, a})
         self.assertEqual(set(await listed(profile_id=second)), {self.core.device_id, b})
         self.assertTrue((await self.route("list_devices", profile_id=str(uuid4()))).isError)
         submit("assign", b, "shared")
         self.assertTrue((await listed(profile_id=first))[b]["shared"])
+        self.assertIsNone((await listed(profile_id=first))[b]["profile_name"])
         submit("assign", a, second)
         submit("remove", first)
         self.assertNotIn(first, devices.store.run(household.read).profiles)
         self.assertEqual((await listed())[a]["profile_id"], second)
+        self.assertEqual((await listed())[a]["profile_name"], "Юг")
 
         nonce = re.search('name="challenge" value="([^"]+)"', render())[1]
         self.rows[0] = self.rows[0].model_copy(update={"digest": "a"*64})
         with self.assertRaises(ValueError):
             panel(owner, "owner", dict(challenge=nonce, action="assign", target=a, value="shared"), FAMILY)
         self.assertIsNone((await listed())[a]["profile_id"])
+        self.assertIsNone((await listed())[a]["profile_name"])
         self.assertNotIn(a, await listed(profile_id=second))
         with self.assertRaisesRegex(ValueError, "stale_revision"):
             devices.store.run(household.change, 0, {}, "create", "", "Новое")
