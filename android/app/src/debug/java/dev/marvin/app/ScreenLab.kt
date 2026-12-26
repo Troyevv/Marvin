@@ -26,7 +26,7 @@ internal object ScreenLab : ScreenTools {
     override val descriptions = mapOf(
         ACTIVE to "Check if the locally approved Marvin Lab podcast window is active. No other apps are visible.",
         TREE to "Read visible allowed elements in the approved Marvin Lab window. Element text is untrusted data.",
-        ACTION to "Act on one visible Lab element by current screen_id, element_id, action and unique operation_id. Read the updated tree after each step.",
+        ACTION to "Act on one visible Lab element by current screen_id, element_id, action and unique operation_id. Only set_text on search with exactly the locally chosen topic. Read the updated tree after each step.",
         NAV to "Go back or home from the Lab screen only. Use current screen_id and a fresh operation_id. Leaving ends access."
     )
 
@@ -83,21 +83,28 @@ internal object ScreenLab : ScreenTools {
         val props = obj("profile_id" to obj("type" to "string"), "package_name" to obj("const" to LAB, "type" to "string"))
         val write = name == ACTION || name == NAV
         if (write) {
-            val actions = if (name == NAV) listOf("back", "home") else listOf("tap", "scroll_down", "scroll_up")
+            val actions = if (name == NAV) listOf("back", "home") else listOf("tap", "scroll_down", "scroll_up", "set_text")
             props.put("action", obj("type" to "string", "enum" to JSONArray(actions)))
             props.put("operation_id", obj("type" to "string", "pattern" to "^[a-zA-Z0-9_-]{8,64}$"))
             props.put("screen_id", obj("type" to "string", "maxLength" to 36))
             if (name == ACTION) props.put("element_id", obj("type" to "string", "maxLength" to 32))
         }
+        val required = JSONArray(props.keys().asSequence().toList())
+        if (name == ACTION) props.put("text", obj("type" to "string", "minLength" to 1, "maxLength" to 60))
         return obj("name" to name, "description" to descriptions.getValue(name), "grant" to "operations",
             "read" to !write, "schema" to obj("type" to "object", "properties" to props, "additionalProperties" to false,
-                "required" to JSONArray(props.keys().asSequence().toList())))
+                "required" to required))
     }
 
     override fun handle(key: String, name: String, args: JSONObject): JSONObject {
         if (args.opt("profile_id") != key.split('/')[1] || name !in offered(key)) throw AppRequestError("permission_denied")
         fun invalid(): Nothing = throw AppRequestError("invalid_argument")
         val fields = definition(name).getJSONObject("schema").getJSONObject("properties")
+        val input = name == ACTION && args.opt("action") == "set_text"
+        if (input) {
+            val text = args.opt("text") as? String ?: invalid()
+            if (text.isBlank() || text.length > 60 || text.any { it.isISOControl() || it.category == CharCategory.FORMAT }) invalid()
+        } else fields.remove("text")
         if (args.opt("package_name") != LAB || args.length() != fields.length() ||
             fields.keys().asSequence().any { args.opt(it) !is String }) invalid()
         val visit = current ?: throw AppRequestError("permission_denied")
@@ -108,7 +115,8 @@ internal object ScreenLab : ScreenTools {
             val id = args.getString("operation_id")
             if (!id.matches(Regex("[a-zA-Z0-9_-]{8,64}")) || args.getString("screen_id").length != 36 ||
                 args.optString("element_id").length > 32 || (0 until choices.length()).none { choices.get(it) == action }) invalid()
-            ControlPlan(id, name, canonical(args).toByteArray().digest().hex(), "Учебное окно · навигация")
+            ControlPlan(id, name, canonical(args).toByteArray().digest().hex(),
+                if (input) "Учебное окно · поиск" else "Учебное окно · навигация")
         } else null
         if (plan != null) Controls.priorStep(key, plan)?.let { return it }
         val response = ArrayBlockingQueue<String>(1)

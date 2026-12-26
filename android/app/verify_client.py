@@ -690,6 +690,28 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await absent()
         await asyncio.to_thread(open_app)
         await click("Модули")
+        await click("Управление")
+        await click("Открыть стенд")
+        await lab_click("Разрешить поиск по теме")
+        initial = await view()
+        prompt = next(x for x in initial["elements"] if x["role"] == "search")
+        self.assertEqual(prompt["allowed_text"], "Марс")
+        fill = dict(package_name=lab, screen_id=initial["screen_id"], action="set_text", element_id="search")
+        await call(action, "search-0", "invalid_argument", **fill)
+        await call(action, "search-1", "invalid_argument", **fill, text="x"*61)
+        self.assertEqual((await call(action, "other-01", **fill, text="Венера"))["reason"], "outside_plan")
+        self.assertEqual((await call(action, "search-2", **fill, text="Марс"))["status"], "succeeded")
+        await call(action, "search-2", "invalid_argument", **fill, text="Луна")
+        ready = await view()
+        self.assertEqual((await call(action, "search-3", package_name=lab, action="tap", element_id="submit",
+                                     screen_id=ready["screen_id"]))["status"], "succeeded")
+        result = await view()
+        self.assertEqual(result["remaining_steps"], 8)
+        self.assertEqual([x["text"] for x in result["elements"] if x["role"] == "title"],
+                         ["Марс · Следы воды", "Марс · Посадка ровера", "Марс · Пылевые бури"])
+        await snapshot("lab-search")
+        await lab_click("Остановить")
+        await absent()
 
     async def test_real_android(self):
         self.rows[1] = self.rows[1].model_copy(update={"label": "Ноутбук"})

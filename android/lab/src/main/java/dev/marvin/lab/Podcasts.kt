@@ -28,6 +28,10 @@ class Podcasts : Activity() {
     private var browse = false
     private var steps = 0
     private var detail: String? = null
+    private var topic: String? = null
+    private lateinit var query: EditText
+    private lateinit var submit: Button
+    private var searched = false
     private lateinit var scroller: ScrollView
     private lateinit var feed: LinearLayout
     private val episodes = listOf("Марс · Следы воды", "Луна · Обратная сторона", "Марс · Посадка ровера",
@@ -50,11 +54,22 @@ class Podcasts : Activity() {
         })
         title()
         line("Доступ к названиям", 25)
-        line("Все чаты через Marvin Server смогут прочитать видимые названия учебных выпусков. Доступ закроется через пять минут или при выходе.", 17)
+        line("Все чаты через Marvin Server увидят названия учебных выпусков. Доступ до 5 минут или до выхода.", 17)
         button("Показать названия") { begin() }
-        line("Можно также разрешить открыть выпуск, листать список и выйти. До 10 действий.", 16)
-        button("Разрешить просмотр выпусков") { browse = true; begin() }
         button("Отказаться") { stop() }
+        line("Открыть, листать, выйти · до 10 действий.", 16)
+        button("Разрешить просмотр выпусков") { browse = true; begin() }
+        line("Поиск добавит ввод только выбранной темы и нажатие «Найти».", 16)
+        val topics = episodes.map { it.substringBefore(" ·") }.distinct()
+        val choice = Spinner(this).apply {
+            adapter = ArrayAdapter(this@Podcasts, android.R.layout.simple_spinner_dropdown_item, topics)
+        }
+        column.addView(choice)
+        button("Разрешить поиск по теме") {
+            topic = choice.selectedItem as String
+            browse = true
+            begin()
+        }
     }
 
     private fun title() {
@@ -88,6 +103,29 @@ class Podcasts : Activity() {
         title()
         line("Доступ открыт · до 5 минут", 18).setTextColor(accent)
         button("Остановить") { stop() }
+        topic?.let { term ->
+            line("Выбрано · $term", 18)
+            query = EditText(this).apply {
+                hint = "Тема выпуска"
+                isFocusable = false
+                isLongClickable = false
+                isSaveEnabled = false
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                column.addView(this)
+            }
+            submit = Button(this).apply {
+                text = "Найти"
+                isEnabled = false
+                setOnClickListener {
+                    if (query.text.toString() == term) {
+                        searched = true
+                        isEnabled = false
+                        render()
+                    }
+                }
+                column.addView(this)
+            }
+        }
         line("Учебные выпуски", 24)
         feed = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroller = ScrollView(this).apply {
@@ -114,14 +152,15 @@ class Podcasts : Activity() {
         rows.clear()
         feed.removeAllViews()
         val listing = detail == null
-        val titles = detail?.let { listOf(it) } ?: episodes
+        val titles = detail?.let { listOf(it) } ?: if (searched)
+            episodes.filter { it.substringBefore(" ·") == topic } else episodes
         titles.forEach { label ->
             val row = TextView(this).apply {
                 text = label
                 textSize = 18f
-                setTextColor(if (listing && browse) accent else Color.WHITE)
+                setTextColor(if (listing && browse && (topic == null || searched)) accent else Color.WHITE)
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                if (listing && browse) setOnClickListener { detail = label; render() }
+                if (listing && browse && (topic == null || searched)) setOnClickListener { detail = label; render() }
             }
             rows.add(row)
             feed.addView(row, -1, dp(64))
@@ -142,7 +181,15 @@ class Podcasts : Activity() {
         if (!browse || steps >= 10) return "access_ended"
         if (screen != args.optString("screen_id") || feed.isLayoutRequested) return "stale_screen"
         val element = args.optString("element_id")
-        when (args.optString("action")) {
+        if (topic != null && !searched && args.optString("action") !in setOf("back", "home")) {
+            if (args.optString("action") == "set_text" && element == "search" && query.visible() &&
+                !submit.isEnabled && args.opt("text") == topic) {
+                query.setText(topic)
+                submit.isEnabled = true
+            } else if (args.optString("action") == "tap" && element == "submit" && submit.visible() && submit.isEnabled) {
+                if (!submit.performClick() || !searched) return "result_unknown"
+            } else return "outside_plan"
+        } else when (args.optString("action")) {
             "tap" -> {
                 val index = rows.indices.singleOrNull { element == "row-$it" } ?: return "unknown_element"
                 val row = rows[index]
@@ -183,7 +230,13 @@ class Podcasts : Activity() {
                         .put("can_tap", row.isClickable))
                 }
             }
-            if (browse && scroller.visible() && detail == null)
+            if (topic != null && !searched && query.visible() && submit.visible()) {
+                items.put(JSONObject().put("element_id", "search").put("role", "search").put("allowed_text", topic)
+                    .put("can_set_text", !submit.isEnabled))
+                items.put(JSONObject().put("element_id", "submit").put("role", "button").put("text", submit.text)
+                    .put("can_tap", submit.isEnabled))
+            }
+            if (browse && (topic == null || searched) && scroller.visible() && detail == null)
                 items.put(JSONObject().put("element_id", "list").put("role", "list")
                     .put("scroll_up", scroller.canScrollVertically(-1)).put("scroll_down", scroller.canScrollVertically(1)))
             value.put("screen_id", screen).put("elements", items).put("remaining_steps", if (browse) 10 - steps else 0)
