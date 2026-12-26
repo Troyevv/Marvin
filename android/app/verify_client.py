@@ -60,6 +60,16 @@ def cancel_saved_invite(folder, url, pin):
     path = "/sdcard/Pictures/Marvin-invite.png"
     adb("push", str(image), path)
     adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + path)
+    # The scanner broadcast can return before the image reaches MediaStore.
+    # DocumentsUI may keep the empty first query until its next launch.
+    for _ in range(40):
+        names = adb("shell", "content", "query", "--uri", "content://media/external/images/media",
+                    "--projection", "_display_name")
+        if image.name in names:
+            break
+        time.sleep(.25)
+    else:
+        raise RuntimeError("Training invitation not indexed by Android MediaStore")
     tap(find("text", "Выбрать снимок QR-кода", exact=True, package=APP))
     for _ in range(12):
         adb("shell", "uiautomator", "dump", "/data/local/tmp/lab.xml")
@@ -72,7 +82,8 @@ def cancel_saved_invite(folder, url, pin):
             break
         time.sleep(.5)
     else:
-        raise RuntimeError("Training invitation unavailable in the Android document picker")
+        controls = sorted({(x.get("package", ""), x.get("resource-id", "")) for x in root.iter("node")})
+        raise RuntimeError(f"Training invitation unavailable in the Android document picker: {controls}")
     find("text", "Подключить устройство?", exact=True, package=APP)
     find("text", "10.0.2.2:8769 · " + pin[:16], package=APP)
     tap(find("text", "Отмена", exact=True, package=APP))
