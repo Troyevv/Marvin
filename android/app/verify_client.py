@@ -886,13 +886,33 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         async def shell(*args):
             return (await asyncio.to_thread(adb, "shell", *args)).strip()
 
+        stride = 1080 * 4
+
+        async def lab_frame():
+            raw = await asyncio.to_thread(subprocess.check_output,
+                ["adb", "-s", "emulator-5582", "exec-out", "screencap"], timeout=15)
+            self.assertIn(len(raw) - stride * 2340, (12, 16))
+            return memoryview(raw)[-2340 * stride:]
+
+        async def wait_indicator(x, y):
+            # Only on the fixed API 35 fixture. UIAutomator suspends this service.
+            # Wait for the opaque badge background under the test button, then tap once.
+            # An absent badge or ineffective stop must still fail the test.
+            for _ in range(12):
+                frame = await lab_frame()
+                count = 0
+                for row in range(y - 20, y + 20):
+                    left = row * stride + (x - 60) * 4
+                    count += bytes(frame[left:left + 120 * 4]).count(bytes((20, 28, 38, 255)))
+                if count > 2400:
+                    return
+                await asyncio.sleep(.2)
+            self.fail(f"Marvin indicator missing at {x},{y} ({count} matching pixels)")
+
         async def list_pixels():
             # Compare the centre of this synthetic list, excluding status, navigation and consent UI.
             # The MCP receipt alone does not establish that the screen changed.
-            raw = await asyncio.to_thread(subprocess.check_output,
-                ["adb", "-s", "emulator-5582", "exec-out", "screencap"], timeout=15)
-            stride = 1080 * 4
-            self.assertIn(len(raw) - stride * 2340, (12, 16))
+            raw = await lab_frame()
             # Exclude the transient scrollbar on the right, which fades after a scroll.
             pixels = memoryview(raw)[-1500 * stride:-500 * stride]
             digest = hashlib.sha256()
@@ -933,7 +953,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             await call(nav, "badstep2", "permission_denied", package_name=APP, action="back")
             await call(nav, "badstep3", "source_unavailable", package_name=lab, action="home")
             self.assertEqual((await call("android_run_app_action", "query-002", **query))["status"], "submitted")
-            await asyncio.sleep(2)
+            await wait_indicator(875, 220)
             await snapshot("marvin-navigation")
             top = await list_pixels()
             args = dict(package_name=lab, action="scroll_down")
@@ -953,8 +973,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(1)
             await call(nav, "badstep4", "source_unavailable", **args)
             await shell("am", "start", "-W", "-S", "-n", lab + "/.SearchResults")
-            await asyncio.sleep(1)
-            # Fixed API 35 Pixel 5 fixture. UIAutomator would suspend the service before tapping Stop.
+            await wait_indicator(875, 220)
             await shell("input", "tap", "875", "220")
             async with asyncio.timeout(8):
                 while (await call("android_get_app_actions", package_name=lab))["session_actions"]:
@@ -962,13 +981,14 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             before = await list_pixels()
             step = await call(nav, "step-deny", **args)
             self.assertEqual(step["status"], "awaiting_approval", step)
+            await wait_indicator(810, 445)
             await snapshot("marvin-one-step")
             await shell("input", "tap", "810", "445")
             await receipt("step-deny", "denied")
             self.assertEqual(await list_pixels(), before)
             step = await call(nav, "step-once", **args)
             self.assertEqual(step["status"], "awaiting_approval", step)
-            await asyncio.sleep(1)
+            await wait_indicator(810, 310)
             await shell("input", "tap", "810", "310")
             await receipt("step-once", "submitted")
             await snapshot("marvin-once-scrolled")
@@ -982,7 +1002,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await list_pixels(), after)
             back = await call(nav, "step-back", **dict(args, action="back"))
             self.assertEqual(back["status"], "awaiting_approval", back)
-            await asyncio.sleep(1)
+            await wait_indicator(810, 310)
             await shell("input", "tap", "810", "310")
             await receipt("step-back", "submitted")
             await asyncio.sleep(1)
