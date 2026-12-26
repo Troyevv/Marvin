@@ -7,16 +7,24 @@ internal const val FLASHLIGHT = "android_set_flashlight"
 internal const val ALARM = "android_set_alarm"
 internal const val TIMER = "android_set_timer"
 internal const val FIND = "android_find_device"
+internal const val APP_ACTIONS = "android_get_app_actions"
+internal const val RUN_APP = "android_run_app_action"
+internal const val OPEN_URL = "android_open_url"
+internal const val SETTINGS = "android_open_settings"
+internal const val NAVIGATE = "android_navigate_app"
+internal val appControls = setOf(LAUNCH, RUN_APP, OPEN_URL, NAVIGATE)
 internal val controlLabels = linkedMapOf(
     VOLUME to "Громкость мультимедиа", LAUNCH to "Запуск приложений",
     BRIGHTNESS to "Яркость экрана", FLASHLIGHT to "Фонарик",
-    ALARM to "Будильники", TIMER to "Таймеры", FIND to "Поиск устройства"
+    ALARM to "Будильники", TIMER to "Таймеры", FIND to "Поиск устройства",
+    RUN_APP to "Поиск и воспроизведение", OPEN_URL to "Ссылки HTTPS",
+    SETTINGS to "Разделы настроек", NAVIGATE to "Навигация в приложениях"
 )
 // Only named device controls are eligible. Never include receipts or unrelated catalogue entries.
 internal fun sessionActions(available: Set<String>, permanentFinder: Boolean): Set<String> =
     controlLabels.keys.filterTo(linkedSetOf()) { it in available && !(it == FIND && permanentFinder) }
 
-internal val foregroundTools = setOf(LAUNCH, ALARM, TIMER)
+internal val foregroundTools = setOf(LAUNCH, ALARM, TIMER, RUN_APP, OPEN_URL, SETTINGS)
 internal const val APPROVAL = "awaiting_approval"
 internal const val FOREGROUND = "awaiting_foreground"
 internal const val APPROVED = "approved"
@@ -31,7 +39,9 @@ internal fun clockTime(hour: Int, minute: Int): String {
 }
 
 internal data class ControlPlan(val id: String, val tool: String, val target: String, val title: String,
-                                val component: String = "", val installed: Long = 0, val label: String = "")
+                                val component: String = "", val installed: Long = 0, val label: String = "",
+                                val action: String = "", val window: Int = -1,
+                                val inputDigest: String = label.toByteArray().digest().hex())
 internal data class ControlResult(val status: String, val reason: String = "", val actual: Int? = null)
 internal data class Command(val plan: ControlPlan, val until: Long, val result: ControlResult,
                             val delegated: Boolean = false, val permanent: Boolean = false) {
@@ -39,7 +49,12 @@ internal data class Command(val plan: ControlPlan, val until: Long, val result: 
 }
 internal data class ControlState(val key: String = "", val enabled: Boolean = false,
                                  val actions: Set<String> = emptySet(), val until: Long = 0,
-                                 val recent: List<Command> = emptyList(), val finder: Boolean = false) {
+                                 val recent: List<Command> = emptyList(), val finder: Boolean = false,
+                                 val apps: Map<String, Long> = emptyMap()) {
+    fun permits(plan: ControlPlan): Boolean = plan.tool !in appControls || apps[plan.target] == plan.installed
+    fun eligible(available: Set<String>) = sessionActions(available, finder).filterTo(linkedSetOf()) {
+        it !in appControls || apps.isNotEmpty()
+    }
     val pending get() = recent.firstOrNull { it.waiting }
     fun expire(now: Long): ControlState {
         val current = if (actions.isNotEmpty() && now >= until) copy(actions = emptySet(), until = 0) else this
@@ -54,7 +69,10 @@ internal data class ControlState(val key: String = "", val enabled: Boolean = fa
     }
 
     fun finish(command: Command, result: ControlResult): ControlState =
-        copy(recent = recent.map { if (it == command) command.copy(result = result) else it })
+        copy(recent = recent.map { if (it == command) {
+            val next = command.copy(result = result)
+            if (next.waiting) next else next.copy(plan = next.plan.copy(label = ""))
+        } else it })
 
     fun session(selected: Set<String>, now: Long): ControlState {
         require(enabled && controlLabels.keys.containsAll(selected))
@@ -65,13 +83,14 @@ internal data class ControlState(val key: String = "", val enabled: Boolean = fa
     fun request(plan: ControlPlan, visible: Boolean, now: Long): ControlState {
         require(enabled && pending == null && recent.none { it.plan.id == plan.id })
         val permanent = finder && plan.tool == FIND
-        val delegated = !permanent && now < until && plan.tool in actions
+        val delegated = !permanent && now < until && plan.tool in actions && permits(plan)
         val status = when {
             !delegated && !permanent -> APPROVAL
             plan.tool in foregroundTools && !visible -> FOREGROUND
             else -> APPROVED
         }
-        val end = if (delegated) minOf(until, now + 300000L) else now + 300000L
+        val deadline = now + if (plan.tool == NAVIGATE) 30000L else 300000L
+        val end = if (delegated) minOf(until, deadline) else deadline
         return copy(recent = listOf(Command(plan, end, ControlResult(status), delegated, permanent)) + recent.take(49))
     }
 }

@@ -16,6 +16,17 @@ class UpdateTest : Instrumentation() {
         checkAlerts()
         checkControls()
         checkClockIntents()
+        check(safeLink("https://example.org/a?x=1"))
+        for (link in listOf("https://ok.org@other.org", "https://127.0.0.1/", "intent:www", "data:test",
+            "file:///test", "https://ok.org/%0a", "https://ok.org\\@other.org", "https://ok.org:8443/path"))
+            check(!safeLink(link))
+        check(!validQuery("bad\u202etext", 20) && !validQuery("a\nb", 20))
+        val query = "Марс & данные + 1"
+        val geo = appIntent("map_search", query)
+        check(geo.dataString == "geo:0,0?q=" + android.net.Uri.encode(query))
+        check(appIntent("search", query).getStringExtra(android.app.SearchManager.QUERY) == query)
+        check(appIntent("https", "https://example.org").hasCategory(android.content.Intent.CATEGORY_BROWSABLE))
+        check(runCatching { appIntent("SEND", query) }.isFailure)
         checkQr()
         val app = targetContext
         val file = File(app.dataDir, "candidate.apk")

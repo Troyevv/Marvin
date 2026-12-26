@@ -9,6 +9,18 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <service android:name=".LabConnection" android:foregroundServiceType="connectedDevice"
             android:exported="false" />
+        <activity android:name=".SearchResults" android:label="Marvin Lab" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="example.org" />
+            </intent-filter>
+        </activity>
         <activity android:name=".Podcasts" android:exported="true" android:excludeFromRecents="true" />
         <activity android:name=".LabActivity" android:exported="true">
             <intent-filter>

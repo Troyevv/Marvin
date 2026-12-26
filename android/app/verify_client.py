@@ -572,7 +572,49 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             await click("Готово")
             return
         await snapshot("covas-control")
+        lab, settings = "dev.marvin.lab", "com.android.settings"
+        inspect, run, link = "android_get_app_actions", "android_run_app_action", "android_open_url"
+        query = dict(package_name=lab, action="search", query="Марс и Луна")
+        url = dict(package_name=lab, url="https://example.org/demo")
+        first = await call(inspect, **url)
+        self.assertIn("search", first["actions"])
+        self.assertFalse(first["selected"])
+        self.assertTrue(first["handles_url"])
+        await call(inspect, error="permission_denied", package_name=lab, profile_id="wrong")
+        await call(run, "unsafe-01", "invalid_argument", **query, component="arbitrary")
+        await call(run, "unsafe-02", "invalid_argument", package_name=lab, action="send", query="x")
+        await call(link, "unsafe-03", "invalid_argument", package_name=lab, url="intent://ignored")
+        await call(link, "unsafe-04", "source_unavailable", package_name=lab, url="https://different.example.org/")
+        await call("android_open_settings", "unsafe-05", "invalid_argument", section="permissions")
+        await click("Выбрать приложения")
+
+        async def choose(pkg):
+            await asyncio.to_thread(lambda: tap(find("class", "android.widget.EditText", package=APP)))
+            await asyncio.to_thread(adb, "shell", "input", "text", pkg)
+            await asyncio.to_thread(adb, "shell", "input", "keyevent", "KEYCODE_BACK")
+            await click("Приложение " + pkg, "content-desc")
+
+        await choose(lab)
+        await snapshot("covas-choose-apps")
+        await click("Сохранить")
+        await click("Приложения сессии · 1")
+        await choose(settings)
+        await click("Сохранить")
+        await asyncio.to_thread(lambda: find("text", "Приложения сессии · 2", exact=True, package=APP))
         await click("Готово")
+        self.assertTrue((await call(inspect, **url))["selected"])
+        self.assertEqual((await call(run, "query-001", **query))["status"], "awaiting_approval")
+        await asyncio.to_thread(lambda: find("text", query["query"], exact=True, package=APP))
+        await snapshot("covas-app-request")
+        await click("Отклонить")
+        await expect("query-001", "denied")
+        self.assertEqual((await call(run, "query-001", **query))["status"], "denied")
+        await call(run, "query-001", "invalid_argument", **dict(query, query="other"))
+        self.assertEqual((await call(link, "link-0001", **url))["status"], "awaiting_approval")
+        await click("Разрешить один раз")
+        await expect("link-0001", "submitted")
+        await asyncio.to_thread(lambda: find("text", "Пример ссылки", exact=True, package=lab))
+        await asyncio.to_thread(open_app)
         await call(volume, "invalid-1", "invalid_argument", percent=101)
         await call(volume, "invalid-2", "invalid_argument", percent=True)
         await call(volume, "invalid-3", "permission_denied", percent=20, profile_id="wrong")
@@ -608,9 +650,15 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Управление")
         await click("Разрешить всё на 2 часа")
         self.assertEqual((await call(volume, "all-settings", percent=40))["status"], "succeeded")
+        self.assertIn(run, (await call(inspect, **url))["session_actions"])
+        self.assertEqual((await call(launch, "other-001", package_name=APP))["status"], "awaiting_approval")
+        await click("Отклонить")
+        await expect("other-001", "denied")
+        self.assertEqual((await call("android_open_settings", "display01", section="display"))["status"], "submitted")
+        await asyncio.to_thread(lambda: find("class", "android.", package=settings))
+        await asyncio.to_thread(open_app)
         await asyncio.to_thread(adb, "shell", "input", "keyevent", "KEYCODE_HOME")
         await asyncio.sleep(.8)
-        settings = "com.android.settings"
         self.assertEqual((await call(launch, "settings1", package_name=settings))["status"], "awaiting_foreground")
         await asyncio.to_thread(open_app)
         await click("Открыть")
@@ -702,6 +750,59 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await call(volume, "all-ended", percent=40))["status"], "awaiting_approval")
         await call("operations_cancel", "all-ended")
         print("Android lab capabilities", sorted(set(capabilities) & {alarm, timer, torch, finder}))
+        await self.navigation(call, click, snapshot, lab, query)
+
+    async def navigation(self, call, click, snapshot, lab, query):
+        # Only the disposable API 35 CI emulator. Never alter an existing device configuration.
+        nav = "android_navigate_app"
+        service = APP + "/dev.marvin.app.AppNavigation"
+        async def shell(*args):
+            return (await asyncio.to_thread(adb, "shell", *args)).strip()
+
+        self.assertIn("1", (await shell("getprop", "ro.kernel.qemu"), await shell("getprop", "ro.boot.qemu")))
+        key = "enabled_accessibility_services"
+        self.assertIn(await shell("settings", "get", "secure", key), ("null", ""))
+        previous = await shell("settings", "get", "secure", "accessibility_enabled")
+        await click("Модули")
+        await click("Управление")
+        try:
+            await shell("settings", "put", "secure", key, service)
+            async with asyncio.timeout(30):
+                while not (await call("android_get_app_actions", package_name=lab))["navigation"]:
+                    await asyncio.sleep(.2)
+            # UIAutomator temporarily suppresses services during a hierarchy dump.
+            # Let Android reconnect the service before touching the button.
+            start = await asyncio.to_thread(lambda: find("text", "Разрешить всё на 2 часа", exact=True, package=APP))
+            await asyncio.sleep(2)
+            await asyncio.to_thread(tap, start)
+            await asyncio.sleep(1)
+            options = await call("android_get_app_actions", package_name=lab)
+            self.assertIn(nav, options["session_actions"], options)
+            await call(nav, "badstep1", "invalid_argument", package_name=lab, action="tap")
+            await call(nav, "badstep2", "permission_denied", package_name=APP, action="back")
+            await call(nav, "badstep3", "source_unavailable", package_name=lab, action="home")
+            self.assertEqual((await call("android_run_app_action", "query-002", **query))["status"], "submitted")
+            await asyncio.sleep(2)
+            await snapshot("marvin-navigation")
+            args = dict(package_name=lab, action="scroll_down")
+            result = await call(nav, "page-001", **args)
+            self.assertEqual(result["status"], "submitted", result)
+            self.assertEqual((await call(nav, "page-001", **args))["status"], "submitted")
+            await call(nav, "page-001", "invalid_argument", **dict(args, action="home"))
+            await snapshot("marvin-scrolled")
+            self.assertEqual((await call(nav, "page-002", **dict(args, action="scroll_up")))["status"], "submitted")
+            await asyncio.sleep(.8)
+            self.assertEqual((await call(nav, "page-003", **dict(args, action="home")))["status"], "submitted")
+            await asyncio.sleep(1)
+            await call(nav, "badstep4", "source_unavailable", **args)
+        finally:
+            await shell("settings", "delete", "secure", key)
+            if previous == "null":
+                await shell("settings", "delete", "secure", "accessibility_enabled")
+            else:
+                await shell("settings", "put", "secure", "accessibility_enabled", previous)
+            await asyncio.to_thread(open_app)
+        await click("Остановить")
 
     async def podcasts(self, device, click, call, snapshot):
         devices = self.app.gateway.devices

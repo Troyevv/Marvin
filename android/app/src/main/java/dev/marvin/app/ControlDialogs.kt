@@ -62,12 +62,17 @@ private fun Choice(label: String, value: Boolean, change: (Boolean) -> Unit) {
 @Composable
 private fun AllActions(actions: Set<String>, start: () -> Unit) {
     if (actions.isEmpty()) return
-    Text("Для всех чатов через Marvin Server на 2 часа. " +
+    Text("Всем чатам через Marvin Server на 2 часа. " +
         actions.joinToString(" · ") { controlLabels.getValue(it) },
         style = MaterialTheme.typography.bodySmall)
+    if (actions.any { it in appControls }) {
+        val state by Controls.state.collectAsState()
+        Text("Выбрано приложений · " + state.apps.size + ". Запросы и ссылки могут сохраниться в их истории.",
+            style = MaterialTheme.typography.bodySmall)
+    }
     if (BRIGHTNESS in actions) Text("Процент яркости отключит автояркость.",
         style = MaterialTheme.typography.bodySmall)
-    if (actions.any { it in foregroundTools }) Text("Для запуска из фона откройте Marvin.",
+    if (actions.any { it in foregroundTools }) Text("Для запуска нужен открытый Marvin.",
         style = MaterialTheme.typography.bodySmall)
     Button(onClick = start, modifier = Modifier.fillMaxWidth()) { Text("Разрешить всё на 2 часа") }
 }
@@ -79,20 +84,31 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
     val s by Controls.state.collectAsState()
     val ready = key.isNotEmpty() && key == s.key
     if (!show && s.pending == null) return
-    val available = Controls.available(context, key).keys
-    val all = sessionActions(available, s.finder)
+    val connected by AppNavigation.connected.collectAsState()
+    val available = Controls.available(context, key).keys.let { if (connected) it else it - NAVIGATE }
+    val all = s.eligible(available)
+    var choosing by remember(key, s.enabled) { mutableStateOf(false) }
+    if (show && choosing && ready && s.pending == null && s.actions.isEmpty() && LAUNCH in available) {
+        AppChooser(s) { choosing = false }
+        return
+    }
     val pending = s.pending
+    if (pending?.plan?.tool == NAVIGATE) return
     if (ready && pending != null && pending.result.status != APPROVED) {
         var twoHours by remember(pending) { mutableStateOf(false) }
         fun answer(yes: Boolean) = Controls.decide(context, key, pending, yes,
             if (yes && twoHours) setOf(pending.plan.tool) else emptySet())
-        val launch = pending.plan.tool == LAUNCH
+        val launch = pending.plan.tool in appControls || pending.plan.tool == SETTINGS
         AlertDialog(onDismissRequest = { answer(false) }, title = { Heading("Запрос ChatGPT") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(pending.plan.title, color = c.primary, style = MaterialTheme.typography.titleLarge)
-                    if (launch) Text(pending.plan.target)
-                    if (pending.plan.label.isNotEmpty()) Text("Название · " + pending.plan.label)
+                    if (pending.plan.tool in appControls) Text(pending.plan.target)
+                    if (pending.plan.tool == SETTINGS) Text("Откроется раздел Android. Изменения вносите вы.")
+                    if (pending.plan.label.isNotEmpty()) {
+                        Text(if (pending.plan.tool in appControls) pending.plan.label else "Название · " + pending.plan.label)
+                        if (pending.plan.tool in appControls) Text("Приложение получит запрос и может сохранить его в истории.")
+                    }
                     when (pending.plan.tool) {
                         BRIGHTNESS -> if (pending.plan.target != "auto") Text("Автояркость выключится. Для возврата попросите включить её снова.")
                         FIND -> Text("Звук будильника на 30 секунд без геолокации.")
@@ -100,7 +116,7 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                         TIMER -> Text("Отсчёт начнётся после передачи в «Часы».")
                     }
                     Text("Осталось " + remaining(pending.until), color = c.onSurfaceVariant)
-                    if (!pending.delegated && s.actions.isEmpty()) {
+                    if (!pending.delegated && s.actions.isEmpty() && s.permits(pending.plan)) {
                         Rule()
                         Choice("Только это действие на 2 часа", twoHours) { twoHours = it }
                         if (twoHours) {
@@ -109,7 +125,7 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                             if (pending.plan.tool == BRIGHTNESS) Text("Установка процента отключает автояркость.")
                         }
                     } else if (pending.delegated) Text("Для выполнения нужен разблокированный экран и открытый Marvin.")
-                    if (!pending.delegated && !twoHours && pending.plan.tool in all) {
+                    if (!pending.delegated && !twoHours && pending.plan.tool in all && s.permits(pending.plan) && s.actions.isEmpty()) {
                         Rule()
                         AllActions(all) { Controls.decide(context, key, pending, true, all) }
                     }
@@ -129,8 +145,9 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
     }
     if (!show) return
     var selection by remember(key, s.enabled, s.until) { mutableStateOf(emptySet<String>()) }
-    val selected = selection.intersect(available) - if (s.finder) setOf(FIND) else emptySet()
+    val selected = selection.intersect(all)
     var settingsMissing by remember { mutableStateOf(false) }
+    var navigationMissing by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = close, title = { Heading("Управление") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!ready) Text("Подключите устройство к серверу с личным профилем.")
@@ -138,7 +155,14 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                 Choice("Команды ChatGPT", s.enabled) { Controls.enable(context, key, it) }
                 if (!s.enabled) Text("Разрешите запросы с Marvin Server. Вы сможете подтвердить одно действие или начать сессию.")
                 else {
-                    if (ScreenLab.ready(context, key)) {
+                    if (LAUNCH in available && s.actions.isEmpty()) {
+                        OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (s.apps.isEmpty()) "Выбрать приложения" else "Приложения сессии · " + s.apps.size)
+                        }
+                        if (s.apps.isEmpty()) Text("Запуск, поиск и ссылки пока доступны только с разовым подтверждением.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (s.actions.isEmpty() && ScreenLab.ready(context, key)) {
                         OutlinedButton(onClick = { close(); ScreenLab.open(context, key) }) { Text("Открыть стенд") }
                     }
                     Choice("Разрешить поиск", s.finder) { Controls.allowFinder(context, key, it) }
@@ -154,10 +178,23 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                     }
                     Text("При разрыве связи сессия завершится.", style = MaterialTheme.typography.bodySmall)
                     if (s.actions.isEmpty()) {
+                        if (LAUNCH in available) {
+                            Text("Навигация", style = MaterialTheme.typography.titleMedium, color = c.primary)
+                            Text("В выбранных приложениях ChatGPT сможет вернуться назад, выйти домой или прокрутить список. " +
+                                "Служба получает доступ к окнам. Marvin проверяет активное приложение и область прокрутки, " +
+                                "без передачи текста и снимков. Во время сессии видна кнопка «Стоп».",
+                                style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = {
+                                runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                                    .onFailure { navigationMissing = true }
+                            }) { Text(if (connected) "Навигация включена" else "Настроить навигацию") }
+                            Text(if (navigationMissing) "Откройте настройки Android вручную → Специальные возможности → Marvin · Навигация" else "Специальные возможности → Marvin · Навигация", style = MaterialTheme.typography.bodySmall)
+                            Rule()
+                        }
                         Text("Выбрать отдельно", color = c.primary, style = MaterialTheme.typography.titleMedium)
                         Text("На 2 часа для всех чатов через Marvin Server.", style = MaterialTheme.typography.bodySmall)
                         controlLabels.forEach { (tool, title) ->
-                            if (tool in available && !(tool == FIND && s.finder)) {
+                            if (tool in all) {
                                 Choice(title, tool in selected) {
                                     selection = if (it) selected + tool else selected - tool
                                 }
@@ -195,7 +232,7 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                                 "playback_started" -> "Сигнал запущен"
                                 else -> "Выполнено"
                             }
-                            "submitted" -> if (cmd.plan.tool == LAUNCH) "Запуск передан Android" else "Запрос передан в «Часы»"
+                            "submitted" -> if (cmd.plan.tool == ALARM || cmd.plan.tool == TIMER) "Запрос передан в «Часы»" else "Запрос передан Android"
                             "expired" -> "Время вышло"
                             "cancelled" -> "Отменено"
                             "denied" -> "Отклонено"

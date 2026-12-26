@@ -6,7 +6,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -20,6 +19,7 @@ import kotlin.math.roundToInt
 internal object Controls {
     private const val OWNER = "control.owner"
     private const val NOTICE = 6
+    private const val APPS = "control.apps"
     private const val FINDER = "control.finder"
     private const val GET = "operations_get"
     private const val LIST = "operations_list"
@@ -34,6 +34,11 @@ internal object Controls {
         ALARM to "Request a one-off alarm at hour and minute in device local 24-hour time. Optional label. Use a fresh operation_id. Submitted does not confirm the clock saved it. Never repeat a lost effect.",
         TIMER to "Request a timer for seconds (1..86400). Optional label. Use a fresh operation_id. Submitted does not confirm the clock started it. Never repeat a lost effect.",
         FIND to "Play an alarm sound for up to 30 seconds without changing volume or reading location. Use a fresh operation_id. Use operations_cancel with that ID to silence it. Playback does not guarantee audibility.",
+        APP_ACTIONS to "Check supported actions and session scope for a launcher package from android_list_apps. Optional public HTTPS url to check handling. Local discovery only. No screen data.",
+        RUN_APP to "Send query to package_name using one action from android_get_app_actions. play_from_search can start playback. Submitted is not proof of results. Use a fresh operation_id.",
+        OPEN_URL to "Open a public HTTPS url in one specific launcher app. Check handles_url using android_get_app_actions. No fallback. Use a fresh operation_id. Submitted does not confirm display.",
+        SETTINGS to "Open one Android settings section for the owner. Does not change settings. Use a fresh operation_id.",
+        NAVIGATE to "One step in the foreground app selected on the phone. Use package_name and a fresh operation_id. Requires an unlocked single app window. No text, clicks or screenshots. Never retry a lost effect.",
         GET to "Read this Android operation by operation_id. Up to 50 receipts in this connection. Unknown after disconnect. Do not retry an unknown effect.",
         LIST to "Read recent Android operations in this connection. Optional cursor and limit (1..25).",
         CANCEL to "Cancel a pending Android operation or silence an active find-device signal by operation_id. Other completed actions are not undone."
@@ -46,7 +51,8 @@ internal object Controls {
         val lab = ScreenLab.offered(key)
         return lab + descriptions.filterKeys { tool ->
             when (tool) {
-                LAUNCH -> AppTools.sharing(context, key)
+                NAVIGATE -> s.apps.isNotEmpty() && AppTools.sharing(context, key) && AppNavigation.live != null
+                APP_ACTIONS, LAUNCH, OPEN_URL, RUN_APP -> AppTools.sharing(context, key)
                 BRIGHTNESS -> context.canSetBrightness()
                 FLASHLIGHT -> context.hasFlash()
                 ALARM, TIMER -> context.clockHandler(tool) != null
@@ -61,13 +67,33 @@ internal object Controls {
         val string = obj("type" to "string", "description" to "Owner profile_id from marvin_list_devices")
         fun number(low: Int, high: Int) = obj("type" to "integer", "minimum" to low, "maximum" to high)
         val fields = obj("profile_id" to string)
-        if (name != LIST) {
+        if (name != LIST && name != APP_ACTIONS) {
             fields.put("operation_id", obj("type" to "string", "pattern" to "^[a-zA-Z0-9_-]{8,64}$"))
             required.put("operation_id")
         }
         when (name) {
             VOLUME -> { fields.put("percent", number(0, 100)); required.put("percent") }
-            LAUNCH -> { fields.put("package_name", obj("type" to "string", "pattern" to "^[A-Za-z0-9_.]{1,255}$")); required.put("package_name") }
+            LAUNCH, RUN_APP, OPEN_URL, APP_ACTIONS, NAVIGATE -> {
+                fields.put("package_name", obj("type" to "string", "pattern" to "^[A-Za-z0-9_.]{1,255}$"))
+                required.put("package_name")
+                if (name == RUN_APP || name == NAVIGATE) {
+                    val actions = if (name == RUN_APP) appActions.keys else navigationActions.keys
+                    fields.put("action", obj("type" to "string", "enum" to JSONArray(actions.toList())))
+                    required.put("action")
+                }
+                if (name == RUN_APP) {
+                    fields.put("query", obj("type" to "string", "minLength" to 1, "maxLength" to 240))
+                    required.put("query")
+                }
+                if (name == APP_ACTIONS || name == OPEN_URL) {
+                    fields.put("url", obj("type" to "string", "pattern" to "^https://", "maxLength" to 1024))
+                    if (name == OPEN_URL) required.put("url")
+                }
+            }
+            SETTINGS -> {
+                fields.put("section", obj("type" to "string", "enum" to JSONArray(settingsSections.keys.toList())))
+                required.put("section")
+            }
             BRIGHTNESS -> fields.put("percent", number(1, 100)).put("automatic", obj("const" to true))
             FLASHLIGHT -> { fields.put("enabled", obj("type" to "boolean")); required.put("enabled") }
             ALARM, TIMER -> {
@@ -88,7 +114,7 @@ internal object Controls {
             obj("required" to JSONArray().put(it))
         }))
         return obj("name" to name, "description" to descriptions.getValue(name), "grant" to "operations",
-            "read" to (name == GET || name == LIST), "schema" to schema)
+            "read" to (name == GET || name == LIST || name == APP_ACTIONS), "schema" to schema)
     }
 
     private fun unlocked(context: Context) = !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -107,9 +133,13 @@ internal object Controls {
             Finder.stop(context)
             val prefs = context.prefs()
             val owner = prefs.getString(OWNER, null)
-            if (owner != null && key.isNotEmpty() && owner != key) prefs.edit { remove(OWNER); remove(FINDER) }
+            if (owner != null && key.isNotEmpty() && owner != key) prefs.edit { remove(OWNER); remove(FINDER); remove(APPS) }
             val enabled = key.isNotEmpty() && owner == key
-            publish(context, ControlState(key, enabled, finder = enabled && prefs.getString(FINDER, null) == key))
+            val apps = if (enabled && AppTools.sharing(context, key))
+                prefs.getStringSet(APPS, emptySet()).orEmpty().mapNotNull { item ->
+                    item.substringAfter('/').toLongOrNull()?.let { item.substringBefore('/') to it }
+                }.toMap() else emptyMap()
+            publish(context, ControlState(key, enabled, finder = enabled && prefs.getString(FINDER, null) == key, apps = apps))
         }
         val current = state.value
         if (!current.enabled) return
@@ -139,11 +169,40 @@ internal object Controls {
         if (!local(context, key)) return
         context.prefs().edit {
             putString(OWNER, key.takeIf { on })
-            if (!on) remove(FINDER)
+            if (!on) { remove(FINDER); remove(APPS) }
         }
         if (!on) ScreenLab.close()
         if (!on) Finder.stop(context)
         publish(context, ControlState(key, on))
+    }
+
+    @Synchronized fun chooseApps(context: Context, key: String, apps: Map<String, Long>) {
+        val s = state.value
+        if (!local(context, key) || !s.enabled || s.pending != null || s.actions.isNotEmpty() ||
+            !AppTools.sharing(context, key)) return
+        context.prefs().edit { putStringSet(APPS, apps.map { it.key + "/" + it.value }.toSet()) }
+        publish(context, s.copy(apps = apps.toMap()))
+    }
+
+    @Synchronized fun clearApps(context: Context, key: String) {
+        context.prefs().edit { remove(APPS) }
+        if (state.value.key != key) return
+        appControls.forEach { withdraw(context, key, it) }
+        publish(context, state.value.copy(apps = emptyMap()))
+    }
+
+    @Synchronized fun navigationChoice(context: Context, expected: Command, allow: Boolean) {
+        val s = state.value.expire(SystemClock.elapsedRealtime())
+        if (!s.enabled || s.pending != expected || expected.plan.tool != NAVIGATE ||
+            expected.result.status != APPROVAL || s.key != Inbox.state.value.scope) return
+        publish(context, s.finish(expected, ControlResult(if (allow) APPROVED else "denied")))
+    }
+
+    @Synchronized fun stopFromIndicator(context: Context, key: String) {
+        val s = state.value
+        if (s.key != key || NAVIGATE !in s.actions) return
+        Finder.stop(context)
+        publish(context, s.session(emptySet(), SystemClock.elapsedRealtime()))
     }
 
     @Synchronized fun allowFinder(context: Context, key: String, on: Boolean) {
@@ -156,7 +215,7 @@ internal object Controls {
 
     @Synchronized fun session(context: Context, key: String, selected: Set<String>) {
         if (!local(context, key) || !state.value.enabled || (selected.isNotEmpty() && state.value.pending != null) ||
-            !sessionActions(available(context, key).keys, state.value.finder).containsAll(selected)) return
+            !state.value.eligible(available(context, key).keys).containsAll(selected)) return
         if (selected.isEmpty() && FIND in state.value.actions) Finder.stop(context)
         publish(context, state.value.session(selected, SystemClock.elapsedRealtime()))
     }
@@ -166,10 +225,10 @@ internal object Controls {
         var s = state.value.expire(now)
         if (!local(context, key) || s.pending != expected || expected.result.status == APPROVED) return
         val available = available(context, key).keys
-        if (allow && expected.plan.tool !in available) return
+        if (allow && (expected.plan.tool !in available || expected.plan.tool == NAVIGATE)) return
         if (allow && selected.isNotEmpty()) {
             if (expected.delegated || expected.plan.tool !in selected ||
-                !sessionActions(available, s.finder).containsAll(selected)) return
+                !s.permits(expected.plan) || !s.eligible(available).containsAll(selected)) return
             s = s.session(selected, now)
             s = s.copy(recent = s.recent.map { if (it == expected) it.copy(delegated = true) else it })
         }
@@ -179,25 +238,16 @@ internal object Controls {
     private fun invalid(): Nothing = throw AppRequestError("invalid_argument")
     private fun missing(): Nothing = throw AppRequestError("source_unavailable")
 
-    private fun plan(context: Context, id: String, tool: String, target: String, label: String = ""): ControlPlan {
+    private fun plan(context: Context, id: String, tool: String, target: String, label: String, action: String): ControlPlan {
         when (tool) {
             VOLUME -> return ControlPlan(id, tool, target, "Громкость мультимедиа · $target%")
             BRIGHTNESS -> return ControlPlan(id, tool, target, if (target == "auto") "Включить автояркость" else "Яркость экрана · $target%")
             FLASHLIGHT -> return ControlPlan(id, tool, target, if (target == "true") "Включить фонарик" else "Выключить фонарик")
             FIND -> return ControlPlan(id, tool, target, "Сигнал поиска · 30 секунд")
             ALARM, TIMER -> return context.clockPlan(id, tool, target, label)
-            LAUNCH -> Unit
+            LAUNCH, RUN_APP, OPEN_URL, SETTINGS, NAVIGATE -> return context.appPlan(id, tool, target, label, action)
             else -> invalid()
         }
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(target)
-        val pm = context.packageManager
-        val match = pm.queryIntentActivities(intent, 0).firstOrNull {
-            it.activityInfo.packageName == target && it.activityInfo.exported && it.activityInfo.enabled &&
-                it.activityInfo.applicationInfo.enabled
-        } ?: missing()
-        val title = match.loadLabel(pm).toString().filterNot(Char::isISOControl).take(80)
-        return ControlPlan(id, tool, target, "Открыть " + title, match.activityInfo.name,
-            pm.getPackageInfo(target, 0).lastUpdateTime)
     }
 
     // Only the authenticated poll worker performs effects, including after a local decision.
@@ -208,6 +258,7 @@ internal object Controls {
         fun valid(): Boolean {
             val now = SystemClock.elapsedRealtime()
             return context.prefs().getBoolean("enabled", false) && plan.tool in available(context, key) &&
+                (!command.delegated || s.permits(plan)) &&
                 command.until > now && (!command.permanent || s.finder) && (!command.delegated || s.until > now && plan.tool in s.actions)
         }
         val result = try {
@@ -216,19 +267,20 @@ internal object Controls {
                 plan.tool == BRIGHTNESS -> context.setBrightness(plan.target, ::valid)
                 plan.tool == FLASHLIGHT -> context.setFlashlight(plan.target.toBooleanStrict(), ::valid)
                 plan.tool == FIND -> Finder.ring(context, plan.id, ::valid)
+                plan.tool == NAVIGATE -> AppNavigation.live?.perform(plan, ::valid)
+                    ?: ControlResult("cancelled", "access_ended")
                 plan.tool in foregroundTools -> {
-                    val current = plan(context, plan.id, plan.tool, plan.target, plan.label)
+                    val current = plan(context, plan.id, plan.tool, plan.target, plan.label, plan.action)
                     when {
                         current != plan -> ControlResult("failed", "app_changed")
                         !valid() -> ControlResult("cancelled", "access_ended")
                         !visible || !unlocked(context) -> ControlResult(FOREGROUND)
-                        plan.tool != LAUNCH -> {
+                        plan.tool == ALARM || plan.tool == TIMER -> {
                             context.startActivity(plan.clockIntent())
                             ControlResult("submitted", "clock_unverified")
                         }
                         else -> {
-                            context.startActivity(Intent.makeMainActivity(ComponentName(plan.target, plan.component))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            context.startActivity(plan.intentForApp())
                             ControlResult("submitted", "display_unverified")
                         }
                     }
@@ -297,6 +349,9 @@ internal object Controls {
             return obj("items" to JSONArray(s.recent.drop(start).take(limit).map { it.receipt() }),
                 "next_cursor" to if (start + limit < s.recent.size) start + limit else JSONObject.NULL)
         }
+        fun pkg() = (args.opt("package_name") as? String)?.takeIf { it.matches(Regex("[A-Za-z0-9_.]{1,255}")) } ?: invalid()
+        fun url() = (args.opt("url") as? String)?.takeIf(::safeLink) ?: invalid()
+        if (name == APP_ACTIONS) return context.appOptions(pkg(), if (args.has("url")) url() else "", s)
         val id = args.opt("operation_id") as? String ?: invalid()
         if (!id.matches(Regex("[a-zA-Z0-9_-]{8,64}"))) invalid()
         val old = s.recent.find { it.plan.id == id }
@@ -315,7 +370,8 @@ internal object Controls {
         }
         val target = when (name) {
             VOLUME -> number("percent", 0..100, -1).toString()
-            LAUNCH -> (args.opt("package_name") as? String)?.takeIf { it.matches(Regex("[A-Za-z0-9_.]{1,255}")) } ?: invalid()
+            LAUNCH, RUN_APP, OPEN_URL, NAVIGATE -> pkg()
+            SETTINGS -> ""
             BRIGHTNESS -> if (args.has("automatic")) {
                 if (args.has("percent") || args.opt("automatic") != true) invalid()
                 "auto"
@@ -326,15 +382,25 @@ internal object Controls {
             FIND -> "ring"
             else -> invalid()
         }
-        val label = if (!args.has("label")) "" else (args.opt("label") as? String)?.takeIf {
+        val action = when (name) {
+            RUN_APP -> (args.opt("action") as? String)?.takeIf { it in appActions } ?: invalid()
+            NAVIGATE -> (args.opt("action") as? String)?.takeIf { it in navigationActions } ?: invalid()
+            SETTINGS -> (args.opt("section") as? String)?.takeIf { it in settingsSections } ?: invalid()
+            OPEN_URL -> "https"
+            else -> ""
+        }
+        val label = if (name == OPEN_URL) url() else if (name == RUN_APP)
+            (args.opt("query") as? String)?.takeIf { validQuery(it, 240) } ?: invalid()
+        else if (!args.has("label")) "" else (args.opt("label") as? String)?.takeIf {
             it.isNotBlank() && it.length <= 60 && it.none { ch -> ch.isISOControl() || ch.category == CharCategory.FORMAT }
         } ?: invalid()
         if (old != null) {
-            if (old.plan.tool != name || old.plan.target != target || old.plan.label != label) invalid()
+            if (old.plan.tool != name || old.plan.target != target || old.plan.inputDigest != label.toByteArray().digest().hex() ||
+                old.plan.action.removeSuffix("_action") != action) invalid()
             return old.receipt()
         }
         if (s.pending != null) throw AppRequestError("busy")
-        val plan = plan(context, id, name, target, label)
+        val plan = plan(context, id, name, target, label, action)
         publish(context, s.request(plan, visible && unlocked(context), SystemClock.elapsedRealtime()))
         execute(context, key)
         return state.value.recent.first().receipt()
@@ -343,7 +409,7 @@ internal object Controls {
     @SuppressLint("MissingPermission")
     private fun notify(context: Context, command: Command?) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (command == null || command.result.status == APPROVED) {
+        if (command == null || command.result.status == APPROVED || command.plan.tool == NAVIGATE) {
             manager.cancel(NOTICE)
             return
         }

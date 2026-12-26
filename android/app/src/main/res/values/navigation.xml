@@ -1,0 +1,5 @@
+<resources>
+    <string name="navigation_title">Marvin · Навигация</string>
+    <string name="navigation_details">Позволяет по команде ChatGPT вернуться назад, выйти домой или прокрутить список в выбранном приложении. Marvin сверяет активное окно и ищет область прокрутки. Текст окна и снимки не передаются. Выберите приложения в Marvin и подтвердите команду или включите сессию. Нажмите «Стоп» для завершения.</string>
+    <string name="navigation_request">Marvin · %1$s</string>
+</resources>
