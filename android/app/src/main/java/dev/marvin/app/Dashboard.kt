@@ -292,6 +292,8 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
             opened()
         }
     }
+    var control by rememberSaveable { mutableStateOf(false) }
+    ControlDialogs(state.inboxKey, control) { control = false }
     if (alerts) AlertPanel(state, generation) { alerts = false }
     BackHandler(enabled = page != 0 || reading) {
         if (reading) reading = false else if (apps) apps = false else page = 0
@@ -323,7 +325,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
                                 UpdatePanel(full = false)
                                 DeviceList(state, profile, wide) { selectedPc = it; page = 2 }
                             }
-                            1 -> Modules(generation, filesOn, { apps = true }) { enabled ->
+                            1 -> Modules(generation, filesOn, { apps = true }, { control = true }) { enabled ->
                                 filesOn = enabled
                                 prefs.edit().putBoolean(FILES, enabled).apply()
                                 if (!enabled) state.files?.close()
@@ -353,6 +355,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
                 }
             }
         }
+        ActiveControl(state.inboxKey) { control = true }
         if (files != null) FileExchange(files, state.peers, page, reading)
         Rule()
         Row(Modifier.fillMaxWidth().selectableGroup()) {

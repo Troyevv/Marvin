@@ -61,6 +61,7 @@ class Connection : Service() {
         last = "Подключаемся…"
         live.value = Live(last)
         manager.cancel(5)
+        manager.cancel(6)
         startForeground(1, notice(last), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         main.post(object : Runnable {
             override fun run() {
@@ -88,6 +89,7 @@ class Connection : Service() {
                             publish(Live("Сервер на связи", peers, true, transfers, serverMetrics, briefing, inbox, supported))
                         }
                     } finally {
+                        Controls.bind(this, "")
                         HomeAlerts.bind(this, "")
                         transfers?.close()
                     }
@@ -135,6 +137,7 @@ class Connection : Service() {
 
     override fun onDestroy() {
         HomeAlerts.bind(this, "")
+        Controls.bind(this, "")
         live.value.files?.close()
         worker.shutdownNow()
         main.removeCallbacksAndMessages(null)
