@@ -156,7 +156,7 @@ internal class Offer(val target: Target, private val ticket: String) {
             require(value.length <= 512 && value.startsWith("marvin://pair/"))
             val host = value.removePrefix("marvin://pair/").substringBefore('#')
             val fields = value.substringAfter('#').split('/')
-            require(fields.size == 4)
+            require(fields.size == 4 && fields[3].matches(Regex("[0-9]{6}")))
             return Offer(Target(host, fields[1], fields[0]), fields[2]) to fields[3]
         }
 

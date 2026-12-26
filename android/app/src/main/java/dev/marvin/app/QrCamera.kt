@@ -27,7 +27,7 @@ internal fun invitationFromFrame(bytes: ByteArray, stride: Int, width: Int, heig
         val y = PlanarYUVLuminanceSource(bytes, stride, height, (width - side) / 2, (height - side) / 2,
             side, side, false)
         val text = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(y))).text
-        Offer.link(text).also { require(it.second.matches(Regex("[0-9]{6}"))) }
+        Offer.link(text)
     }.getOrNull()
 
 /** One visible scanner. Frames stay in memory and only the parsed invitation leaves the decoder. */

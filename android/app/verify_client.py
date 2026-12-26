@@ -50,6 +50,35 @@ def check_camera():
     click("Сменить тему")
 
 
+def cancel_saved_invite(folder, url, pin):
+    import segno
+    from xml.etree import ElementTree
+
+    # Private to this disposable emulator. Never upload the live test invitation.
+    image = folder / "Marvin-invite.png"
+    segno.make_qr(url).save(str(image), scale=8)
+    path = "/sdcard/Pictures/Marvin-invite.png"
+    adb("push", str(image), path)
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + path)
+    tap(find("text", "Выбрать снимок QR-кода", exact=True, package=APP))
+    for _ in range(12):
+        adb("shell", "uiautomator", "dump", "/data/local/tmp/lab.xml")
+        root = ElementTree.fromstring(adb("exec-out", "cat", "/data/local/tmp/lab.xml"))
+        match = next((node for node in root.iter("node")
+                      if node.get("package", "").endswith(".documentsui")
+                      and any("Marvin-invite" in node.get(field, "") for field in ("text", "content-desc"))), None)
+        if match is not None:
+            tap(match)
+            break
+        time.sleep(.5)
+    else:
+        raise RuntimeError("Training invitation unavailable in the Android document picker")
+    find("text", "Подключить устройство?", exact=True, package=APP)
+    find("text", "10.0.2.2:8769 · " + pin[:16], package=APP)
+    tap(find("text", "Отмена", exact=True, package=APP))
+    find("text", "Сканировать QR-код", exact=True, package=APP)
+
+
 def enter_link(link):
     open_app()
     tap(find("text", "Ссылка с сервера", package=APP))
@@ -662,6 +691,9 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await asyncio.to_thread(check_camera)
         ticket = link.offer(profile)
         url = f"marvin://pair/{link.host}#{pin}/{ticket.server}/{ticket.invitation}/{ticket.code}"
+        await asyncio.to_thread(cancel_saved_invite, root, url, pin)
+        self.assertTrue(ticket.active)
+        self.assertFalse(devices.enrolled())
         await asyncio.to_thread(enter_link, url)
         row, = devices.enrolled()
         self.assertFalse(ticket.active)

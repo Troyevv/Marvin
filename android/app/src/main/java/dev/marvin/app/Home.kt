@@ -180,15 +180,23 @@ class Home : ComponentActivity() {
         var code by remember { mutableStateOf("") }
         var scanned by remember { mutableStateOf<Pair<Offer, String>?>(null) }
         var denied by remember { mutableStateOf(false) }
+        var invalidImage by remember { mutableStateOf(false) }
         var unavailable by remember { mutableStateOf(false) }
         val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
             denied = !allowed
             scanning = allowed
         }
-        val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) work {
-                val (invite, value) = Offer.link(readQr(uri))
-                join(invite, name, value)
+                val result = runCatching { Offer.link(readQr(uri)) }.getOrNull()
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing && !paired) {
+                        unavailable = false
+                        denied = false
+                        scanned = result
+                        invalidImage = result == null
+                    }
+                }
             }
         }
         Text("Подключить устройство", style = MaterialTheme.typography.headlineMedium)
@@ -202,6 +210,7 @@ class Home : ComponentActivity() {
                 Button(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
                     feedback = ""
                     unavailable = false
+                    invalidImage = false
                     denied = false
                     if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
                         scanning = true
@@ -215,7 +224,9 @@ class Home : ComponentActivity() {
                 }
                 if (unavailable) Text("Камера недоступна. Закройте другие приложения камеры или выберите снимок.")
                 OutlinedButton(enabled = ready, modifier = Modifier.fillMaxWidth(),
-                    onClick = { pick.launch("image/*") }) { Text("Выбрать снимок QR-кода") }
+                    onClick = { pick.launch(arrayOf("image/*")) }) { Text("Выбрать снимок QR-кода") }
+                if (invalidImage) Text("На снимке не найден QR-код приглашения Marvin. Выберите другое изображение.",
+                    color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(link, { link = it.take(512) }, Modifier.fillMaxWidth(),
                     label = { Text("Ссылка с сервера") }, singleLine = true, enabled = !busy,
                     visualTransformation = PasswordVisualTransformation())
@@ -256,7 +267,7 @@ class Home : ComponentActivity() {
             AlertDialog(onDismissRequest = { scanned = null }, title = { Text("Подключить устройство?") },
                 text = { Text("Сверьте адрес и начало отпечатка на странице сервера.\n\n" +
                     invite.target.host + " · " + invite.target.pin.take(16)) },
-                confirmButton = { Button(onClick = {
+                confirmButton = { Button(enabled = ready, onClick = {
                     scanned = null
                     work { join(invite, name, value) }
                 }) { Text("Подключить") } },
