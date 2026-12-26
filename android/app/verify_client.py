@@ -765,7 +765,31 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         async def shell(*args):
             return (await asyncio.to_thread(adb, "shell", *args)).strip()
 
+        async def list_pixels():
+            # Compare the centre of this synthetic list, excluding status, navigation and consent UI.
+            # The MCP receipt alone does not establish that the screen changed.
+            raw = await asyncio.to_thread(subprocess.check_output,
+                ["adb", "-s", "emulator-5582", "exec-out", "screencap"], timeout=15)
+            stride = 1080 * 4
+            self.assertIn(len(raw) - stride * 2340, (12, 16))
+            # Exclude the transient scrollbar on the right, which fades after a scroll.
+            pixels = memoryview(raw)[-1500 * stride:-500 * stride]
+            digest = hashlib.sha256()
+            for row in range(0, len(pixels), stride):
+                digest.update(pixels[row:row + 500 * 4])
+            return digest.digest()
+
+        async def receipt(operation, expected):
+            async with asyncio.timeout(12):
+                while True:
+                    data = await call("operations_get", operation)
+                    if data["status"] not in ("approved", "awaiting_approval"):
+                        self.assertEqual(data["status"], expected, data)
+                        return
+                    await asyncio.sleep(.2)
+
         self.assertIn("1", (await shell("getprop", "ro.kernel.qemu"), await shell("getprop", "ro.boot.qemu")))
+        self.assertIn("1080x2340", await shell("wm", "size"))
         key = "enabled_accessibility_services"
         self.assertIn(await shell("settings", "get", "secure", key), ("null", ""))
         previous = await shell("settings", "get", "secure", "accessibility_enabled")
@@ -790,32 +814,58 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await call("android_run_app_action", "query-002", **query))["status"], "submitted")
             await asyncio.sleep(2)
             await snapshot("marvin-navigation")
+            top = await list_pixels()
             args = dict(package_name=lab, action="scroll_down")
             result = await call(nav, "page-001", **args)
             self.assertEqual(result["status"], "submitted", result)
             self.assertEqual((await call(nav, "page-001", **args))["status"], "submitted")
             await call(nav, "page-001", "invalid_argument", **dict(args, action="home"))
             await snapshot("marvin-scrolled")
+            self.assertNotEqual(await list_pixels(), top)
             reverse = await call(nav, "page-002", **dict(args, action="scroll_up"))
             self.assertEqual(reverse["status"], "submitted", reverse)
             await snapshot("marvin-reversed")
+            self.assertEqual(await list_pixels(), top)
             boundary = await call(nav, "page-top", **dict(args, action="scroll_up"))
             self.assertEqual(boundary["reason"], "scroll_unavailable", boundary)
             self.assertEqual((await call(nav, "page-003", **dict(args, action="home")))["status"], "submitted")
             await asyncio.sleep(1)
             await call(nav, "badstep4", "source_unavailable", **args)
-            await shell("am", "start", "-W", "-n", lab + "/.SearchResults")
+            await shell("am", "start", "-W", "-S", "-n", lab + "/.SearchResults")
             await asyncio.sleep(1)
             # Fixed API 35 Pixel 5 fixture. UIAutomator would suspend the service before tapping Stop.
-            self.assertIn("1080x2340", await shell("wm", "size"))
             await shell("input", "tap", "875", "220")
             async with asyncio.timeout(8):
                 while (await call("android_get_app_actions", package_name=lab))["session_actions"]:
                     await asyncio.sleep(.2)
-            step = await call(nav, "one-step", **dict(args, action="back"))
+            before = await list_pixels()
+            step = await call(nav, "step-deny", **args)
             self.assertEqual(step["status"], "awaiting_approval", step)
             await snapshot("marvin-one-step")
-            self.assertEqual((await call("operations_cancel", "one-step"))["status"], "cancelled")
+            await shell("input", "tap", "810", "445")
+            await receipt("step-deny", "denied")
+            self.assertEqual(await list_pixels(), before)
+            step = await call(nav, "step-once", **args)
+            self.assertEqual(step["status"], "awaiting_approval", step)
+            await asyncio.sleep(1)
+            await shell("input", "tap", "810", "310")
+            await receipt("step-once", "submitted")
+            await snapshot("marvin-once-scrolled")
+            after = await list_pixels()
+            self.assertNotEqual(after, before)
+            self.assertEqual((await call(nav, "step-once", **args))["status"], "submitted")
+            await asyncio.sleep(.6)
+            self.assertEqual(await list_pixels(), after)
+            self.assertEqual((await call(nav, "step-next", **args))["status"], "awaiting_approval")
+            self.assertEqual((await call("operations_cancel", "step-next"))["status"], "cancelled")
+            self.assertEqual(await list_pixels(), after)
+            back = await call(nav, "step-back", **dict(args, action="back"))
+            self.assertEqual(back["status"], "awaiting_approval", back)
+            await asyncio.sleep(1)
+            await shell("input", "tap", "810", "310")
+            await receipt("step-back", "submitted")
+            await asyncio.sleep(1)
+            await call(nav, "left-app", "source_unavailable", **args)
         finally:
             await shell("settings", "delete", "secure", key)
             if previous == "null":
