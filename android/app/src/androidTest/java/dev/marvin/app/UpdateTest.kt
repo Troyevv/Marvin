@@ -16,6 +16,7 @@ class UpdateTest : Instrumentation() {
         checkAlerts()
         checkControls()
         checkClockIntents()
+        checkQr()
         val app = targetContext
         val file = File(app.dataDir, "candidate.apk")
         try {

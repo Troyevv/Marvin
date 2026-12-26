@@ -23,6 +23,33 @@ def open_app():
     adb("shell", "am", "start", "-W", "-n", APP + "/dev.marvin.app.Home")
 
 
+def check_camera():
+    # The disposable emulator camera is fed a synthetic, unusable invitation.
+    def click(text):
+        tap(find("text", text, exact=True, package=APP))
+
+    def capture(name):
+        time.sleep(.6)
+        Path(name + ".png").write_bytes(subprocess.check_output(
+            ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15))
+
+    adb("shell", "pm", "grant", APP, "android.permission.CAMERA")
+    open_app()
+    find("text", "Выбрать снимок QR-кода", exact=True, package=APP)
+    capture("qr-marvin")
+    click("Сменить тему")
+    capture("qr-covas")
+    click("Сканировать QR-код")
+    try:
+        find("text", "Подключить устройство?", exact=True, package=APP)
+        find("text", "10.0.2.2:8769 · aaaaaaaaaaaaaaaa", package=APP)
+    finally:
+        capture("qr-invite")
+    click("Отмена")
+    find("text", "Сканировать QR-код", exact=True, package=APP)
+    click("Сменить тему")
+
+
 def enter_link(link):
     open_app()
     tap(find("text", "Ссылка с сервера", package=APP))
@@ -632,6 +659,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         devices.store.run(household.change, 0, credentials, "create", "", "Дом")
         profile, = devices.store.run(household.read).profiles
         devices.store.run(household.change, 1, credentials, "assign", pc.device_id, profile)
+        await asyncio.to_thread(check_camera)
         ticket = link.offer(profile)
         url = f"marvin://pair/{link.host}#{pin}/{ticket.server}/{ticket.invitation}/{ticket.code}"
         await asyncio.to_thread(enter_link, url)

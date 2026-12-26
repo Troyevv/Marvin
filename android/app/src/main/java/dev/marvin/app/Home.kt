@@ -2,6 +2,10 @@ package dev.marvin.app
 
 import android.Manifest
 import android.content.Intent
+import android.provider.Settings
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import android.content.pm.PackageManager
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -40,6 +44,7 @@ class Home : ComponentActivity() {
     private var feedback by mutableStateOf("")
     private var offer by mutableStateOf<Offer?>(null)
     private var generation by mutableIntStateOf(0)
+    private var scanning by mutableStateOf(false)
     private var expanded by mutableStateOf(false)
     private var destination by mutableStateOf<String?>(null)
 
@@ -112,6 +117,7 @@ class Home : ComponentActivity() {
     }
 
     override fun onPause() {
+        scanning = false
         Controls.visible = false
         super.onPause()
     }
@@ -172,6 +178,13 @@ class Home : ComponentActivity() {
         var name by remember { mutableStateOf(Build.MODEL.take(48)) }
         var link by remember { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
+        var scanned by remember { mutableStateOf<Pair<Offer, String>?>(null) }
+        var denied by remember { mutableStateOf(false) }
+        var unavailable by remember { mutableStateOf(false) }
+        val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+            denied = !allowed
+            scanning = allowed
+        }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) work {
                 val (invite, value) = Offer.link(readQr(uri))
@@ -186,6 +199,23 @@ class Home : ComponentActivity() {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Приглашение", style = MaterialTheme.typography.titleLarge)
+                Button(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
+                    feedback = ""
+                    unavailable = false
+                    denied = false
+                    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+                        scanning = true
+                    else askCamera.launch(Manifest.permission.CAMERA)
+                }) { Text("Сканировать QR-код") }
+                if (denied) {
+                    Text("Для сканирования разрешите доступ к камере или выберите снимок.")
+                    TextButton(onClick = {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                    }) { Text("Открыть настройки Marvin") }
+                }
+                if (unavailable) Text("Камера недоступна. Закройте другие приложения камеры или выберите снимок.")
+                OutlinedButton(enabled = ready, modifier = Modifier.fillMaxWidth(),
+                    onClick = { pick.launch("image/*") }) { Text("Выбрать снимок QR-кода") }
                 OutlinedTextField(link, { link = it.take(512) }, Modifier.fillMaxWidth(),
                     label = { Text("Ссылка с сервера") }, singleLine = true, enabled = !busy,
                     visualTransformation = PasswordVisualTransformation())
@@ -197,8 +227,40 @@ class Home : ComponentActivity() {
                         join(invite, name, value)
                     }
                 }) { Text("Подключить по ссылке") }
-                OutlinedButton(enabled = ready, onClick = { pick.launch("image/*") }) { Text("Выбрать снимок QR-кода") }
             }
+        }
+        if (scanning) {
+            var started by remember { mutableStateOf(false) }
+            AlertDialog(onDismissRequest = { scanning = false }, title = { Text("Код приглашения") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(if (started) "Наведите камеру на QR-код Marvin Server" else "Открываем камеру…")
+                        val shape = MaterialTheme.shapes.large
+                        AndroidView(factory = { context ->
+                            QrCamera(context, { started = true }) { value ->
+                                if (scanning) {
+                                    scanning = false
+                                    unavailable = value == null
+                                    scanned = value
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)
+                            .border(2.dp, MaterialTheme.colorScheme.primary, shape),
+                            onReset = null, onRelease = { it.releaseCamera() })
+                        Text("Поместите код целиком в рамку. Кадры обрабатываются на устройстве.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }, confirmButton = { TextButton(onClick = { scanning = false }) { Text("Отмена") } })
+        }
+        scanned?.let { (invite, value) ->
+            AlertDialog(onDismissRequest = { scanned = null }, title = { Text("Подключить устройство?") },
+                text = { Text("Сверьте адрес и начало отпечатка на странице сервера.\n\n" +
+                    invite.target.host + " · " + invite.target.pin.take(16)) },
+                confirmButton = { Button(onClick = {
+                    scanned = null
+                    work { join(invite, name, value) }
+                }) { Text("Подключить") } },
+                dismissButton = { TextButton(onClick = { scanned = null }) { Text("Отмена") } })
         }
         OutlinedButton(enabled = ready, onClick = {
             code = ""
