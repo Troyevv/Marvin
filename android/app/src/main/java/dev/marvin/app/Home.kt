@@ -2,6 +2,7 @@ package dev.marvin.app
 
 import android.Manifest
 import android.content.Intent
+import android.content.SharedPreferences
 import android.provider.Settings
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.border
@@ -328,6 +329,15 @@ class Home : ComponentActivity() {
         }
         Rule()
         Heading("Подключение")
+        val store = remember { prefs() }
+        var enabled by remember { mutableStateOf(store.getBoolean("enabled", false)) }
+        DisposableEffect(store) {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { source, field ->
+                if (field == "enabled" || field == null) enabled = source.getBoolean("enabled", false)
+            }
+            store.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { store.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
         Button(onClick = {
             val enable = !prefs().getBoolean("enabled", false)
             prefs().edit().putBoolean("enabled", enable).apply()
@@ -335,7 +345,7 @@ class Home : ComponentActivity() {
                 stopService(connection)
                 live.value = Live("Связь остановлена")
             }
-        }) { Text(if (prefs().getBoolean("enabled", false)) "Остановить связь" else "Возобновить связь") }
+        }) { Text(if (enabled) "Остановить связь" else "Возобновить связь") }
         TextButton(onClick = { expanded = true }) { Text("Забыть подключение", color = MaterialTheme.colorScheme.error) }
         if (expanded) AlertDialog(onDismissRequest = { expanded = false },
             title = { Text("Удалить ключ на этом устройстве?") },

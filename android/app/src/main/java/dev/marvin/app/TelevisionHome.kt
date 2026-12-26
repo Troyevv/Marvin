@@ -17,6 +17,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -73,7 +76,9 @@ internal fun TelevisionHome(amber: Boolean, state: Live, settings: @Composable (
     val peers = listOf(state.server()) + state.peers.filter { it.shared }
     val index = peers.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
     val current = peers[index]
+    val input = LocalInputModeManager.current
     val first = remember { FocusRequester() }
+    val cards = remember(peers.map { it.id }) { List(peers.size) { FocusRequester() } }
     val settingsButton = remember { FocusRequester() }
     BackHandler(enabled = setup) { setup = false }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -99,7 +104,16 @@ internal fun TelevisionHome(amber: Boolean, state: Live, settings: @Composable (
             }
             LaunchedEffect(Unit) { first.requestFocus() }
         } else {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || detail != null) return@onPreviewKeyEvent false
+                val next = when (event.key) {
+                    Key.DirectionRight -> (index + 1).coerceAtMost(peers.lastIndex)
+                    Key.DirectionLeft -> (index - 1).coerceAtLeast(0)
+                    else -> return@onPreviewKeyEvent false
+                }
+                cards[next].requestFocus()
+                true
+            }) {
                 val gutter = maxWidth * .05f
                 val short = maxHeight < 610.dp
                 val bannerHeight = if (short) 178.dp else 238.dp
@@ -114,7 +128,7 @@ internal fun TelevisionHome(amber: Boolean, state: Live, settings: @Composable (
                             Spacer(Modifier.weight(1f))
                             var focused by remember { mutableStateOf(false) }
                             OutlinedButton(onClick = { setup = true }, modifier = Modifier.focusRequester(settingsButton)
-                                .onFocusChanged { focused = it.isFocused },
+                                .focusProperties { down = cards[index] }.onFocusChanged { focused = it.isFocused },
                                 border = BorderStroke(if (focused) 3.dp else 1.dp, c.primary),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     containerColor = if (focused) c.primary else c.background,
@@ -139,7 +153,7 @@ internal fun TelevisionHome(amber: Boolean, state: Live, settings: @Composable (
                         peers.forEachIndexed { i, peer ->
                             key(peer.id) {
                                 SharedCard(peer, i == index, Modifier.width(cardWidth)
-                                    .then(if (i == index) Modifier.focusRequester(first) else Modifier)
+                                    .focusRequester(cards[i])
                                     .focusProperties { up = settingsButton },
                                     { selectedId = peer.id }, { selectedId = peer.id; detail = peer.id })
                             }
@@ -151,9 +165,12 @@ internal fun TelevisionHome(amber: Boolean, state: Live, settings: @Composable (
                         Text("←  →   Выбрать устройство       OK   Подробнее", color = c.onSurfaceVariant, fontSize = 17.sp)
                     }
                 }
-                LaunchedEffect(Unit) { first.requestFocus() }
+                LaunchedEffect(Unit) {
+                    input.requestInputMode(InputMode.Keyboard)
+                    cards[index].requestFocus()
+                }
                 LaunchedEffect(selectedId, current.id) {
-                    if (current.id != selectedId) { selectedId = current.id; first.requestFocus() }
+                    if (current.id != selectedId) { selectedId = current.id; cards[index].requestFocus() }
                 }
             }
         }

@@ -109,18 +109,20 @@ def check_tablet():
     # The same explicitly selected peer must survive the transition into a compact window.
     find("text", "За 7 дней", exact=True, package=APP)
     tap(find("text", "Готово", exact=True, package=APP))
+    find("text", "Мой дом", exact=True, package=APP)
 
 
 def record_dot():
     # The lab shows only synthetic data. Older virtual GPUs may lack a video encoder.
     adb("shell", "dumpsys", "gfxinfo", APP, "reset")
+    time.sleep(4)
+    report = adb("shell", "dumpsys", "gfxinfo", APP)
     clip = "/sdcard/Movies/animated-dot.mp4"
     try:
         adb("shell", "screenrecord", "--size", "720x1560", "--time-limit", "7", clip)
         adb("pull", clip, "animated-dot.mp4")
     except subprocess.CalledProcessError:
         print("Video encoder unavailable, see the mandatory motion and reduced-motion checks.")
-    report = adb("shell", "dumpsys", "gfxinfo", APP)
     print("Dot frame statistics", [line for line in report.splitlines()
                                    if "frames rendered" in line or "Janky frames" in line or "percentile:" in line][:7])
 
@@ -556,6 +558,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await asyncio.to_thread(check_tablet)
         await asyncio.to_thread(adb, "shell", "wm", "size", "900x1980")
         try:
+            await asyncio.to_thread(lambda: find("text", "Мой дом", exact=True, package=APP))
             await snapshot("covas-narrow")
         finally:
             await asyncio.to_thread(adb, "shell", "wm", "size", "reset")
@@ -1362,6 +1365,8 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(.6)
         await asyncio.to_thread(adb, "shell", "input", "swipe", "590", "1670", "590", "600", "380")
         await click("Остановить связь")
+        await asyncio.sleep(.8)
+        await asyncio.to_thread(adb, "shell", "input", "swipe", "590", "1670", "590", "600", "380")
         await asyncio.to_thread(lambda: find("text", "Возобновить связь", exact=True, package=APP))
         installed = await asyncio.to_thread(adb, "install", "-r", "android/app/build/outputs/apk/home/app-home.apk")
         self.assertIn("Success", installed)

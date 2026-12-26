@@ -31,7 +31,8 @@ internal fun DotHorizon(amber: Boolean, modifier: Modifier, pressed: Boolean = f
     val violet = if (amber) Color(0xffed865d) else Color(0xff958bff)
     val shade = if (amber) Color(0xff713b36) else Color(0xff344686)
     val face = if (amber) Color(0xff321d20) else Color(0xff101b39)
-    Box(modifier.clipToBounds().onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
+    Box(modifier.clipToBounds().onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }) {
+        Spacer(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithCache {
             val w = size.width
             val h = size.height
@@ -63,7 +64,7 @@ internal fun DotHorizon(amber: Boolean, modifier: Modifier, pressed: Boolean = f
                         style = Stroke(if (i % 12 == 0) r * .021f else r * .012f))
                 }
             }
-        }) {
+        })
         // Keep the star field and paths outside the animated layer, including on 4K televisions.
         Spacer(Modifier.matchParentSize().graphicsLayer().drawWithCache {
             val r = min(size.width * .087f, size.height * .19f)
