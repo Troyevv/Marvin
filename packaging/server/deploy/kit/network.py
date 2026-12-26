@@ -11,6 +11,8 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).parent))
 import vpn
+import install as core
+from vpn_portal import snapshot
 from common import STATE, approved, atomic, managed, read, require, run, save, secret
 from install import CONFIG, CURRENT, PYTHON, UNITS, ctl
 
@@ -100,6 +102,9 @@ def check_conflicts():
 
 
 def install(config, interactive, parts):
+    if core.external_failover():
+        require(not read("vpn"), "Конфликт контроллеров VPN")
+        return
     cfg = read("vpn")
     if not cfg:
         check_conflicts()
@@ -154,7 +159,22 @@ def install(config, interactive, parts):
     return result
 
 
+def external_report():
+    # This profile mirrors AdGuard routes. It cannot certify the Beelink kill switch.
+    state = snapshot()
+    active = state.get("active")
+    if active not in ("amnezia", "adguard") or state.get(active) is not True:
+        active = None
+    return dict(managed_by=core.FAILOVER, primary="adguard", reserve="amnezia", active=active,
+                manual=state.get("manual"), kill_switch="unmanaged", application="limited",
+                adguard="running" if state.get("adguard") is True else "limited",
+                amnezia="running" if state.get("amnezia") is True else "limited",
+                failover="running" if active and state.get("amnezia") is True else "limited")
+
+
 def report():
+    if core.external_failover():
+        return external_report()
     state = read("channels", {})
     recent = 0 <= time.time() - state.get("time", 0) < 90
     guarded = "table inet marvin_vpn" in run("nft", "list", "tables")
