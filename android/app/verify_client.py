@@ -298,6 +298,10 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await expect(lambda: not session.files)
         await click("Обмен файлами", "content-desc")
         await expect(lambda: session.files)
+        await click("Приложения")
+        await asyncio.to_thread(lambda: find("text", "Настроить статистику", exact=True, package=APP))
+        await snapshot("marvin-apps")
+        await click("К модулям")
         await click("Датчики")
         self.assertNotIn(tool, session.tools)
         await click("Подключить")
@@ -331,6 +335,81 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             await snapshot("covas-narrow")
         finally:
             await asyncio.to_thread(adb, "shell", "wm", "size", "reset")
+
+    async def applications(self, device, profile):
+        devices = self.app.gateway.devices
+        listing = "android_list_apps"
+        info = "android_get_app_info"
+        stats = "android_get_usage_stats"
+
+        async def click(text, attribute="text"):
+            await asyncio.to_thread(lambda: tap(find(attribute, text, exact=True, package=APP)))
+
+        async def catalogue(enabled):
+            async with asyncio.timeout(30):
+                while True:
+                    session = devices.sessions.get(device)
+                    if session and session.receiver and set(session.tools) & {listing, info, stats} == enabled:
+                        return session.revision
+                    await asyncio.sleep(.2)
+
+        async def call(tool, revision, error=None, **args):
+            result = await self.route("call_device_tool", device_id=device, tool_name=tool,
+                                      expected_revision=revision, arguments={"profile_id": profile, **args})
+            self.assertEqual(result.isError, bool(error), result.structuredContent)
+            if error:
+                self.assertEqual(result.structuredContent["code"], error)
+            return result.structuredContent
+
+        await catalogue(set())
+        await click("Модули")
+        await click("Приложения")
+        await click("Список и версии", "content-desc")
+        basic = await catalogue({listing, info})
+        schema = await self.route("get_device_tool_schema", device_id=device, tool_name=info)
+        self.assertIn("package_name", schema.structuredContent["input_schema"]["required"])
+        await call(listing, basic, "permission_denied", profile_id="other")
+        await call(listing, basic, "invalid_argument", query=1)
+        await call(info, basic, "invalid_argument")
+        await call(info, basic, "source_unavailable", package_name="invisible.package")
+        apps = await call(listing, basic, query=APP)
+        marvin = next(row for row in apps["apps"] if row["package_name"] == APP)
+        self.assertNotIn("foreground_ms", marvin)
+        self.assertEqual((await call(info, basic, package_name=APP))["version_code"], marvin["version_code"])
+        self.assertEqual((await call(listing, basic, query=APP, after_package=APP))["apps"], [])
+        await click("К модулям")
+        # Only the disposable lab emulator gets the special Android access.
+        await asyncio.to_thread(adb, "shell", "appops", "set", APP, "GET_USAGE_STATS", "allow")
+        try:
+            await click("Приложения")
+            await asyncio.to_thread(lambda: find("text", "Сегодня", exact=True, package=APP))
+            await catalogue({listing, info})
+            await click("Время по приложениям", "content-desc")
+            full = await catalogue({listing, info, stats})
+            await call(stats, full, "invalid_argument", period="all")
+            await call(stats, full, "invalid_argument", hidden=True)
+            data = await call(stats, full, period="week", package_name=APP)
+            self.assertTrue(data["approximate"])
+            self.assertEqual([row["package_name"] for row in data["apps"]], [APP])
+            self.assertGreater(data["apps"][0]["foreground_ms"], 0)
+            await click("7 дней")
+            await asyncio.sleep(.8)
+            image = await asyncio.to_thread(subprocess.check_output,
+                ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15)
+            Path("covas-apps.png").write_bytes(image)
+            await click("Marvin")
+            await asyncio.to_thread(lambda: find("text", f"Сборка · {marvin['version_code']}", exact=True, package=APP))
+            await click("Готово")
+            await click("Время по приложениям", "content-desc")
+            basic = await catalogue({listing, info})
+            await call(stats, full, "stale_revision")
+            self.assertEqual((await call(info, basic, package_name=APP))["package_name"], APP)
+            await click("Время по приложениям", "content-desc")
+            await catalogue({listing, info, stats})
+            await click("К модулям")
+        finally:
+            await asyncio.to_thread(adb, "shell", "appops", "set", APP, "GET_USAGE_STATS", "default")
+        await catalogue({listing, info})
 
     async def test_real_android(self):
         self.rows[1] = self.rows[1].model_copy(update={"label": "Ноутбук"})
@@ -452,7 +531,9 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         status = await read("marvin_get_status", old)
         self.assertEqual(status["device_id"], row.device_id)
         self.assertEqual(len(devices.enrolled()), 1)
+        await self.applications(row.device_id, profile)
         await self.inbox(row.device_id, profile, after_update=True)
+        self.assertNotIn("android_list_apps", devices.sessions[row.device_id].tools)
         await asyncio.to_thread(adb, "shell", "am", "force-stop", APP)
 
 

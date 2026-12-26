@@ -270,20 +270,28 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, openReplies
     val profile = state.peers.firstOrNull { it.self }?.owner ?: prefs.getString("label", "М").orEmpty()
     val c = MaterialTheme.colorScheme
     var selectedPc by rememberSaveable { mutableStateOf<String?>(null) }
+    var apps by rememberSaveable { mutableStateOf(false) }
     var reading by rememberSaveable { mutableStateOf(false) }
     val inbox by Inbox.state.collectAsState()
     LaunchedEffect(openReplies) {
         if (openReplies) {
+            apps = false
             reading = false
             page = 3
             opened()
         }
     }
-    BackHandler(enabled = page != 0 || reading) { if (reading) reading = false else page = 0 }
+    BackHandler(enabled = page != 0 || reading) {
+        if (reading) reading = false else if (apps) apps = false else page = 0
+    }
     Column(Modifier.widthIn(max = 1024.dp).fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f)) {
             val wide = maxWidth >= 740.dp
-            if (reading) {
+            if (apps) {
+                key(state.inboxKey) {
+                    AppScreen(state.inboxKey, generation, wide) { apps = false }
+                }
+            } else if (reading) {
                 key(state.briefing.profile, state.briefing.revision) {
                     BriefingReader(state, profile, wide, amber) { reading = false }
                 }
@@ -303,7 +311,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, openReplies
                                 UpdatePanel(full = false)
                                 DeviceList(state, profile, wide) { selectedPc = it; page = 2 }
                             }
-                            1 -> Modules(generation, filesOn) { enabled ->
+                            1 -> Modules(generation, filesOn, { apps = true }) { enabled ->
                                 filesOn = enabled
                                 prefs.edit().putBoolean(FILES, enabled).apply()
                                 if (!enabled) state.files?.close()
@@ -339,7 +347,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, openReplies
             tabs.forEachIndexed { index, (title, icon) ->
                 val selected = index == page && !reading
                 val ink = if (selected) c.primary else c.onSurfaceVariant
-                Column(Modifier.weight(1f).selectable(selected, role = Role.Tab, onClick = { reading = false; page = index })
+                Column(Modifier.weight(1f).selectable(selected, role = Role.Tab, onClick = { reading = false; apps = false; page = index })
                     .padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box {
                         Icon(painterResource(icon), null, Modifier.size(25.dp), tint = ink)
