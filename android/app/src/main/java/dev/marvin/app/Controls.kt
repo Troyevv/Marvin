@@ -43,7 +43,7 @@ internal object Controls {
     fun available(context: Context, key: String): Map<String, String> {
         val s = state.value
         if (!s.enabled || s.key != key || key.isEmpty() || Inbox.state.value.scope != key) return emptyMap()
-        val lab = if (ScreenLab.connected(key)) ScreenLab.descriptions else emptyMap()
+        val lab = ScreenLab.offered(key)
         return lab + descriptions.filterKeys { tool ->
             when (tool) {
                 LAUNCH -> AppTools.sharing(context, key)
@@ -264,6 +264,22 @@ internal object Controls {
         "status" to result.status, "reason" to result.reason, "actual_percent" to (result.actual ?: JSONObject.NULL),
         "ringing" to (plan.tool == FIND && Finder.current.value == plan.id),
         "remaining_seconds" to if (waiting) ((until - SystemClock.elapsedRealtime()).coerceAtLeast(0) / 1000) else 0)
+
+    @Synchronized fun priorStep(key: String, plan: ControlPlan): JSONObject? {
+        val s = state.value
+        if (!s.enabled || s.key != key || key.isEmpty()) throw AppRequestError("permission_denied")
+        val existing = s.recent.find { it.plan.id == plan.id } ?: return null
+        if (existing.plan != plan) invalid()
+        return existing.receipt()
+    }
+
+    @Synchronized fun recordStep(key: String, plan: ControlPlan, result: ControlResult): JSONObject {
+        val s = state.value
+        priorStep(key, plan)?.let { return it }
+        val step = Command(plan, 0, result)
+        state.value = s.copy(recent = listOf(step) + s.recent.take(49))
+        return step.receipt()
+    }
 
     @Synchronized fun handle(context: Context, key: String, name: String, args: JSONObject): JSONObject {
         if (name !in available(context, key) || args.opt("profile_id") != key.split('/')[1])

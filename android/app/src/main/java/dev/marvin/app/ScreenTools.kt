@@ -9,7 +9,7 @@ internal interface ScreenTools {
     fun ready(context: Context, key: String) = false
     fun open(context: Context, key: String) = Unit
     fun close() = Unit
-    fun connected(key: String) = false
+    fun offered(key: String): Map<String, String> = emptyMap()
     fun definition(name: String): JSONObject = throw AppRequestError("permission_denied")
     fun handle(key: String, name: String, args: JSONObject): JSONObject = throw AppRequestError("permission_denied")
 }
