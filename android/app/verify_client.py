@@ -52,16 +52,14 @@ def check_camera():
 
 def cancel_saved_invite(folder, url, pin):
     import segno
-    from xml.etree import ElementTree
 
     # Private to this disposable emulator. Never upload the live test invitation.
     image = folder / "Marvin-invite.png"
     segno.make_qr(url).save(str(image), scale=8)
-    path = "/sdcard/Pictures/Marvin-invite.png"
+    path = "/sdcard/Download/Marvin-invite.png"
     adb("push", str(image), path)
     adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file://" + path)
     # The scanner broadcast can return before the image reaches MediaStore.
-    # DocumentsUI may keep the empty first query until its next launch.
     for _ in range(40):
         names = adb("shell", "content", "query", "--uri", "content://media/external/images/media",
                     "--projection", "_display_name")
@@ -71,19 +69,13 @@ def cancel_saved_invite(folder, url, pin):
     else:
         raise RuntimeError("Training invitation not indexed by Android MediaStore")
     tap(find("text", "Выбрать снимок QR-кода", exact=True, package=APP))
-    for _ in range(12):
-        adb("shell", "uiautomator", "dump", "/data/local/tmp/lab.xml")
-        root = ElementTree.fromstring(adb("exec-out", "cat", "/data/local/tmp/lab.xml"))
-        match = next((node for node in root.iter("node")
-                      if node.get("package", "").endswith(".documentsui")
-                      and any("Marvin-invite" in node.get(field, "") for field in ("text", "content-desc"))), None)
-        if match is not None:
-            tap(match)
-            break
-        time.sleep(.5)
-    else:
-        controls = sorted({(x.get("package", ""), x.get("resource-id", "")) for x in root.iter("node")})
-        raise RuntimeError(f"Training invitation unavailable in the Android document picker: {controls}")
+    # Recents can be empty even after MediaStore indexed the PNG. Open its actual folder.
+    picker = "com.android.documentsui"
+    bar = find("resource-id", ":id/toolbar", package=picker)
+    drawer = next(node for node in bar.iter("node") if node.get("class") == "android.widget.ImageButton")
+    tap(drawer)
+    tap(find("text", "Downloads", exact=True, package=picker))
+    tap(find("text", "Marvin-invite", package=picker))
     find("text", "Подключить устройство?", exact=True, package=APP)
     find("text", "10.0.2.2:8769 · " + pin[:16], package=APP)
     tap(find("text", "Отмена", exact=True, package=APP))
