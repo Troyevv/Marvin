@@ -151,18 +151,22 @@ internal object Controls {
     }
 
     @Synchronized fun session(context: Context, key: String, selected: Set<String>) {
-        if (!local(context, key) || !state.value.enabled || !available(context, key).keys.containsAll(selected)) return
+        if (!local(context, key) || !state.value.enabled || (selected.isNotEmpty() && state.value.pending != null) ||
+            !sessionActions(available(context, key).keys, state.value.finder).containsAll(selected)) return
         if (selected.isEmpty() && FIND in state.value.actions) Finder.stop(context)
         publish(context, state.value.session(selected, SystemClock.elapsedRealtime()))
     }
 
-    @Synchronized fun decide(context: Context, key: String, expected: Command, allow: Boolean, twoHours: Boolean) {
+    @Synchronized fun decide(context: Context, key: String, expected: Command, allow: Boolean, selected: Set<String>) {
         val now = SystemClock.elapsedRealtime()
         var s = state.value.expire(now)
         if (!local(context, key) || s.pending != expected || expected.result.status == APPROVED) return
-        if (allow && expected.plan.tool !in available(context, key)) return
-        if (allow && twoHours && s.actions.isEmpty() && !expected.delegated) {
-            s = s.session(setOf(expected.plan.tool), now)
+        val available = available(context, key).keys
+        if (allow && expected.plan.tool !in available) return
+        if (allow && selected.isNotEmpty()) {
+            if (expected.delegated || expected.plan.tool !in selected ||
+                !sessionActions(available, s.finder).containsAll(selected)) return
+            s = s.session(selected, now)
             s = s.copy(recent = s.recent.map { if (it == expected) it.copy(delegated = true) else it })
         }
         publish(context, s.finish(requireNotNull(s.pending), ControlResult(if (allow) APPROVED else "denied")))

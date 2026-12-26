@@ -60,15 +60,32 @@ private fun Choice(label: String, value: Boolean, change: (Boolean) -> Unit) {
 }
 
 @Composable
+private fun AllActions(actions: Set<String>, start: () -> Unit) {
+    if (actions.isEmpty()) return
+    Text("Для всех чатов через Marvin Server на 2 часа. " +
+        actions.joinToString(" · ") { controlLabels.getValue(it) },
+        style = MaterialTheme.typography.bodySmall)
+    if (BRIGHTNESS in actions) Text("Процент яркости отключит автояркость.",
+        style = MaterialTheme.typography.bodySmall)
+    if (actions.any { it in foregroundTools }) Text("Для запуска из фона откройте Marvin.",
+        style = MaterialTheme.typography.bodySmall)
+    Button(onClick = start, modifier = Modifier.fillMaxWidth()) { Text("Разрешить всё на 2 часа") }
+}
+
+@Composable
 internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
     val s by Controls.state.collectAsState()
     val ready = key.isNotEmpty() && key == s.key
+    if (!show && s.pending == null) return
+    val available = Controls.available(context, key).keys
+    val all = sessionActions(available, s.finder)
     val pending = s.pending
     if (ready && pending != null && pending.result.status != APPROVED) {
         var twoHours by remember(pending) { mutableStateOf(false) }
-        fun answer(yes: Boolean) = Controls.decide(context, key, pending, yes, twoHours)
+        fun answer(yes: Boolean) = Controls.decide(context, key, pending, yes,
+            if (yes && twoHours) setOf(pending.plan.tool) else emptySet())
         val launch = pending.plan.tool == LAUNCH
         AlertDialog(onDismissRequest = { answer(false) }, title = { Heading("Запрос ChatGPT") },
             text = {
@@ -78,20 +95,24 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                     if (pending.plan.label.isNotEmpty()) Text("Название · " + pending.plan.label)
                     when (pending.plan.tool) {
                         BRIGHTNESS -> if (pending.plan.target != "auto") Text("Автояркость выключится. Для возврата попросите включить её снова.")
-                        FIND -> Text("Прозвучит мелодия будильника с текущей громкостью. Геолокация не используется.")
+                        FIND -> Text("Звук будильника на 30 секунд без геолокации.")
                         ALARM -> Text("Ближайшее указанное время по часам устройства.")
                         TIMER -> Text("Отсчёт начнётся после передачи в «Часы».")
                     }
                     Text("Осталось " + remaining(pending.until), color = c.onSurfaceVariant)
                     if (!pending.delegated && s.actions.isEmpty()) {
                         Rule()
-                        Choice("Разрешить на 2 часа", twoHours) { twoHours = it }
+                        Choice("Только это действие на 2 часа", twoHours) { twoHours = it }
                         if (twoHours) {
                             Text("Все чаты через Marvin Server получат доступ к действию «" +
                                 controlLabels.getValue(pending.plan.tool) + "» без подтверждения.")
                             if (pending.plan.tool == BRIGHTNESS) Text("Установка процента отключает автояркость.")
                         }
                     } else if (pending.delegated) Text("Для выполнения нужен разблокированный экран и открытый Marvin.")
+                    if (!pending.delegated && !twoHours && pending.plan.tool in all) {
+                        Rule()
+                        AllActions(all) { Controls.decide(context, key, pending, true, all) }
+                    }
                 }
             },
             confirmButton = {
@@ -107,7 +128,6 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
         return
     }
     if (!show) return
-    val available = Controls.available(context, key).keys
     var selection by remember(key, s.enabled, s.until) { mutableStateOf(emptySet<String>()) }
     val selected = selection.intersect(available) - if (s.finder) setOf(FIND) else emptySet()
     var settingsMissing by remember { mutableStateOf(false) }
@@ -122,10 +142,17 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                     Text("Если включить, любой чат через Marvin Server сможет подать сигнал на 30 секунд даже без сессии.",
                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     Rule()
+                    if (selected.isEmpty() && !s.actions.containsAll(all)) {
+                        AllActions(all) {
+                            Controls.session(context, key, all)
+                            close()
+                        }
+                        Rule()
+                    }
+                    Text("При разрыве связи сессия завершится.", style = MaterialTheme.typography.bodySmall)
                     if (s.actions.isEmpty()) {
-                        Text("Автономно на 2 часа", color = c.primary, style = MaterialTheme.typography.titleMedium)
-                        Text("Выбранные действия доступны всем чатам через Marvin Server. При разрыве связи сессия завершится.",
-                            style = MaterialTheme.typography.bodySmall)
+                        Text("Выбрать отдельно", color = c.primary, style = MaterialTheme.typography.titleMedium)
+                        Text("На 2 часа для всех чатов через Marvin Server.", style = MaterialTheme.typography.bodySmall)
                         controlLabels.forEach { (tool, title) ->
                             if (tool in available && !(tool == FIND && s.finder)) {
                                 Choice(title, tool in selected) {
@@ -135,7 +162,6 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                                     Text("Заданный процент отключает автояркость. Её можно включить обратно через ChatGPT.")
                             }
                         }
-                        if (selected.any { it in foregroundTools }) Text("Для запуска из фона потребуется открыть Marvin.")
                         Rule()
                         if (BRIGHTNESS !in available) {
                             Text("Для яркости нужен доступ к изменению системных настроек Android.")
@@ -154,6 +180,8 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                         Text("До конца сессии · " + remaining(s.until), color = c.primary)
                         s.actions.forEach { Text(controlLabels.getValue(it)) }
                     }
+                    if (s.finder) Text("Постоянный поиск остаётся доступен после завершения сессии.",
+                        style = MaterialTheme.typography.bodySmall)
                     s.recent.firstOrNull()?.let { cmd ->
                         Rule()
                         Text("Последний запрос", color = c.primary)
