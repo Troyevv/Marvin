@@ -3,6 +3,7 @@ package dev.marvin.lab
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.pm.PackageManager
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -24,6 +25,13 @@ class Podcasts : Activity() {
     private val accent = Color.rgb(131, 215, 246)
     private val handler = Handler(Looper.getMainLooper())
     private var screen = ""
+    private var browse = false
+    private var steps = 0
+    private var detail: String? = null
+    private lateinit var scroller: ScrollView
+    private lateinit var feed: LinearLayout
+    private val episodes = listOf("Марс · Следы воды", "Луна · Обратная сторона", "Марс · Посадка ровера",
+        "Марс · Пылевые бури", "Юпитер · Спутники", "Венера · Атмосфера")
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onCreate(state: Bundle?) {
@@ -44,6 +52,8 @@ class Podcasts : Activity() {
         line("Доступ к названиям", 25)
         line("Все чаты через Marvin Server смогут прочитать видимые названия учебных выпусков. Доступ закроется через пять минут или при выходе.", 17)
         button("Показать названия") { begin() }
+        line("Можно также разрешить открыть выпуск, листать список и выйти. До 10 действий.", 16)
+        button("Разрешить просмотр выпусков") { browse = true; begin() }
         button("Отказаться") { stop() }
     }
 
@@ -79,9 +89,13 @@ class Podcasts : Activity() {
         line("Доступ открыт · до 5 минут", 18).setTextColor(accent)
         button("Остановить") { stop() }
         line("Учебные выпуски", 24)
-        listOf("Марс · Следы воды", "Луна · Обратная сторона", "Марс · Посадка ровера").forEach {
-            rows.add(line(it, 18))
+        feed = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroller = ScrollView(this).apply {
+            addView(feed)
+            setOnScrollChangeListener { _, _, _, _, _ -> refresh() }
         }
+        column.addView(scroller, -1, dp(192))
+        render()
         handler.postDelayed({ stop() }, 300000)
         val reply = Messenger(Handler(mainLooper) { request ->
             if (request.sendingUid == uid) {
@@ -89,12 +103,74 @@ class Podcasts : Activity() {
             }
             true
         })
-        runCatching { owner!!.send(Message.obtain(null, 1).apply { replyTo = reply }) }.onFailure { stop() }
+        runCatching { owner!!.send(Message.obtain(null, 1).apply { replyTo = reply; arg1 = if (browse) 1 else 0 }) }.onFailure { stop() }
+    }
+
+    private fun refresh() { screen = UUID.randomUUID().toString() }
+
+    private fun render() {
+        refresh()
+        scroller.scrollTo(0, 0)
+        rows.clear()
+        feed.removeAllViews()
+        val listing = detail == null
+        val titles = detail?.let { listOf(it) } ?: episodes
+        titles.forEach { label ->
+            val row = TextView(this).apply {
+                text = label
+                textSize = 18f
+                setTextColor(if (listing && browse) accent else Color.WHITE)
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                if (listing && browse) setOnClickListener { detail = label; render() }
+            }
+            rows.add(row)
+            feed.addView(row, -1, dp(64))
+        }
+        if (!listing) feed.addView(Button(this).apply {
+            text = "К выпускам"
+            setOnClickListener { detail = null; render() }
+        })
+    }
+
+    private fun View.visible(): Boolean {
+        val rect = Rect()
+        return isShown && width > 0 && height > 0 && getLocalVisibleRect(rect) &&
+            rect.height() == height && rect.width() == width
+    }
+
+    private fun step(args: JSONObject): String {
+        if (!browse || steps >= 10) return "access_ended"
+        if (screen != args.optString("screen_id") || feed.isLayoutRequested) return "stale_screen"
+        val element = args.optString("element_id")
+        when (args.optString("action")) {
+            "tap" -> {
+                val index = rows.indices.singleOrNull { element == "row-$it" } ?: return "unknown_element"
+                val row = rows[index]
+                if (!row.visible() || !row.isClickable || !row.performClick()) return "element_unavailable"
+            }
+            "scroll_up", "scroll_down" -> {
+                val direction = if (args.getString("action") == "scroll_up") -1 else 1
+                if (element != "list" || !scroller.visible() || !scroller.canScrollVertically(direction))
+                    return "element_unavailable"
+                scroller.scrollBy(0, scroller.height * direction)
+            }
+            "back" -> {
+                if (detail == null) return "leaving"
+                detail = null
+                render()
+            }
+            "home" -> return "leaving"
+            else -> return "unsupported"
+        }
+        steps++
+        refresh()
+        return "applied"
     }
 
     private fun respond(request: Message) {
         if (!hasWindowFocus() || isFinishing || isDestroyed || isInMultiWindowMode ||
-            SystemClock.elapsedRealtime() >= until || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            SystemClock.elapsedRealtime() >= minOf(until, request.data.getLong("expires")) ||
+            owner?.binder?.isBinderAlive != true || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             stop()
             return
         }
@@ -102,18 +178,31 @@ class Podcasts : Activity() {
         if (request.what == 3) {
             val items = JSONArray()
             rows.forEachIndexed { index, row ->
-                val rect = Rect()
-                if (row.isShown && row.getLocalVisibleRect(rect) && rect.height() == row.height) {
-                    items.put(JSONObject().put("element_id", "row-$index").put("role", "title").put("text", row.text))
+                if (row.visible()) {
+                    items.put(JSONObject().put("element_id", "row-$index").put("role", "title").put("text", row.text)
+                        .put("can_tap", row.isClickable))
                 }
             }
-            value.put("screen_id", screen).put("elements", items)
+            if (browse && scroller.visible() && detail == null)
+                items.put(JSONObject().put("element_id", "list").put("role", "list")
+                    .put("scroll_up", scroller.canScrollVertically(-1)).put("scroll_down", scroller.canScrollVertically(1)))
+            value.put("screen_id", screen).put("elements", items).put("remaining_steps", if (browse) 10 - steps else 0)
+        }
+        val action = request.data.getString("step")?.let { JSONObject(it) }
+        if (request.what == 4 && action != null) {
+            value.put("reason", step(action))
         }
         runCatching {
             request.replyTo.send(Message.obtain(null, request.what).apply {
                 data = Bundle().apply { putString("result", value.toString()) }
             })
         }.onFailure { stop() }
+        if (value.optString("reason") == "leaving") {
+            if (action?.getString("action") == "home") {
+                runCatching { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)) }
+            }
+            stop()
+        }
     }
 
     private fun stop() {
