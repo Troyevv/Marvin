@@ -32,7 +32,7 @@ jobs:
           uv export --locked --no-dev --no-emit-project --quiet -o "$RUNNER_TEMP/constraints.txt"
           uv venv --python 3.12.14 "$RUNNER_TEMP/headless"
           uv pip install --python "$RUNNER_TEMP/headless/bin/python" -c "$RUNNER_TEMP/constraints.txt" "$RUNNER_TEMP"/wheel/marvin_server-*.whl
-      - name: Boot isolated API 35 device
+      - name: Prepare isolated API 35 device
         run: |
           sudo chown "$USER" /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
@@ -42,11 +42,15 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n MarvinPhone -k 'system-images;android-35;default;x86_64' -d pixel_5
           emulator -list-avds | grep -Fx MarvinPhone
-          adb start-server
-          emulator -avd MarvinPhone -port 5582 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader -no-metrics > "$RUNNER_TEMP/boot.log" 2>&1 &
-          echo "EMU_PID=$!" >> "$GITHUB_ENV"
       - name: Build and lint
         run: "$RUNNER_TEMP/gradle-8.11.1/bin/gradle -p android :lab:assembleDebug :lab:lintDebug :app:assembleDebug :app:lintDebug :sensors:assembleDebug :sensors:lintDebug :app:assembleHome :app:lintHome :sensors:assembleHome :app:assembleDebugAndroidTest -PupdateTest --no-daemon"
+      - name: Boot API 35 with software GLES after the build
+        run: |
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          adb start-server
+          emulator -avd MarvinPhone -port 5582 -no-window -no-snapshot -no-boot-anim -no-audio -gpu software -feature -Vulkan -no-metrics > "$RUNNER_TEMP/boot.log" 2>&1 &
+          echo "EMU_PID=$!" >> "$GITHUB_ENV"
       - name: Verify real Android key and pairing response
         run: |
           timeout 240 bash -ec 'until adb -s emulator-5582 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do kill -0 "$EMU_PID"; sleep 2; done'
@@ -86,6 +90,8 @@ jobs:
       - if: failure()
         run: |
           tail -30 "$RUNNER_TEMP/boot.log" || true
+          ps -p "$EMU_PID" -o pid,etimes,comm,rss || true
+          adb devices
           timeout 10 adb -s emulator-5582 logcat -d -b crash -t 60 || true
           timeout 10 adb -s emulator-5582 logcat -d -b events -s am_anr am_crash am_kill || true
-          timeout 10 adb -s emulator-5582 dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' || true
+          timeout 10 adb -s emulator-5582 shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' || true
