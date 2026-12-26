@@ -109,7 +109,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         family = devices.store.run(household.read)
         self.assertEqual(family.group(self.rows[0])["profile_id"], profile)
         tools = [dict(name=name, read=True, grant="read", schema={}, description="Read")
-                 for name in (STATUS, "marvin_list_tasks")]
+                 for name in (STATUS, "marvin_list_tasks", "system_get_current_load")]
         args, session = await self.attach(0, tools)
         now = time.time()
         lines = [dict(kind="backup", state="running", done=3, total=5, updated=now),
@@ -117,8 +117,14 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                  dict(kind="codex", state="succeeded", done=1, updated=now-240),
                  dict(kind="verify_storage", state="interrupted", done=1, total=5, updated=now-720)]
 
-        async def click(text):
-            await asyncio.to_thread(lambda: tap(find("text", text, exact=True, package=APP)))
+        async def click(text, attribute="text"):
+            await asyncio.to_thread(lambda: tap(find(attribute, text, exact=True, package=APP)))
+
+        async def snapshot(theme):
+            await asyncio.sleep(.6)
+            data = await asyncio.to_thread(subprocess.check_output,
+                ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15)
+            Path(theme + "-alerts.png").write_bytes(data)
 
         async def online():
             sequence = 3
@@ -126,6 +132,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             while True:
                 result = await self.post(0, "poll", session, sequence, revision=args["expected_revision"],
                                          measurement_generation=family.generation, task_source=True,
+                                         measurement=dict(observed=time.time(), disk=94),
                                          task_lines=lines if wanted else None)
                 wanted = result.raise_for_status().json().get("tasks_requested", False)
                 sequence += 1
@@ -136,6 +143,13 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         stop = asyncio.Event()
         async with asyncio.TaskGroup() as group:
             group.create_task(online())
+            await asyncio.to_thread(adb, "shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+            await click("События дома", "content-desc")
+            await click("Устройства", "content-desc")
+            await click("Задачи ПК", "content-desc")
+            await asyncio.to_thread(lambda: find("text", "Занято на диске · 94%", exact=True, package=APP))
+            await snapshot("marvin")
+            await click("Готово")
             for theme in ("MARVIN", "COVAS"):
                 if theme == "COVAS":
                     await click("Настройки")
@@ -145,6 +159,21 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                 screen = await asyncio.to_thread(subprocess.check_output,
                     ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15)
                 Path(theme.lower() + "-tasks.png").write_bytes(screen)
+            await click("Обзор")
+            lines[0].update(state="succeeded", updated=time.time(), done=5)
+            async with asyncio.timeout(35):
+                while True:
+                    notices = await asyncio.to_thread(adb, "shell", "dumpsys", "notification", "--noredact")
+                    if "Откройте Marvin, чтобы посмотреть изменения" in notices:
+                        break
+                    await asyncio.sleep(1)
+            await click("События дома", "content-desc")
+            await asyncio.to_thread(lambda: find("text", "Резервная копия · Готово", exact=True, package=APP))
+            await snapshot("covas")
+            await click("Очистить")
+            await asyncio.to_thread(lambda: find("text", "Новых событий нет", exact=True, package=APP))
+            await click("Готово")
+            await click("Задачи")
             stop.set()
         await asyncio.to_thread(lambda: find("text", "Компьютер не в сети", package=APP))
         await click("Настройки")

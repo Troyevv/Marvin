@@ -109,7 +109,7 @@ internal class Channel(private val context: Context) {
         if (session.isNotEmpty()) frame.put("session", session)
         if (action == "check" || changed) frame.put("tools", tools).put("revision", revision)
         if (action == "poll") frame.put("revision", revision).put("known_catalogues", known)
-        if (action == "poll" && supportsTasks && taskScreenOpen) frame.put("task_reader", true)
+        if (action == "poll" && supportsTasks && (taskScreenOpen || HomeAlerts.readsJobs(binding))) frame.put("task_reader", true)
         if (action == "poll" && briefing.supported) {
             frame.put("briefing_reader", true)
             briefing.revision?.let { frame.put("known_briefing", it) }
@@ -267,6 +267,7 @@ internal class Channel(private val context: Context) {
                     supportsInbox = false
                 }
             }
+            HomeAlerts.bind(context, binding)
             val call = reply.optJSONObject("call")
             if (call != null) {
                 exchange("reply", respond(call))
@@ -299,8 +300,9 @@ internal class Channel(private val context: Context) {
                 Peer(row.getString("label"), owner, row.getBoolean("online"), peer == device, peer, row.optBoolean("files"),
                     row.optString("kind"), if (row.isNull("tools")) null else row.getInt("tools"),
                     metrics.optJSONObject(peer), if (mine != null && mine == row.optString("profile_id") &&
-                        row.optString("kind") == "windows") pcTasks(row, supportsTasks) else null)
+                        row.optString("kind") == "windows") pcTasks(row, supportsTasks, HomeAlerts.readsJobs(binding)) else null)
             }
+            HomeAlerts.receive(context, binding, peers, metrics.optJSONObject(target.server))
             update(peers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"),
                 metrics.optJSONObject(target.server), briefing, binding, supportsInbox)
         }

@@ -29,7 +29,7 @@ import java.util.Locale
 
 internal data class PcTasks(val status: String, val until: Long = 0, val rows: List<TaskRow> = emptyList())
 internal data class TaskRow(val title: String, val state: String, val time: String, val progress: String,
-                            val fraction: Float?) {
+                            val fraction: Float?, val updated: Double) {
     val active get() = state == "running" || state == "queued"
 }
 
@@ -41,10 +41,10 @@ private val states = mapOf("running" to "В работе", "queued" to "В оч�
     "failed" to "Ошибка", "cancelled" to "Отменено", "interrupted" to "Прервано")
 private val stamp = DateTimeFormatter.ofPattern("d MMM · HH:mm", Locale.forLanguageTag("ru"))
 
-internal fun pcTasks(device: JSONObject, supported: Boolean): PcTasks {
+internal fun pcTasks(device: JSONObject, supported: Boolean, watching: Boolean): PcTasks {
     if (!device.optBoolean("online")) return PcTasks("offline")
     if (!supported) return PcTasks("server")
-    if (!taskScreenOpen) return PcTasks("waiting")
+    if (!taskScreenOpen && !watching) return PcTasks("waiting")
     val status = device.optString("task_status", "waiting")
     if (status != "ready") return PcTasks(status)
     val lines = device.optJSONArray("task_lines") ?: return PcTasks("waiting")
@@ -66,7 +66,7 @@ internal fun pcTasks(device: JSONObject, supported: Boolean): PcTasks {
         }
         val at = Instant.ofEpochSecond(item.getDouble("updated").toLong()).atZone(ZoneId.systemDefault())
         TaskRow(titles[kind] ?: "Фоновая задача", item.getString("state"), stamp.format(at), progress,
-            if (total > 0 && done <= total) done.toFloat() / total else null)
+            if (total > 0 && done <= total) done.toFloat() / total else null, item.getDouble("updated"))
     }
     return PcTasks(status, expiry, rows)
 }

@@ -41,16 +41,16 @@ class Home : ComponentActivity() {
     private var offer by mutableStateOf<Offer?>(null)
     private var generation by mutableIntStateOf(0)
     private var expanded by mutableStateOf(false)
-    private var openReplies by mutableStateOf(false)
+    private var destination by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == OPEN_REPLIES) openReplies = true
+        destination = intent.action
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        openReplies = savedInstanceState == null && intent.action == OPEN_REPLIES
+        if (savedInstanceState == null) destination = intent.action
         paired = prefs().contains("device")
         if (paired) resumeLink()
         setContent {
@@ -75,7 +75,7 @@ class Home : ComponentActivity() {
                             LaunchedEffect(state.online) {
                                 if (state.online && !isFinishing && !isDestroyed) guide.offer()
                             }
-                            Dashboard(amber, state, generation, openReplies, { openReplies = false }) {
+                            Dashboard(amber, state, generation, destination, { destination = null }) {
                                 Text("Оформление", style = MaterialTheme.typography.titleLarge)
                                 OutlinedButton(onClick = toggle) {
                                     Text(if (amber) "Сменить на MARVIN" else "Сменить на COVAS")
