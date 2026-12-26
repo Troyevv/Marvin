@@ -804,6 +804,15 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
 
         async def lab_click(label):
             await asyncio.to_thread(lambda: tap(find("text", label, exact=True)))
+            # The request notification can also open Marvin. Check which activity
+            # received the tap before inspecting a protected preview.
+            for _ in range(20):
+                tasks = await asyncio.to_thread(adb, "shell", "dumpsys", "activity", "activities")
+                foreground = [line for line in tasks.splitlines() if "resumedactivity" in line.lower()]
+                if any(APP + "/dev.marvin.app.SelectedText" in line for line in foreground):
+                    return
+                await asyncio.sleep(.2)
+            self.fail(f"Expected SelectedText after {label}. Resumed activities: {foreground}")
 
         original = await call(request, "share-01", kind="text")
         self.assertEqual(original["status"], "awaiting_approval")
@@ -815,6 +824,8 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("text", await call(collect, "share-01", collection_token=token))
         await asyncio.to_thread(adb, "shell", "am", "start", "-W", "-n", "dev.marvin.lab/.TextEditor")
         await lab_click("Передать фрагмент")
+        await asyncio.to_thread(lambda: find("text", "Сверьте код в чате · " + original["check_code"],
+                                             exact=True, package=APP))
         await asyncio.to_thread(lambda: find("text", "Марс", exact=True, package=APP))
         await click("Передать один раз")
         await asyncio.to_thread(lambda: find("text", "Отмена", exact=True))

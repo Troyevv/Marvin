@@ -15,7 +15,9 @@ class TextEditor : Activity() {
         super.onCreate(savedInstanceState)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 180, 48, 48)
+            // Keep the synthetic controls clear of the command's heads-up notification.
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(48, 48, 48, 48)
         }
         fun button(label: String, send: Boolean = false, readOnly: Boolean = true) {
             column.addView(Button(this).apply {
