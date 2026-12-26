@@ -17,7 +17,7 @@ import javax.crypto.spec.SecretKeySpec
 
 internal data class Peer(val name: String, val owner: String, val online: Boolean, val self: Boolean,
                          val id: String, val files: Boolean, val kind: String, val toolCount: Int?,
-                         val metrics: JSONObject? = null, val tasks: PcTasks? = null)
+                         val metrics: JSONObject? = null, val tasks: PcTasks? = null, val shared: Boolean = false)
 
 internal class Channel(private val context: Context) {
     private val prefs = context.prefs()
@@ -256,9 +256,10 @@ internal class Channel(private val context: Context) {
     fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState, String, Boolean) -> Unit) {
         val hello = exchange("open")
         check(hello.getBoolean("addressed"))
-        briefing = ReaderState(supported = hello.optInt("profile_briefing") == 1)
-        supportsInbox = hello.optInt("profile_inbox") == 1
-        supportsTasks = hello.optInt("profile_tasks") == 1
+        val personal = !context.television
+        briefing = ReaderState(supported = personal && hello.optInt("profile_briefing") == 1)
+        supportsInbox = personal && hello.optInt("profile_inbox") == 1
+        supportsTasks = personal && hello.optInt("profile_tasks") == 1
         measurements = hello.optInt("measurements") == 1
         val supportsFiles = hello.optInt("file_transfer") == 1
         catalogue()
@@ -313,10 +314,12 @@ internal class Channel(private val context: Context) {
                 Peer(row.getString("label"), owner, row.getBoolean("online"), peer == device, peer, row.optBoolean("files"),
                     row.optString("kind"), if (row.isNull("tools")) null else row.getInt("tools"),
                     metrics.optJSONObject(peer), if (mine != null && mine == row.optString("profile_id") &&
-                        row.optString("kind") == "windows") pcTasks(row, supportsTasks, HomeAlerts.readsJobs(binding)) else null)
+                        row.optString("kind") == "windows") pcTasks(row, supportsTasks, HomeAlerts.readsJobs(binding)) else null,
+                    shared = row.optBoolean("shared"))
             }
-            HomeAlerts.receive(context, binding, peers, metrics.optJSONObject(target.server))
-            update(peers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"),
+            val visiblePeers = if (personal) peers else peers.filter { it.shared }
+            if (personal) HomeAlerts.receive(context, binding, visiblePeers, metrics.optJSONObject(target.server))
+            update(visiblePeers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"),
                 metrics.optJSONObject(target.server), briefing, binding, supportsInbox)
         }
         exchange("close")

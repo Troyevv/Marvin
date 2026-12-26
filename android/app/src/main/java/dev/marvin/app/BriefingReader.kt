@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,13 +107,8 @@ internal fun BriefingReader(state: Live, profile: String, wide: Boolean, amber: 
             contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
                 Box(Modifier.fillMaxWidth()) {
-                    Image(painterResource(R.drawable.dot_horizon), null,
-                        Modifier.align(Alignment.CenterEnd).widthIn(max = 400.dp).fillMaxWidth().height(126.dp),
-                        contentScale = ContentScale.FillWidth, colorFilter = dotTint(amber))
-                    Spacer(Modifier.matchParentSize().background(Brush.verticalGradient(
-                        0f to c.background, .23f to Color.Transparent, .76f to Color.Transparent, 1f to c.background))
-                        .background(Brush.horizontalGradient(0f to c.background, .5f to c.background.copy(.87f),
-                            .74f to Color.Transparent, .93f to Color.Transparent, 1f to c.background)))
+                    DotHorizon(amber, Modifier.align(Alignment.CenterEnd).widthIn(max = 480.dp)
+                        .fillMaxWidth().height(132.dp))
                     Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(.7f).padding(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (current.profile != null) Text(profile, color = c.primary, fontWeight = FontWeight.SemiBold,

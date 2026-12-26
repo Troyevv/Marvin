@@ -40,8 +40,15 @@ internal fun MarvinTheme(amber: Boolean, content: @Composable () -> Unit) {
     val background = if (amber) Color(0xff110e0c) else Color(0xff0c131d)
     val card = if (amber) Color(0xff281f18) else Color(0xff172332)
     val ink = if (amber) Color(0xfffff1df) else Color(0xffedf5ff)
+    val panel = if (amber) Color(0xff1e1712) else Color(0xff111e2c)
+    val border = if (amber) Color(0xff6d5440) else Color(0xff455e78)
     MaterialTheme(colorScheme = darkColorScheme(primary = accent, onPrimary = background,
-        background = background, surfaceContainerHigh = card,
+        background = background, surfaceContainerHigh = card, surfaceContainerHighest = card,
+        surfaceContainer = panel, surfaceContainerLow = panel, surfaceContainerLowest = background,
+        surfaceBright = card, surfaceDim = background, surfaceTint = accent, outline = border,
+        outlineVariant = border.copy(.56f), primaryContainer = card, onPrimaryContainer = accent,
+        secondary = accent, onSecondary = background, secondaryContainer = card, onSecondaryContainer = ink,
+        tertiary = accent, onTertiary = background, inversePrimary = background,
         surface = background, onSurface = ink, onBackground = ink, surfaceVariant = card,
         onSurfaceVariant = if (amber) Color(0xffd9c6b3) else Color(0xffbfd1e2)), content = content)
 }
@@ -83,16 +90,18 @@ class Home : ComponentActivity() {
                         if (paired) {
                             val state by live.collectAsState()
                             LaunchedEffect(state.online) {
-                                if (state.online && !isFinishing && !isDestroyed) guide.offer()
+                                if (!television && state.online && !isFinishing && !isDestroyed) guide.offer()
                             }
-                            Dashboard(amber, state, generation, destination, { destination = null }) {
-                                Text("Оформление", style = MaterialTheme.typography.titleLarge)
+                            val settings = @Composable {
+                                Heading("Оформление")
                                 OutlinedButton(onClick = toggle) {
                                     Text(if (amber) "Сменить на MARVIN" else "Сменить на COVAS")
                                 }
                                 UpdatePanel(full = true)
                                 Settings()
                             }
+                            if (television) TelevisionHome(amber, state, settings)
+                            else Dashboard(amber, state, generation, destination, { destination = null }, settings)
                         } else {
                             Column(Modifier.widthIn(max = 610.dp).fillMaxWidth()
                                 .verticalScroll(rememberScrollState()).imePadding().padding(20.dp),
@@ -159,7 +168,8 @@ class Home : ComponentActivity() {
             } catch (_: javax.net.ssl.SSLHandshakeException) {
                 "Сертификат сервера не прошёл проверку. Получите приглашение у владельца."
             } catch (_: java.net.SocketTimeoutException) {
-                "Не удалось найти сервер. Попробуйте ссылку из приглашения."
+                if (television) "Проверьте домашнюю сеть и приглашение, затем повторите поиск."
+                else "Не удалось найти сервер. Попробуйте ссылку из приглашения."
             } catch (_: Exception) {
                 "Проверьте имя устройства, домашнюю сеть и приглашение."
             }
@@ -173,14 +183,14 @@ class Home : ComponentActivity() {
     }
 
     private fun join(invite: Offer, name: String, code: String) {
-        val kind = if (resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
+        val kind = if (television) "tv" else if (resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
         invite.pair(this, name.trim(), code, kind)
         prefs().edit().putBoolean("enabled", true).apply()
     }
 
     @Composable
     private fun Pairing() {
-        var name by remember { mutableStateOf(Build.MODEL.take(48)) }
+        var name by remember { mutableStateOf(if (television) "Телевизор" else Build.MODEL.take(48)) }
         var link by remember { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
         var scanned by remember { mutableStateOf<Pair<Offer, String>?>(null) }
@@ -204,12 +214,14 @@ class Home : ComponentActivity() {
                 }
             }
         }
-        Text("Подключить устройство", style = MaterialTheme.typography.headlineMedium)
+        Heading(if (television) "Подключить телевизор" else "Подключить устройство")
+        if (television) Text("Выберите общее устройство на сервере и подготовьте код из 6 цифр.",
+            color = MaterialTheme.colorScheme.primary)
         Text("Создайте приглашение на своём Marvin Server. Подключайтесь только к знакомому серверу. Он сможет читать сведения об устройстве, заряде, памяти, хранилище и типе сети.")
         OutlinedTextField(name, { name = it.take(48) }, Modifier.fillMaxWidth(), enabled = !busy,
             label = { Text("Имя устройства") }, singleLine = true)
         val ready = !busy && name.isNotBlank()
-        Card(Modifier.fillMaxWidth()) {
+        if (!television) Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Приглашение", style = MaterialTheme.typography.titleLarge)
                 Button(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = {
@@ -304,13 +316,18 @@ class Home : ComponentActivity() {
 
     @Composable
     private fun Settings() {
-        Text("Работа в фоне", style = MaterialTheme.typography.titleLarge)
-        Text(battery)
-        OutlinedButton(onClick = { guide.show() }) { Text("Настроить работу в фоне") }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-            TextButton(onClick = { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Показывать состояние в уведомлениях") }
+        if (!television) {
+            Rule()
+            Heading("Работа в фоне")
+            Text(battery)
+            OutlinedButton(onClick = { guide.show() }) { Text("Настроить работу в фоне") }
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+                TextButton(onClick = { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Показывать состояние в уведомлениях") }
+            }
         }
+        Rule()
+        Heading("Подключение")
         Button(onClick = {
             val enable = !prefs().getBoolean("enabled", false)
             prefs().edit().putBoolean("enabled", enable).apply()
@@ -319,7 +336,7 @@ class Home : ComponentActivity() {
                 live.value = Live("Связь остановлена")
             }
         }) { Text(if (prefs().getBoolean("enabled", false)) "Остановить связь" else "Возобновить связь") }
-        TextButton(onClick = { expanded = true }) { Text("Забыть подключение") }
+        TextButton(onClick = { expanded = true }) { Text("Забыть подключение", color = MaterialTheme.colorScheme.error) }
         if (expanded) AlertDialog(onDismissRequest = { expanded = false },
             title = { Text("Удалить ключ на этом устройстве?") },
             text = { Text("История ответов на устройстве удалится. Для повторного подключения понадобится приглашение. Удалите прежнюю запись и на сервере.") },

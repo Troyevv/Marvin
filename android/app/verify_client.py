@@ -3,6 +3,7 @@ import asyncio
 import time
 import base64
 import hashlib
+from contextlib import contextmanager
 from ipaddress import IPv4Interface, IPv4Address
 from pathlib import Path
 import socket
@@ -21,6 +22,74 @@ APP = "dev.marvin.app.debug"
 
 def open_app():
     adb("shell", "am", "start", "-W", "-n", APP + "/dev.marvin.app.Home")
+
+
+@contextmanager
+def landscape(height):
+    # Only the disposable lab phone. Reset geometry before QR, keyboard and gesture tests.
+    try:
+        adb("shell", "wm", "size", f"{height}x1920")
+        adb("shell", "wm", "density", "240")
+        adb("shell", "wm", "user-rotation", "lock", "1")
+        time.sleep(2)
+        yield
+    finally:
+        adb("shell", "wm", "user-rotation", "lock", "0")
+        adb("shell", "wm", "size", "reset")
+        adb("shell", "wm", "density", "reset")
+        adb("shell", "wm", "user-rotation", "free")
+        time.sleep(2)
+
+
+def check_tv():
+    original = adb("shell", "settings", "get", "global", "animator_duration_scale").strip()
+    try:
+        with landscape(1080):
+            for mode, scale, name in (("animated", "1", "marvin"), ("reduced", "0", "covas")):
+                adb("shell", "settings", "put", "global", "animator_duration_scale", scale)
+                result = adb("shell", "am", "instrument", "-w", "-e", "displayTest", mode,
+                             APP + ".test/dev.marvin.app.UpdateTest")
+                for suffix in ("", "-focus", "-next"):
+                    file = f"{name}-tv{suffix}.png"
+                    screen = subprocess.run(["adb", "-s", "emulator-5582", "exec-out", "run-as", APP,
+                                             "cat", "cache/" + file], capture_output=True, timeout=15)
+                    if screen.stdout.startswith(b"\x89PNG"):
+                        Path(file).write_bytes(screen.stdout)
+                if "display_checks=passed" not in result:
+                    raise RuntimeError(result)
+    finally:
+        if original == "null":
+            adb("shell", "settings", "delete", "global", "animator_duration_scale")
+        else:
+            adb("shell", "settings", "put", "global", "animator_duration_scale", original)
+
+
+def check_tablet():
+    with landscape(1200):
+        find("text", "Адрес сервера", exact=True, package=APP)
+        tap(find("text", "Это устройство", exact=True, package=APP))
+        find("text", "За 7 дней", exact=True, package=APP)
+        find("text", "Отправить файл", exact=True, package=APP)
+        find("text", "Ноутбук", exact=True, package=APP)
+        Path("covas-tablet.png").write_bytes(subprocess.check_output(
+            ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15))
+    # The same explicitly selected peer must survive the transition into a compact window.
+    find("text", "За 7 дней", exact=True, package=APP)
+    tap(find("text", "Готово", exact=True, package=APP))
+
+
+def record_dot():
+    # The lab shows only synthetic data. Older virtual GPUs may lack a video encoder.
+    adb("shell", "dumpsys", "gfxinfo", APP, "reset")
+    clip = "/sdcard/Movies/animated-dot.mp4"
+    try:
+        adb("shell", "screenrecord", "--size", "720x1560", "--time-limit", "7", clip)
+        adb("pull", clip, "animated-dot.mp4")
+    except subprocess.CalledProcessError:
+        print("Video encoder unavailable, see the mandatory motion and reduced-motion checks.")
+    report = adb("shell", "dumpsys", "gfxinfo", APP)
+    print("Dot frame statistics", [line for line in report.splitlines()
+                                   if "frames rendered" in line or "Janky frames" in line or "percentile:" in line][:7])
 
 
 def check_camera():
@@ -388,6 +457,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Показать как ноутбук")
         await click("Готово")
         await snapshot("marvin-home")
+        await asyncio.to_thread(record_dot)
         await click("Dot", "content-desc")
         await snapshot("marvin-reader")
         await asyncio.to_thread(lambda: find("text", "Домашний компьютер", exact=True, package=APP))
@@ -448,6 +518,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await asyncio.to_thread(lambda: find("text", "Скрыть значения", exact=True, package=APP))
         await snapshot("covas-values")
         await click("Мой дом")
+        await asyncio.to_thread(check_tablet)
         await asyncio.to_thread(adb, "shell", "wm", "size", "900x1980")
         try:
             await snapshot("covas-narrow")
@@ -1138,6 +1209,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         devices.store.run(household.change, 0, credentials, "create", "", "Дом")
         profile, = devices.store.run(household.read).profiles
         devices.store.run(household.change, 1, credentials, "assign", pc.device_id, profile)
+        await asyncio.to_thread(check_tv)
         await asyncio.to_thread(check_camera)
         ticket = link.offer(profile)
         url = f"marvin://pair/{link.host}#{pin}/{ticket.server}/{ticket.invitation}/{ticket.code}"

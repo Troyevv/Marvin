@@ -7,12 +7,19 @@ import org.json.JSONArray
 import java.io.File
 
 class UpdateTest : Instrumentation() {
+    private var screen: String? = null
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        screen = arguments?.getString("displayTest")
         start()
     }
 
     override fun onStart() {
+        screen?.let {
+            checkDisplay(it)
+            finish(Activity.RESULT_OK, Bundle().apply { putString("display_checks", "passed") })
+            return
+        }
         checkAlerts()
         checkControls()
         checkPersonalTools()
