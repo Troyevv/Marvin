@@ -15,6 +15,7 @@ class UpdateTest : Instrumentation() {
     override fun onStart() {
         checkAlerts()
         checkControls()
+        checkClockIntents()
         val app = targetContext
         val file = File(app.dataDir, "candidate.apk")
         try {
