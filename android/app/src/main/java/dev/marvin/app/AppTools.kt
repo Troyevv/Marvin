@@ -94,6 +94,7 @@ internal object AppTools {
             putString(SHARE, key.takeIf { share })
             putBoolean(TIME, share && usage && context.usageGranted())
         }
+        if (!share) Controls.withdrawLaunch(context, key)
     }
 
     @Synchronized fun reconcile(context: Context, key: String) {

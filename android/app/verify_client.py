@@ -440,6 +440,96 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             await asyncio.to_thread(adb, "shell", "appops", "set", APP, "GET_USAGE_STATS", "default")
         await catalogue({listing, info})
 
+    async def controls(self, device, profile):
+        devices = self.app.gateway.devices
+        volume = "android_set_volume"
+        launch = "android_launch_app"
+
+        async def click(text, attribute="text"):
+            await asyncio.to_thread(lambda: tap(find(attribute, text, exact=True, package=APP)))
+
+        async def snapshot(name):
+            await asyncio.sleep(.6)
+            data = await asyncio.to_thread(subprocess.check_output,
+                ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15)
+            Path(name + ".png").write_bytes(data)
+
+        async def call(tool, operation=None, error=None, **args):
+            async with asyncio.timeout(30):
+                while True:
+                    session = devices.sessions.get(device)
+                    if session and session.receiver and tool in session.tools:
+                        break
+                    await asyncio.sleep(.2)
+            if operation is not None:
+                args["operation_id"] = operation
+            result = await self.route("call_device_tool", device_id=device, tool_name=tool,
+                                      expected_revision=session.revision, arguments={"profile_id": profile, **args})
+            self.assertEqual(result.isError, bool(error), result.structuredContent)
+            if error:
+                self.assertEqual(result.structuredContent["code"], error)
+            return result.structuredContent
+
+        async def expect(operation, status):
+            async with asyncio.timeout(30):
+                while True:
+                    data = await call("operations_get", operation)
+                    if data["status"] != "approved":
+                        self.assertEqual(data["status"], status, data)
+                        return data
+                    await asyncio.sleep(.5)
+
+        self.assertNotIn(volume, devices.sessions[device].tools)
+        await click("Управление")
+        await click("Команды ChatGPT", "content-desc")
+        await snapshot("covas-control")
+        await click("Готово")
+        await call(volume, "invalid-1", "invalid_argument", percent=101)
+        await call(volume, "invalid-2", "invalid_argument", percent=True)
+        await call(volume, "invalid-3", "permission_denied", percent=20, profile_id="wrong")
+        await call(launch, "invalid-4", "invalid_argument", package_name=APP, uri="file:///ignored")
+        await call(launch, "invalid-5", "source_unavailable", package_name="no.such.package")
+        self.assertEqual((await call(volume, "cancel-01", percent=20))["status"], "awaiting_approval")
+        self.assertEqual((await call("operations_cancel", "cancel-01"))["status"], "cancelled")
+        await click("Настройки")
+        await click("Сменить на MARVIN")
+        await click("Обзор")
+        self.assertEqual((await call(volume, "single-01", percent=20))["status"], "awaiting_approval")
+        await asyncio.to_thread(lambda: find("text", "Разрешить один раз", exact=True, package=APP))
+        await snapshot("marvin-confirm")
+        await click("Разрешить один раз")
+        actual = await expect("single-01", "succeeded")
+        self.assertLessEqual(abs(actual["actual_percent"] - 20), 8)
+        self.assertEqual((await call(volume, "single-01", percent=20))["status"], "succeeded")
+        await call(volume, "single-01", "invalid_argument", percent=21)
+        self.assertEqual((await call(volume, "session-01", percent=30))["status"], "awaiting_approval")
+        await click("Разрешить на 2 часа", "content-desc")
+        await click("Начать сессию")
+        await expect("session-01", "succeeded")
+        self.assertEqual((await call(volume, "session-02", percent=40))["status"], "succeeded")
+        self.assertEqual((await call(launch, "reject-01", package_name=APP))["status"], "awaiting_approval")
+        await click("Отклонить")
+        await expect("reject-01", "denied")
+        await click("Остановить")
+        self.assertEqual((await call(volume, "stopped-1", percent=20))["status"], "awaiting_approval")
+        await click("Отклонить")
+        await expect("stopped-1", "denied")
+        self.assertEqual(len((await call("operations_list", limit=2))["items"]), 2)
+        await click("Модули")
+        await click("Управление")
+        await click("Запуск приложений", "content-desc")
+        await click("Начать сессию")
+        await asyncio.to_thread(adb, "shell", "input", "keyevent", "KEYCODE_HOME")
+        await asyncio.sleep(.8)
+        settings = "com.android.settings"
+        self.assertEqual((await call(launch, "settings1", package_name=settings))["status"], "awaiting_foreground")
+        await asyncio.to_thread(open_app)
+        await click("Открыть")
+        await expect("settings1", "submitted")
+        await asyncio.to_thread(lambda: find("class", "android.", package=settings))
+        await asyncio.to_thread(open_app)
+        await click("Остановить")
+
     async def test_real_android(self):
         self.rows[1] = self.rows[1].model_copy(update={"label": "Ноутбук"})
         devices = self.app.gateway.devices
@@ -561,8 +651,10 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status["device_id"], row.device_id)
         self.assertEqual(len(devices.enrolled()), 1)
         await self.applications(row.device_id, profile)
+        await self.controls(row.device_id, profile)
         await self.inbox(row.device_id, profile, after_update=True)
         self.assertNotIn("android_list_apps", devices.sessions[row.device_id].tools)
+        self.assertNotIn("android_set_volume", devices.sessions[row.device_id].tools)
         await asyncio.to_thread(adb, "shell", "am", "force-stop", APP)
 
 

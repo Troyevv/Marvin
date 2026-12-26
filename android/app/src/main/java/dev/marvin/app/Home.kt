@@ -104,10 +104,16 @@ class Home : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Controls.visible = true
         Updates.check(applicationContext)
         generation++
         battery = guide.status()
         paired = prefs().contains("device")
+    }
+
+    override fun onPause() {
+        Controls.visible = false
+        super.onPause()
     }
 
     override fun onDestroy() {

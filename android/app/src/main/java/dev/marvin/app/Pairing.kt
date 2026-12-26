@@ -31,7 +31,7 @@ internal fun id() = UUID.randomUUID().toString()
 internal fun obj(vararg values: Pair<String, Any>) = JSONObject(mapOf(*values))
 internal fun Context.prefs() = getSharedPreferences("private-link", Context.MODE_PRIVATE)
 
-// Same canonical JSON as core.link.encode, for our own strings, lists and booleans only.
+// Same canonical JSON as core.link.encode, for our own strings, lists, integers and booleans only.
 internal fun canonical(value: Any): String = when (value) {
     is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") {
         canonical(it) + ":" + canonical(value.get(it))
@@ -46,7 +46,7 @@ internal fun canonical(value: Any): String = when (value) {
         }
         append('"')
     }
-    is Boolean -> value.toString()
+    is Boolean, is Int -> value.toString()
     else -> error("unsupported field")
 }
 

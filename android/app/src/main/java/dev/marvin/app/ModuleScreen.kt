@@ -21,7 +21,7 @@ private fun Toggle(name: String, on: Boolean, change: (Boolean) -> Unit) {
 }
 
 @Composable
-internal fun Modules(generation: Int, filesOn: Boolean, openApps: () -> Unit, changeFiles: (Boolean) -> Unit) {
+internal fun Modules(generation: Int, filesOn: Boolean, openApps: () -> Unit, openControl: () -> Unit, changeFiles: (Boolean) -> Unit) {
     val context = LocalContext.current
     val prefs = context.prefs()
     val scheme = MaterialTheme.colorScheme
@@ -68,6 +68,10 @@ internal fun Modules(generation: Int, filesOn: Boolean, openApps: () -> Unit, ch
         }
     }
     Tile(R.drawable.ic_apps, "Приложения", "Список и время использования", onOpen = openApps) {
+        Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.size(24.dp), tint = scheme.primary)
+    }
+    val controls by Controls.state.collectAsState()
+    Tile(R.drawable.ic_control, "Управление", if (controls.enabled) "Запросы ChatGPT" else "Выключено", onOpen = openControl) {
         Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.size(24.dp), tint = scheme.primary)
     }
     Spacer(Modifier.height(15.dp))
