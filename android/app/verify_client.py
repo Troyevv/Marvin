@@ -440,7 +440,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
             await asyncio.to_thread(adb, "shell", "appops", "set", APP, "GET_USAGE_STATS", "default")
         await catalogue({listing, info})
 
-    async def controls(self, device, profile):
+    async def controls(self, device, profile, *, lab_only=False):
         devices = self.app.gateway.devices
         volume = "android_set_volume"
         launch = "android_launch_app"
@@ -480,8 +480,16 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(.5)
 
         self.assertNotIn(volume, devices.sessions[device].tools)
+        if lab_only:
+            await click("Модули")
         await click("Управление")
         await click("Команды ChatGPT", "content-desc")
+        if lab_only:
+            await self.podcasts(device, click, call, snapshot)
+            await click("Управление")
+            await click("Команды ChatGPT", "content-desc")
+            await click("Готово")
+            return
         await snapshot("covas-control")
         await click("Готово")
         await call(volume, "invalid-1", "invalid_argument", percent=101)
@@ -614,6 +622,41 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await call("operations_cancel", "all-ended")
         print("Android lab capabilities", sorted(set(capabilities) & {alarm, timer, torch, finder}))
 
+    async def podcasts(self, device, click, call, snapshot):
+        devices = self.app.gateway.devices
+        active, tree = "android_get_active_app", "android_get_ui_tree"
+        lab = "dev.marvin.lab"
+
+        async def lab_click(text):
+            await asyncio.to_thread(lambda: tap(find("text", text, exact=True, package=lab)))
+
+        async def absent():
+            async with asyncio.timeout(30):
+                while {active, tree} & devices.sessions[device].tools.keys():
+                    await asyncio.sleep(.2)
+
+        await absent()
+        await click("Открыть стенд")
+        await lab_click("Отказаться")
+        await absent()
+        await click("Управление")
+        await click("Открыть стенд")
+        await asyncio.to_thread(lambda: find("text", "Показать названия", exact=True, package=lab))
+        await snapshot("lab-consent")
+        await absent()
+        await lab_click("Показать названия")
+        self.assertTrue((await call(active, package_name=lab))["active"])
+        await call(tree, error="permission_denied", package_name=lab, profile_id="wrong")
+        await call(tree, error="invalid_argument", package_name=APP)
+        await call(tree, error="invalid_argument", package_name=lab, hidden=True)
+        visible = await call(tree, package_name=lab)
+        self.assertTrue(visible["screen_id"])
+        self.assertEqual([row["text"] for row in visible["elements"]],
+                         ["Марс · Следы воды", "Луна · Обратная сторона", "Марс · Посадка ровера"])
+        await snapshot("lab-podcasts")
+        await lab_click("Остановить")
+        await absent()
+
     async def test_real_android(self):
         self.rows[1] = self.rows[1].model_copy(update={"label": "Ноутбук"})
         devices = self.app.gateway.devices
@@ -701,6 +744,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await self.inbox(row.device_id, profile)
         await self.modules(row.device_id, profile, read)
         await self.transfer(row.device_id)
+        await self.controls(row.device_id, profile, lab_only=True)
         old = devices.sessions[row.device_id]
 
         # Leave a non-default grant and theme on the paired debug installation.
