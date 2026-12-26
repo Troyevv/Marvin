@@ -480,6 +480,8 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(.5)
 
         self.assertNotIn(volume, devices.sessions[device].tools)
+        if lab_only:
+            await click("Модули")
         await click("Управление")
         await click("Команды ChatGPT", "content-desc")
         if lab_only:
