@@ -27,6 +27,7 @@ class Podcasts : Activity() {
     private var screen = ""
     private var browse = false
     private var steps = 0
+    private lateinit var progress: TextView
     private var detail: String? = null
     private var topic: String? = null
     private lateinit var query: EditText
@@ -101,7 +102,8 @@ class Podcasts : Activity() {
         screen = UUID.randomUUID().toString()
         column.removeAllViews()
         title()
-        line("Доступ открыт · до 5 минут", 18).setTextColor(accent)
+        progress = line("Доступ открыт · до 5 минут", 18).apply { setTextColor(accent) }
+        if (browse) progress.text = "До 5 минут · осталось действий 10"
         button("Остановить") { stop() }
         topic?.let { term ->
             line("Выбрано · $term", 18)
@@ -210,6 +212,7 @@ class Podcasts : Activity() {
             else -> return "unsupported"
         }
         steps++
+        progress.text = if (steps == 10) "Лимит исчерпан · только чтение" else "До 5 минут · осталось действий " + (10 - steps)
         refresh()
         return "applied"
     }
@@ -227,7 +230,7 @@ class Podcasts : Activity() {
             rows.forEachIndexed { index, row ->
                 if (row.visible()) {
                     items.put(JSONObject().put("element_id", "row-$index").put("role", "title").put("text", row.text)
-                        .put("can_tap", row.isClickable))
+                        .put("can_tap", row.isClickable && steps < 10))
                 }
             }
             if (topic != null && !searched && query.visible() && submit.visible()) {
@@ -236,7 +239,7 @@ class Podcasts : Activity() {
                 items.put(JSONObject().put("element_id", "submit").put("role", "button").put("text", submit.text)
                     .put("can_tap", submit.isEnabled))
             }
-            if (browse && (topic == null || searched) && scroller.visible() && detail == null)
+            if (browse && steps < 10 && (topic == null || searched) && scroller.visible() && detail == null)
                 items.put(JSONObject().put("element_id", "list").put("role", "list")
                     .put("scroll_up", scroller.canScrollVertically(-1)).put("scroll_down", scroller.canScrollVertically(1)))
             value.put("screen_id", screen).put("elements", items).put("remaining_steps", if (browse) 10 - steps else 0)

@@ -768,6 +768,18 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([x["text"] for x in result["elements"] if x["role"] == "title"],
                          ["Марс · Следы воды", "Марс · Посадка ровера", "Марс · Пылевые бури"])
         await snapshot("lab-search")
+        # A second caller cannot reuse a stale screen or extend the owner's ten steps.
+        self.assertEqual((await call(action, "search-4", **fill, text="Марс"))["reason"], "stale_screen")
+        for index in range(4):
+            self.assertEqual((await call(action, f"result-{index}", package_name=lab, action="tap",
+                                         element_id="row-0", screen_id=result["screen_id"]))["status"], "succeeded")
+            detail = await view()
+            self.assertEqual((await call(nav, f"return-{index}", package_name=lab, action="back",
+                                         screen_id=detail["screen_id"]))["status"], "succeeded")
+            result = await view()
+        self.assertEqual(result["remaining_steps"], 0)
+        self.assertEqual((await call(action, "over-limit", package_name=lab, action="tap",
+                                     element_id="row-0", screen_id=result["screen_id"]))["reason"], "access_ended")
         await lab_click("Остановить")
         await absent()
 
