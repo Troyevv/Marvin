@@ -138,6 +138,9 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                 Choice("Команды ChatGPT", s.enabled) { Controls.enable(context, key, it) }
                 if (!s.enabled) Text("Разрешите запросы с Marvin Server. Вы сможете подтвердить одно действие или начать сессию.")
                 else {
+                    if (ScreenLab.ready(context, key)) {
+                        OutlinedButton(onClick = { close(); ScreenLab.open(context, key) }) { Text("Открыть стенд") }
+                    }
                     Choice("Разрешить поиск", s.finder) { Controls.allowFinder(context, key, it) }
                     Text("Если включить, любой чат через Marvin Server сможет подать сигнал на 30 секунд даже без сессии.",
                         style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
