@@ -43,20 +43,17 @@ internal fun DataTable(labels: List<String>, rows: List<List<String>>) {
             val longest = rows.maxOfOrNull { it[i].length } ?: 0
             with(density) {
                 val content = maxOf(title.toDp(), (longest.coerceIn(6, 24) * 9).sp.toDp())
-                minOf(content, 220.sp.toDp()) + 26.dp
+                content.coerceIn(92.dp, maxOf(92.dp, 220.sp.toDp())) + 26.dp
             }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().background(c.background.copy(.42f), RoundedCornerShape(14.dp))) {
-        val extra = (maxWidth - widths.fold(0.dp) { sum, w -> sum + w }).coerceAtLeast(0.dp) / labels.size
-        Column(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-            for (r in -1 until rows.size) {
-                Row(Modifier.background(if (r % 2 == 1) c.primary.copy(.04f) else Color.Transparent)) {
-                    val line = if (r < 0) labels else rows[r]
-                    for (i in line.indices) Text(line[i], Modifier.width(widths[i] + extra)
-                        .padding(horizontal = 10.dp, vertical = 7.dp), style = if (r < 0) header else style,
-                        color = if (r < 0) c.primary else c.onSurface)
-                }
+    Column(Modifier.fillMaxWidth().background(c.background.copy(.42f), RoundedCornerShape(14.dp))
+        .horizontalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+        for (r in -1 until rows.size) {
+            Row(Modifier.background(if (r % 2 == 1) c.primary.copy(.04f) else Color.Transparent)) {
+                val line = if (r < 0) labels else rows[r]
+                for (i in line.indices) Text(line[i], Modifier.width(widths[i]).padding(horizontal = 10.dp, vertical = 7.dp),
+                    style = if (r < 0) header else style, color = if (r < 0) c.primary else c.onSurface)
             }
         }
     }

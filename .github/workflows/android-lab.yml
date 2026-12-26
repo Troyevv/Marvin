@@ -76,6 +76,8 @@ jobs:
             covas-reader.png
             marvin-server-reader.png
             covas-values.png
+            reader-sections.png
+            covas-sections.png
             file-receive.png
             android-modules.png
             covas-home.png
@@ -85,3 +87,5 @@ jobs:
         run: |
           tail -30 "$RUNNER_TEMP/boot.log" || true
           timeout 10 adb -s emulator-5582 logcat -d -b crash -t 60 || true
+          timeout 10 adb -s emulator-5582 logcat -d -b events -s am_anr am_crash am_kill || true
+          timeout 10 adb -s emulator-5582 dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' || true
