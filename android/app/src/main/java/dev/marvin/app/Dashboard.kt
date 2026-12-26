@@ -102,7 +102,7 @@ internal fun dotTint(amber: Boolean) = remember(amber) {
 }
 
 @Composable
-private fun Banner(amber: Boolean, state: Live, profile: String, read: () -> Unit, open: () -> Unit) {
+private fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> Unit, read: () -> Unit, open: () -> Unit) {
     val c = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val wide = maxWidth > 520.dp
@@ -120,6 +120,15 @@ private fun Banner(amber: Boolean, state: Live, profile: String, read: () -> Uni
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Brand(amber)
                 Spacer(Modifier.weight(1f))
+                val notices by HomeAlerts.state.collectAsState()
+                IconButton(onClick = alerts) {
+                    Box {
+                        Icon(painterResource(R.drawable.ic_bell), "События дома", tint = c.primary, modifier = Modifier.size(26.dp))
+                        if (notices.key == state.inboxKey && notices.unread > 0)
+                            Badge(Modifier.align(Alignment.TopEnd), containerColor = c.primary)
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
                 OutlinedButton(onClick = open, modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp),
                     shape = CircleShape, contentPadding = PaddingValues(4.dp),
                     border = BorderStroke(1.dp, c.primary.copy(.6f))) {
@@ -260,7 +269,7 @@ private fun DeviceList(state: Live, profile: String, wide: Boolean, tasks: (Stri
 }
 
 @Composable
-internal fun Dashboard(amber: Boolean, state: Live, generation: Int, openReplies: Boolean,
+internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination: String?,
                        opened: () -> Unit, settings: @Composable () -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
@@ -273,14 +282,17 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, openReplies
     var apps by rememberSaveable { mutableStateOf(false) }
     var reading by rememberSaveable { mutableStateOf(false) }
     val inbox by Inbox.state.collectAsState()
-    LaunchedEffect(openReplies) {
-        if (openReplies) {
+    var alerts by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(destination) {
+        if (destination == OPEN_ALERTS || destination == OPEN_REPLIES) {
+            alerts = destination == OPEN_ALERTS
             apps = false
             reading = false
-            page = 3
+            page = if (alerts) 0 else 3
             opened()
         }
     }
+    if (alerts) AlertPanel(state, generation) { alerts = false }
     BackHandler(enabled = page != 0 || reading) {
         if (reading) reading = false else if (apps) apps = false else page = 0
     }
@@ -299,7 +311,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, openReplies
                 if (tab == 3) key(state.inboxKey) {
                     ReplyScreen(state, inbox, amber, wide)
                 } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    if (tab == 0) Banner(amber, state, profile, { reading = true }) { page = 4 }
+                    if (tab == 0) Banner(amber, state, profile, { alerts = true }, { reading = true }) { page = 4 }
                     Column(Modifier.fillMaxWidth().padding(horizontal = if (wide) 32.dp else 19.dp)) {
                         if (tab != 0) {
                             Row(Modifier.padding(vertical = 21.dp)) { Brand(amber) }

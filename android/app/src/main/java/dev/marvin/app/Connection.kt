@@ -60,6 +60,7 @@ class Connection : Service() {
         manager.createNotificationChannel(NotificationChannel("files", "Входящие файлы", NotificationManager.IMPORTANCE_HIGH))
         last = "Подключаемся…"
         live.value = Live(last)
+        manager.cancel(5)
         startForeground(1, notice(last), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         main.post(object : Runnable {
             override fun run() {
@@ -87,6 +88,7 @@ class Connection : Service() {
                             publish(Live("Сервер на связи", peers, true, transfers, serverMetrics, briefing, inbox, supported))
                         }
                     } finally {
+                        HomeAlerts.bind(this, "")
                         transfers?.close()
                     }
                 } catch (_: Refused) {
@@ -132,6 +134,7 @@ class Connection : Service() {
     }
 
     override fun onDestroy() {
+        HomeAlerts.bind(this, "")
         live.value.files?.close()
         worker.shutdownNow()
         main.removeCallbacksAndMessages(null)
