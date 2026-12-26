@@ -293,7 +293,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
         }
     }
     var control by rememberSaveable { mutableStateOf(false) }
-    ControlDialogs(state.inboxKey, control) { control = false }
+    key(generation) { ControlDialogs(state.inboxKey, control) { control = false } }
     if (alerts) AlertPanel(state, generation) { alerts = false }
     BackHandler(enabled = page != 0 || reading) {
         if (reading) reading = false else if (apps) apps = false else page = 0

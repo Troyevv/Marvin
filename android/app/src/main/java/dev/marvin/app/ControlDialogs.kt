@@ -1,6 +1,9 @@
 package dev.marvin.app
 
+import android.content.Intent
+import androidx.core.net.toUri
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,8 +32,14 @@ private fun remaining(until: Long): String {
 @Composable
 internal fun ActiveControl(key: String, manage: () -> Unit) {
     val s by Controls.state.collectAsState()
-    if (s.key != key || s.actions.isEmpty()) return
     val context = LocalContext.current
+    val ring by Finder.current.collectAsState()
+    ring?.let { id ->
+        Button(onClick = { Finder.stop(context, id) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Text("Выключить сигнал поиска")
+        }
+    }
+    if (s.key != key || s.actions.isEmpty()) return
     Surface(color = MaterialTheme.colorScheme.primary.copy(.12f)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = manage, modifier = Modifier.weight(1f)) {
@@ -66,20 +75,30 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(pending.plan.title, color = c.primary, style = MaterialTheme.typography.titleLarge)
                     if (launch) Text(pending.plan.target)
+                    if (pending.plan.label.isNotEmpty()) Text("Название · " + pending.plan.label)
+                    when (pending.plan.tool) {
+                        BRIGHTNESS -> if (pending.plan.target != "auto") Text("Автояркость выключится. Для возврата попросите включить её снова.")
+                        FIND -> Text("Прозвучит мелодия будильника с текущей громкостью. Геолокация не используется.")
+                        ALARM -> Text("Ближайшее указанное время по часам устройства.")
+                        TIMER -> Text("Отсчёт начнётся после передачи в «Часы».")
+                    }
                     Text("Осталось " + remaining(pending.until), color = c.onSurfaceVariant)
                     if (!pending.delegated && s.actions.isEmpty()) {
                         Rule()
                         Choice("Разрешить на 2 часа", twoHours) { twoHours = it }
-                        if (twoHours) Text("Все чаты через Marvin Server смогут " +
-                            (if (launch) "открывать доступные приложения." else "менять громкость мультимедиа."))
-                    } else if (pending.delegated) Text("Для открытия приложения нужен разблокированный экран и открытый Marvin.")
+                        if (twoHours) {
+                            Text("Все чаты через Marvin Server получат доступ к действию «" +
+                                controlLabels.getValue(pending.plan.tool) + "» без подтверждения.")
+                            if (pending.plan.tool == BRIGHTNESS) Text("Установка процента отключает автояркость.")
+                        }
+                    } else if (pending.delegated) Text("Для выполнения нужен разблокированный экран и открытый Marvin.")
                 }
             },
             confirmButton = {
                 Button(onClick = { answer(true) }) {
                     Text(when {
                         twoHours -> "Начать сессию"
-                        pending.delegated -> "Открыть"
+                        pending.delegated -> if (launch) "Открыть" else "Передать в часы"
                         else -> "Разрешить один раз"
                     })
                 }
@@ -88,9 +107,10 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
         return
     }
     if (!show) return
-    val canLaunch = AppTools.sharing(context, key)
-    var volume by remember(key, s.enabled, s.until) { mutableStateOf(false) }
-    var launch by remember(key, s.enabled, s.until, canLaunch) { mutableStateOf(false) }
+    val available = Controls.available(context, key).keys
+    var selection by remember(key, s.enabled, s.until) { mutableStateOf(emptySet<String>()) }
+    val selected = selection.intersect(available) - if (s.finder) setOf(FIND) else emptySet()
+    var settingsMissing by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = close, title = { Heading("Управление") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!ready) Text("Подключите устройство к серверу с личным профилем.")
@@ -98,32 +118,65 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
                 Choice("Команды ChatGPT", s.enabled) { Controls.enable(context, key, it) }
                 if (!s.enabled) Text("Разрешите запросы с Marvin Server. Вы сможете подтвердить одно действие или начать сессию.")
                 else {
+                    Choice("Разрешить поиск", s.finder) { Controls.allowFinder(context, key, it) }
+                    Text("Если включить, любой чат через Marvin Server сможет подать сигнал на 30 секунд даже без сессии.",
+                        style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     Rule()
                     if (s.actions.isEmpty()) {
                         Text("Автономно на 2 часа", color = c.primary, style = MaterialTheme.typography.titleMedium)
-                        Text("Выбранные действия доступны без подтверждений всем чатам через Marvin Server. При разрыве связи сессия завершится.")
-                        Choice("Громкость мультимедиа", volume) { volume = it }
-                        if (canLaunch) Choice("Запуск приложений", launch) { launch = it }
-                        else Text("Для запуска включите «Список и версии» в модуле «Приложения».", color = c.onSurfaceVariant)
-                        if (launch) Text("Из фона Marvin предложит открыть приложение через уведомление.")
+                        Text("Выбранные действия доступны всем чатам через Marvin Server. При разрыве связи сессия завершится.",
+                            style = MaterialTheme.typography.bodySmall)
+                        controlLabels.forEach { (tool, title) ->
+                            if (tool in available && !(tool == FIND && s.finder)) {
+                                Choice(title, tool in selected) {
+                                    selection = if (it) selected + tool else selected - tool
+                                }
+                                if (tool == BRIGHTNESS && tool in selected)
+                                    Text("Заданный процент отключает автояркость. Её можно включить обратно через ChatGPT.")
+                            }
+                        }
+                        if (selected.any { it in foregroundTools }) Text("Для запуска из фона потребуется открыть Marvin.")
+                        Rule()
+                        if (BRIGHTNESS !in available) {
+                            Text("Для яркости нужен доступ к изменению системных настроек Android.")
+                            OutlinedButton(onClick = {
+                                settingsMissing = runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                        ("package:" + context.packageName).toUri()))
+                                }.isFailure
+                            }) { Text("Настроить яркость") }
+                            if (settingsMissing) Text("В настройках Android найдите «Изменение системных настроек» и выберите Marvin.")
+                        }
+                        if (LAUNCH !in available) Text("Для запуска включите «Список и версии» в модуле «Приложения».")
+                        if (FLASHLIGHT !in available) Text("Фонарик недоступен на устройстве.")
+                        if (ALARM !in available || TIMER !in available) Text("Для будильников и таймеров требуется совместимое приложение «Часы».")
                     } else {
                         Text("До конца сессии · " + remaining(s.until), color = c.primary)
-                        if (VOLUME in s.actions) Text("Громкость мультимедиа")
-                        if (LAUNCH in s.actions) Text("Запуск приложений")
+                        s.actions.forEach { Text(controlLabels.getValue(it)) }
                     }
                     s.recent.firstOrNull()?.let { cmd ->
                         Rule()
                         Text("Последний запрос", color = c.primary)
                         Text(cmd.plan.title)
                         Text(when (cmd.result.status) {
-                            "succeeded" -> "Выполнено · ${cmd.result.actual}%"
-                            "submitted" -> "Запуск передан Android"
+                            "succeeded" -> cmd.result.actual?.let { "Выполнено · $it%" } ?: when (cmd.result.reason) {
+                                "automatic" -> "Автояркость включена"
+                                "playback_started" -> "Сигнал запущен"
+                                else -> "Выполнено"
+                            }
+                            "submitted" -> if (cmd.plan.tool == LAUNCH) "Запуск передан Android" else "Запрос передан в «Часы»"
                             "expired" -> "Время вышло"
                             "cancelled" -> "Отменено"
                             "denied" -> "Отклонено"
                             "needs_review" -> "Результат нужно проверить"
                             APPROVED -> "Подтверждено, ждём связь"
-                            else -> "Android не выполнил действие"
+                            else -> when (cmd.result.reason) {
+                                "camera_busy" -> "Камера занята"
+                                "alarm_muted" -> "Звук будильника выключен"
+                                "write_settings_required" -> "Нет доступа к настройкам яркости"
+                                "already_ringing" -> "Сигнал уже звучит"
+                                else -> "Android не выполнил действие"
+                            }
                         })
                     }
                 }
@@ -132,12 +185,9 @@ internal fun ControlDialogs(key: String, show: Boolean, close: () -> Unit) {
     }, confirmButton = {
         if (ready && s.enabled && s.actions.isNotEmpty()) {
             Button(onClick = { Controls.session(context, key, emptySet()) }) { Text("Завершить сессию") }
-        } else if (ready && s.enabled && (volume || launch)) {
+        } else if (ready && s.enabled && selected.isNotEmpty()) {
             Button(onClick = {
-                Controls.session(context, key, buildSet {
-                    if (volume) add(VOLUME)
-                    if (launch) add(LAUNCH)
-                })
+                Controls.session(context, key, selected)
                 close()
             }) { Text("Начать сессию") }
         }

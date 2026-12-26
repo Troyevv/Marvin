@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
 internal object Controls {
     private const val OWNER = "control.owner"
     private const val NOTICE = 6
+    private const val FINDER = "control.finder"
     private const val GET = "operations_get"
     private const val LIST = "operations_list"
     private const val CANCEL = "operations_cancel"
@@ -28,16 +29,29 @@ internal object Controls {
     private val descriptions = mapOf(
         LAUNCH to "Request opening one launcher app by package_name from android_list_apps. Use a fresh operation_id. Await local approval or foreground. Launch submission is not proof of display.",
         VOLUME to "Request media volume percent (integer 0..100). Use a fresh operation_id. Check actual_percent and status. Never retry a lost effect with a new ID.",
+        BRIGHTNESS to "Set display brightness percent (1..100, disables automatic brightness) OR automatic=true to restore adaptive mode. Requires Android write settings access. Use a fresh operation_id.",
+        FLASHLIGHT to "Turn the rear torch on or off using enabled (boolean). Use a fresh operation_id. No camera capture.",
+        ALARM to "Request a one-off alarm at hour and minute in device local 24-hour time. Optional label. Use a fresh operation_id. Submitted does not confirm the clock saved it. Never repeat a lost effect.",
+        TIMER to "Request a timer for seconds (1..86400). Optional label. Use a fresh operation_id. Submitted does not confirm the clock started it. Never repeat a lost effect.",
+        FIND to "Play an alarm sound for up to 30 seconds without changing volume or reading location. Use a fresh operation_id. Use operations_cancel with that ID to silence it. Playback does not guarantee audibility.",
         GET to "Read this Android operation by operation_id. Up to 50 receipts in this connection. Unknown after disconnect. Do not retry an unknown effect.",
         LIST to "Read recent Android operations in this connection. Optional cursor and limit (1..25).",
-        CANCEL to "Cancel a pending Android operation by operation_id. Completed actions are not undone."
+        CANCEL to "Cancel a pending Android operation or silence an active find-device signal by operation_id. Other completed actions are not undone."
     )
     val names = descriptions.keys
 
     fun available(context: Context, key: String): Map<String, String> {
         val s = state.value
         if (!s.enabled || s.key != key || key.isEmpty() || Inbox.state.value.scope != key) return emptyMap()
-        return if (AppTools.sharing(context, key)) descriptions else descriptions - LAUNCH
+        return descriptions.filterKeys { tool ->
+            when (tool) {
+                LAUNCH -> AppTools.sharing(context, key)
+                BRIGHTNESS -> context.canSetBrightness()
+                FLASHLIGHT -> context.hasFlash()
+                ALARM, TIMER -> context.clockHandler(tool) != null
+                else -> true
+            }
+        }
     }
 
     fun definition(name: String): JSONObject {
@@ -52,12 +66,27 @@ internal object Controls {
         when (name) {
             VOLUME -> { fields.put("percent", number(0, 100)); required.put("percent") }
             LAUNCH -> { fields.put("package_name", obj("type" to "string", "pattern" to "^[A-Za-z0-9_.]{1,255}$")); required.put("package_name") }
+            BRIGHTNESS -> fields.put("percent", number(1, 100)).put("automatic", obj("const" to true))
+            FLASHLIGHT -> { fields.put("enabled", obj("type" to "boolean")); required.put("enabled") }
+            ALARM, TIMER -> {
+                fields.put("label", obj("type" to "string", "minLength" to 1, "maxLength" to 60))
+                if (name == ALARM) {
+                    fields.put("hour", number(0, 23)).put("minute", number(0, 59))
+                    required.put("hour").put("minute")
+                } else {
+                    fields.put("seconds", number(1, 86400))
+                    required.put("seconds")
+                }
+            }
             LIST -> fields.put("limit", number(1, 25)).put("cursor", number(0, 50))
         }
+        val schema = obj("type" to "object", "properties" to fields, "required" to required,
+            "additionalProperties" to false)
+        if (name == BRIGHTNESS) schema.put("oneOf", JSONArray(listOf("percent", "automatic").map {
+            obj("required" to JSONArray().put(it))
+        }))
         return obj("name" to name, "description" to descriptions.getValue(name), "grant" to "operations",
-            "read" to (name == GET || name == LIST),
-            "schema" to obj("type" to "object", "properties" to fields, "required" to required,
-                "additionalProperties" to false))
+            "read" to (name == GET || name == LIST), "schema" to schema)
     }
 
     private fun unlocked(context: Context) = !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -70,25 +99,32 @@ internal object Controls {
 
     @Synchronized fun bind(context: Context, key: String) {
         val s = state.value
+        Finder.checkTime(context)
         if (s.key != key) {
-            val owner = context.prefs().getString(OWNER, null)
-            if (owner != null && key.isNotEmpty() && owner != key) context.prefs().edit { remove(OWNER) }
-            publish(context, ControlState(key, key.isNotEmpty() && owner == key))
+            Finder.stop(context)
+            val prefs = context.prefs()
+            val owner = prefs.getString(OWNER, null)
+            if (owner != null && key.isNotEmpty() && owner != key) prefs.edit { remove(OWNER); remove(FINDER) }
+            val enabled = key.isNotEmpty() && owner == key
+            publish(context, ControlState(key, enabled, finder = enabled && prefs.getString(FINDER, null) == key))
         }
         val current = state.value
         if (!current.enabled) return
         val next = current.expire(SystemClock.elapsedRealtime())
         if (current != next) publish(context, next)
-        if (!AppTools.sharing(context, key)) withdrawLaunch(context, key)
+        if (next.actions.isEmpty() && next.pending == null) return
+        val enabled = available(context, key)
+        val unavailable = (next.actions + listOfNotNull(next.pending?.plan?.tool)) - enabled.keys
+        unavailable.forEach { withdraw(context, key, it) }
     }
 
-    @Synchronized fun withdrawLaunch(context: Context, key: String) {
+    @Synchronized fun withdraw(context: Context, key: String, tool: String) {
         val s = state.value
-        if (s.key != key || LAUNCH !in s.actions && s.pending?.plan?.tool != LAUNCH) return
-        val allowed = s.actions - LAUNCH
+        if (s.key != key || tool !in s.actions && s.pending?.plan?.tool != tool) return
+        val allowed = s.actions - tool
         var next = s.copy(actions = allowed, until = if (allowed.isEmpty()) 0 else s.until)
-        s.pending?.takeIf { it.plan.tool == LAUNCH }?.let {
-            next = next.finish(it, ControlResult("cancelled", "app_access_revoked"))
+        s.pending?.takeIf { it.plan.tool == tool }?.let {
+            next = next.finish(it, ControlResult("cancelled", "access_revoked"))
         }
         publish(context, next)
     }
@@ -98,12 +134,25 @@ internal object Controls {
 
     @Synchronized fun enable(context: Context, key: String, on: Boolean) {
         if (!local(context, key)) return
-        context.prefs().edit { putString(OWNER, key.takeIf { on }) }
+        context.prefs().edit {
+            putString(OWNER, key.takeIf { on })
+            if (!on) remove(FINDER)
+        }
+        if (!on) Finder.stop(context)
         publish(context, ControlState(key, on))
+    }
+
+    @Synchronized fun allowFinder(context: Context, key: String, on: Boolean) {
+        val s = state.value
+        if (!local(context, key) || !s.enabled) return
+        context.prefs().edit { putString(FINDER, key.takeIf { on }) }
+        if (!on) Finder.stop(context)
+        publish(context, s.copy(finder = on))
     }
 
     @Synchronized fun session(context: Context, key: String, selected: Set<String>) {
         if (!local(context, key) || !state.value.enabled || !available(context, key).keys.containsAll(selected)) return
+        if (selected.isEmpty() && FIND in state.value.actions) Finder.stop(context)
         publish(context, state.value.session(selected, SystemClock.elapsedRealtime()))
     }
 
@@ -122,8 +171,16 @@ internal object Controls {
     private fun invalid(): Nothing = throw AppRequestError("invalid_argument")
     private fun missing(): Nothing = throw AppRequestError("source_unavailable")
 
-    private fun plan(context: Context, id: String, tool: String, target: String): ControlPlan {
-        if (tool == VOLUME) return ControlPlan(id, tool, target, "Громкость мультимедиа · $target%")
+    private fun plan(context: Context, id: String, tool: String, target: String, label: String = ""): ControlPlan {
+        when (tool) {
+            VOLUME -> return ControlPlan(id, tool, target, "Громкость мультимедиа · $target%")
+            BRIGHTNESS -> return ControlPlan(id, tool, target, if (target == "auto") "Включить автояркость" else "Яркость экрана · $target%")
+            FLASHLIGHT -> return ControlPlan(id, tool, target, if (target == "true") "Включить фонарик" else "Выключить фонарик")
+            FIND -> return ControlPlan(id, tool, target, "Сигнал поиска · 30 секунд")
+            ALARM, TIMER -> return context.clockPlan(id, tool, target, label)
+            LAUNCH -> Unit
+            else -> invalid()
+        }
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(target)
         val pm = context.packageManager
         val match = pm.queryIntentActivities(intent, 0).firstOrNull {
@@ -143,17 +200,24 @@ internal object Controls {
         fun valid(): Boolean {
             val now = SystemClock.elapsedRealtime()
             return context.prefs().getBoolean("enabled", false) && plan.tool in available(context, key) &&
-                command.until > now && (!command.delegated || s.until > now && plan.tool in s.actions)
+                command.until > now && (!command.permanent || s.finder) && (!command.delegated || s.until > now && plan.tool in s.actions)
         }
         val result = try {
             when {
                 !valid() -> ControlResult("cancelled", "access_ended")
-                plan.tool == LAUNCH -> {
-                    val current = plan(context, plan.id, LAUNCH, plan.target)
+                plan.tool == BRIGHTNESS -> context.setBrightness(plan.target, ::valid)
+                plan.tool == FLASHLIGHT -> context.setFlashlight(plan.target.toBooleanStrict(), ::valid)
+                plan.tool == FIND -> Finder.ring(context, plan.id, ::valid)
+                plan.tool in foregroundTools -> {
+                    val current = plan(context, plan.id, plan.tool, plan.target, plan.label)
                     when {
                         current != plan -> ControlResult("failed", "app_changed")
                         !valid() -> ControlResult("cancelled", "access_ended")
                         !visible || !unlocked(context) -> ControlResult(FOREGROUND)
+                        plan.tool != LAUNCH -> {
+                            context.startActivity(plan.clockIntent())
+                            ControlResult("submitted", "clock_unverified")
+                        }
                         else -> {
                             context.startActivity(Intent.makeMainActivity(ComponentName(plan.target, plan.component))
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -161,7 +225,7 @@ internal object Controls {
                         }
                     }
                 }
-                else -> {
+                plan.tool == VOLUME -> {
                     val audio = context.getSystemService(AudioManager::class.java)
                     val stream = AudioManager.STREAM_MUSIC
                     val max = audio.getStreamMaxVolume(stream)
@@ -178,6 +242,7 @@ internal object Controls {
                         }
                     }
                 }
+                else -> ControlResult("failed", "unsupported")
             }
         } catch (_: SecurityException) {
             ControlResult("failed", "android_denied")
@@ -189,6 +254,7 @@ internal object Controls {
 
     private fun Command.receipt() = obj("operation_id" to plan.id, "tool" to plan.tool,
         "status" to result.status, "reason" to result.reason, "actual_percent" to (result.actual ?: JSONObject.NULL),
+        "ringing" to (plan.tool == FIND && Finder.current.value == plan.id),
         "remaining_seconds" to if (waiting) ((until - SystemClock.elapsedRealtime()).coerceAtLeast(0) / 1000) else 0)
 
     @Synchronized fun handle(context: Context, key: String, name: String, args: JSONObject): JSONObject {
@@ -212,19 +278,39 @@ internal object Controls {
         val old = s.recent.find { it.plan.id == id }
         if (name == GET || name == CANCEL) {
             if (old == null) missing()
+            if (name == CANCEL && old.plan.tool == FIND && Finder.current.value == id) {
+                Finder.stop(context, id)
+                val stopped = s.finish(old, ControlResult("cancelled", "playback_stopped"))
+                publish(context, stopped)
+                return stopped.recent.first { it.plan.id == id }.receipt()
+            }
             if (name == GET || !old.waiting) return old.receipt()
             val next = s.finish(old, ControlResult("cancelled"))
             publish(context, next)
             return next.recent.first().receipt()
         }
-        val target = if (name == VOLUME) number("percent", 0..100, -1).toString()
-            else (args.opt("package_name") as? String)?.takeIf { it.matches(Regex("[A-Za-z0-9_.]{1,255}")) } ?: invalid()
+        val target = when (name) {
+            VOLUME -> number("percent", 0..100, -1).toString()
+            LAUNCH -> (args.opt("package_name") as? String)?.takeIf { it.matches(Regex("[A-Za-z0-9_.]{1,255}")) } ?: invalid()
+            BRIGHTNESS -> if (args.has("automatic")) {
+                if (args.has("percent") || args.opt("automatic") != true) invalid()
+                "auto"
+            } else number("percent", 1..100, -1).toString()
+            FLASHLIGHT -> (args.opt("enabled") as? Boolean ?: invalid()).toString()
+            ALARM -> clockTime(number("hour", 0..23, -1), number("minute", 0..59, -1))
+            TIMER -> number("seconds", 1..86400, -1).toString()
+            FIND -> "ring"
+            else -> invalid()
+        }
+        val label = if (!args.has("label")) "" else (args.opt("label") as? String)?.takeIf {
+            it.isNotBlank() && it.length <= 60 && it.none { ch -> ch.isISOControl() || ch.category == CharCategory.FORMAT }
+        } ?: invalid()
         if (old != null) {
-            if (old.plan.tool != name || old.plan.target != target) invalid()
+            if (old.plan.tool != name || old.plan.target != target || old.plan.label != label) invalid()
             return old.receipt()
         }
         if (s.pending != null) throw AppRequestError("busy")
-        val plan = plan(context, id, name, target)
+        val plan = plan(context, id, name, target, label)
         publish(context, s.request(plan, visible && unlocked(context), SystemClock.elapsedRealtime()))
         execute(context, key)
         return state.value.recent.first().receipt()

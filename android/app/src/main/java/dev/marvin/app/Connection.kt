@@ -62,6 +62,7 @@ class Connection : Service() {
         live.value = Live(last)
         manager.cancel(5)
         manager.cancel(6)
+        manager.cancel(7)
         startForeground(1, notice(last), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         main.post(object : Runnable {
             override fun run() {

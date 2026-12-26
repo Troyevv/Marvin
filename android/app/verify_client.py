@@ -530,6 +530,80 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await asyncio.to_thread(open_app)
         await click("Остановить")
 
+        # Use the disposable emulator only. A real phone grants this in Settings.
+        brightness = "android_set_brightness"
+        finder = "android_find_device"
+        torch = "android_set_flashlight"
+        alarm, timer = "android_set_alarm", "android_set_timer"
+        await asyncio.to_thread(adb, "shell", "appops", "set", APP, "WRITE_SETTINGS", "allow")
+        try:
+            await call(brightness, "light-000", "invalid_argument", automatic=True, percent=20)
+            await call(brightness, "light-001", "invalid_argument", percent=0)
+            await call(brightness, "light-002", "invalid_argument", automatic=False)
+            await call(brightness, "light-003", "invalid_argument", percent="55")
+            await call(brightness, "light-004", "invalid_argument", percent=101)
+            await call(brightness, "light-005", "invalid_argument")
+            self.assertEqual((await call(brightness, "light-006", percent=55))["status"], "awaiting_approval")
+            await asyncio.to_thread(lambda: find("text", "Автояркость выключится", package=APP))
+            await snapshot("marvin-brightness")
+            await click("Разрешить на 2 часа", "content-desc")
+            await click("Начать сессию")
+            value = await expect("light-006", "succeeded")
+            self.assertLessEqual(abs(value["actual_percent"] - 55), 1)
+            self.assertEqual((await call(brightness, "light-007", automatic=True))["reason"], "automatic")
+            self.assertEqual((await asyncio.to_thread(adb, "shell", "settings", "get", "system",
+                                                       "screen_brightness_mode")).strip(), "1")
+        finally:
+            await asyncio.to_thread(adb, "shell", "appops", "set", APP, "WRITE_SETTINGS", "default")
+        async with asyncio.timeout(30):
+            while brightness in devices.sessions[device].tools:
+                await asyncio.sleep(.2)
+
+        await call(finder, "find-000", "invalid_argument", duration=3600)
+        self.assertEqual((await call(finder, "find-001"))["status"], "awaiting_approval")
+        await click("Отклонить")
+        await expect("find-001", "denied")
+        await click("Модули")
+        await click("Управление")
+        await click("Разрешить поиск", "content-desc")
+        await snapshot("marvin-finder")
+        await click("Готово")
+        data = await call(finder, "find-002")
+        self.assertEqual(data["status"], "succeeded", data)
+        self.assertTrue(data["ringing"])
+        self.assertEqual((await call(finder, "find-002"))["status"], "succeeded")
+        self.assertEqual((await call("operations_cancel", "find-002"))["reason"], "playback_stopped")
+        self.assertFalse((await call("operations_get", "find-002"))["ringing"])
+        await click("Управление")
+        await click("Разрешить поиск", "content-desc")
+        await click("Готово")
+        self.assertEqual((await call(finder, "find-003"))["status"], "awaiting_approval")
+        await call("operations_cancel", "find-003")
+
+        capabilities = devices.sessions[device].tools
+        if torch in capabilities:
+            await call(torch, "torch-001", "invalid_argument", enabled=1)
+            self.assertEqual((await call(torch, "torch-002", enabled=False))["status"], "awaiting_approval")
+            await call("operations_cancel", "torch-002")
+        if alarm in capabilities:
+            await call(alarm, "clock-001", "invalid_argument", hour=24, minute=0)
+            await call(alarm, "clock-002", "invalid_argument", hour=12, minute=60)
+            await call(alarm, "clock-003", "invalid_argument", hour=12, minute=0, label="x"*61)
+            self.assertEqual((await call(alarm, "clock-004", hour=7, minute=5, label="Утро"))["status"],
+                             "awaiting_approval")
+            await asyncio.to_thread(lambda: find("text", "Будильник · 07:05", exact=True, package=APP))
+            await snapshot("marvin-alarm")
+            await click("Отклонить")
+            await expect("clock-004", "denied")
+        if timer in capabilities:
+            await call(timer, "timer-001", "invalid_argument", seconds=86401)
+            await call(timer, "timer-002", "invalid_argument", seconds=0)
+            self.assertEqual((await call(timer, "timer-003", seconds=3600))["status"], "awaiting_approval")
+            await click("Разрешить один раз")
+            self.assertEqual((await expect("timer-003", "submitted"))["reason"], "clock_unverified")
+            await asyncio.to_thread(open_app)
+        print("Android lab capabilities", sorted(set(capabilities) & {alarm, timer, torch, finder}))
+
     async def test_real_android(self):
         self.rows[1] = self.rows[1].model_copy(update={"label": "Ноутбук"})
         devices = self.app.gateway.devices

@@ -19,6 +19,24 @@ internal fun checkControls() {
     val background = both.request(app, false, 11)
     check(background.pending!!.result.status == FOREGROUND)
     check(background.session(emptySet(), 12).recent.first().result.status == "cancelled")
+    val all = s.session(controlLabels.keys, 50)
+    for (tool in listOf(ALARM, TIMER, BRIGHTNESS, FLASHLIGHT, FIND)) {
+        val request = ControlPlan("example-3", tool, "1", "Action")
+        check(s.request(request, true, 51).pending!!.result.status == APPROVAL)
+        val activeRequest = all.request(request, false, 51)
+        val status = if (tool in setOf(ALARM, TIMER)) FOREGROUND else APPROVED
+        check(activeRequest.pending!!.result.status == status)
+        check(activeRequest.session(emptySet(), 52).pending == null)
+        check(activeRequest.expire(300051).pending == null)
+        check(all.request(request, true, all.until).pending!!.result.status == APPROVAL)
+        val findOnly = s.copy(finder = true).request(request, false, 51)
+        check(findOnly.pending!!.permanent == (tool == FIND))
+        if (tool == FIND) check(findOnly.copy(finder = false).expire(52).pending == null)
+        else check(findOnly.pending!!.result.status == APPROVAL)
+    }
+    check(timerDuration(1) == "1 с" && timerDuration(86400) == "24 ч" && timerDuration(3661) == "1 ч 1 мин 1 с")
+    check(clockTime(0, 0) == "00:00" && clockTime(23, 59) == "23:59")
+    check(runCatching { clockTime(24, 0) }.isFailure && runCatching { clockTime(0, 60) }.isFailure)
     check(runCatching { both.session(setOf("other"), 12) }.isFailure)
     check(runCatching { active.request(app, true, 11) }.isFailure)
 }
