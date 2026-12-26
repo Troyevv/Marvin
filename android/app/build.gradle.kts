@@ -17,8 +17,8 @@ android {
         minSdk = 29
         targetSdk = 35
         testInstrumentationRunner = "dev.marvin.app.UpdateTest"
-        versionCode = 7
-        versionName = "0.4.0"
+        versionCode = 8
+        versionName = "0.4.1"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }

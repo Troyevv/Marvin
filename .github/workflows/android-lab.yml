@@ -76,6 +76,8 @@ jobs:
           path: |
             marvin-home.png
             marvin-measurements.png
+            marvin-reply.png
+            covas-inbox.png
             marvin-tasks.png
             covas-tasks.png
             marvin-reader.png
