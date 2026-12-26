@@ -469,6 +469,8 @@
     }
   },
   "priority": {
+    "lost": 1,
+    "back": 1,
     "notice": 0,
     "request": 1,
     "background": 1,
@@ -481,6 +483,8 @@
     "error": 5
   },
   "signalNames": {
+    "lost": "Связь прервана",
+    "back": "Связь восстановлена",
     "request": "Получен запрос",
     "background": "Запущена фоновая задача",
     "result": "Получен результат",
@@ -493,6 +497,8 @@
     "confirm": "Нужно подтверждение"
   },
   "soft": [
+    "lost",
+    "back",
     "notice",
     "request",
     "background",

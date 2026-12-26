@@ -5,65 +5,65 @@
       "manifest": "koda/resident.json",
       "portrait": "koda/portrait.png",
       "name": "Кода",
-      "frames": 520,
-      "clips": 82,
-      "pages": 5
+      "frames": 127,
+      "clips": 78,
+      "pages": 7
     },
     "iva": {
       "manifest": "iva/resident.json",
       "portrait": "iva/portrait.png",
       "name": "Ива",
-      "frames": 487,
-      "clips": 71,
-      "pages": 5
+      "frames": 122,
+      "clips": 69,
+      "pages": 7
     },
     "orbi": {
       "manifest": "orbi/resident.json",
       "portrait": "orbi/portrait.png",
       "name": "Орби",
-      "frames": 415,
-      "clips": 69,
-      "pages": 4
+      "frames": 106,
+      "clips": 65,
+      "pages": 6
     },
     "nimi": {
       "manifest": "nimi/resident.json",
       "portrait": "nimi/portrait.png",
       "name": "Ними",
-      "frames": 459,
-      "clips": 69,
-      "pages": 5
+      "frames": 122,
+      "clips": 65,
+      "pages": 7
     },
     "sol": {
       "manifest": "sol/resident.json",
       "portrait": "sol/portrait.png",
       "name": "Соль",
-      "frames": 431,
-      "clips": 70,
-      "pages": 5
+      "frames": 138,
+      "clips": 68,
+      "pages": 8
     },
     "mira": {
       "manifest": "mira/resident.json",
       "portrait": "mira/portrait.png",
       "name": "Мира",
-      "frames": 408,
-      "clips": 70,
-      "pages": 5
+      "frames": 104,
+      "clips": 66,
+      "pages": 6
     },
     "rin": {
       "manifest": "rin/resident.json",
       "portrait": "rin/portrait.png",
       "name": "Рин",
-      "frames": 420,
-      "clips": 70,
-      "pages": 4
+      "frames": 122,
+      "clips": 66,
+      "pages": 7
     },
     "sei": {
       "manifest": "sei/resident.json",
       "portrait": "sei/portrait.png",
       "name": "Сэй",
-      "frames": 415,
-      "clips": 70,
-      "pages": 4
+      "frames": 122,
+      "clips": 66,
+      "pages": 7
     }
   }
 }
