@@ -10,7 +10,7 @@ from PySide6.QtCore import QEvent, QObject, Property, Qt, QTimer, Signal, Slot
 from marvin.core.config import atomic_write
 from ..preferences import Preferences
 from .events import PetEvents
-from .life import PetLife, load_pack
+from .life import HOLDING, PetLife, load_pack
 
 NAMES = get_args(Preferences.model_fields["petCharacter"].annotation)
 LIMIT = 32768
@@ -61,7 +61,7 @@ _PRESENCE = frozenset((QEvent.KeyPress, QEvent.MouseButtonPress, QEvent.Wheel,
 
 class PetController(QObject):
     exposureChanged = Signal()
-    frameChanged = Signal(int, int, int, int, int, int, int, int, int, int)
+    frameChanged = Signal("QVariantMap")
     statusChanged = Signal()
     loaded = Signal(int, object)
     written = Signal(object)
@@ -84,6 +84,7 @@ class PetController(QObject):
         self.life = self.events = self.states = self.loading = self.writing = None
         self.pending_write = self.warned = False
         self.baseline = True
+        self.connected = None
         self.stamps = {}
         self.paused = None
         self.last_save = -15000
@@ -137,9 +138,11 @@ class PetController(QObject):
         if (not name and self.life and self.panel.prefs.petPresentation == "pet"
                 and not self.life.phase.startswith("sleep") and not self.life.reaction):
             self.life.pending = None
+            self.life.aside = ""
             self.paused = self.life
         self.events = self.life = None
         self.baseline = True
+        self.connected = None
         self.selected, self.motion = name, motion
         self.display, self.props, self.failed = [], [], False
         self.statusChanged.emit()
@@ -184,7 +187,7 @@ class PetController(QObject):
             self.last_tick = now()
             self.publish()
         else:
-            self.present(pack["frames"][0], 0, (0, 0, 0), -1)
+            self.present(pack)
 
     @Slot()
     def resourceError(self):
@@ -228,28 +231,49 @@ class PetController(QObject):
         if self.pending_write:
             self.save()
 
-    def present(self, rect, x, stations, upcoming):
-        # A trit per station (held, normal, ready). Only update the scene
-        # when this changes, independently of the changing atlas rectangle.
-        a, b, c = stations
-        display = (*rect, x, a + 3*b + 9*c + 13, upcoming)
+    def present(self, portrait=None):
+        life = self.life
+        if life:
+            # Send the selected atlas region, not decoded pixels. Prefetch
+            # only the next different page, never the entire cast.
+            frames = life.pack["frames"]
+            cell = frames[life.pose]
+            upcoming = next((frames[f][0] for f, _ in life.track[life.index + 1:]
+                             if frames[f][0] != cell[0]), -1)
+            a, b, c = life.station_state()
+            job = life.activity if life.phase in HOLDING else ""
+            # A planted boot must stay put for the entire exposure, even if
+            # another event republishes it. Only the deck glides between poses.
+            glide = life.phase == "travel" and not life.step
+            duration = sum(ms for _, ms in life.track) * life.tempo
+            remaining = life.hold + sum(ms for _, ms in life.track[life.index + 1:]) * life.tempo
+            elapsed = max(0., duration - remaining)
+            display = dict(cell=cell, upcoming=upcoming,
+                           pose=life.pose, phase=life.phase,
+                           clip=life.clip, job=job, reaction=life.reaction,
+                           stations=a + 3*b + 9*c + 13, step=life.step,
+                           origin=life.origin if glide else life.x,
+                           target=91 * life.destination if glide else life.x,
+                           elapsed=elapsed, duration=duration,
+                           workStart=life.clock - life.work_at - elapsed if job else 0)
+        else:
+            display = dict(cell=portrait["frames"][0], upcoming=-1,
+                           pose=0, phase="rest", clip="hold", job="", reaction="", stations=13,
+                           step=0, origin=0, target=0, elapsed=0, duration=0, workStart=0)
+        display["name"] = (life.pack if life else portrait)["name"]
+        display["aside"] = life.aside if life and life.clock - life.aside_at < 3100 else ""
+        display["asideAt"] = life.aside_at if display["aside"] else -1
+        display["sheets"] = [p["file"] for p in (life.pack if life else portrait)["pages"]]
         if self.display != display:
             self.display = display
-            self.frameChanged.emit(*display)
+            self.frameChanged.emit(display)
 
     def publish(self):
         life = self.life
-        frames = life.pack["frames"]
-        rect = frames[life.frame]
-        upcoming = -1
-        for i in range(life.index + 1, len(life.track)):
-            other = frames[life.track[i][0]][0]
-            if other != rect[0]:
-                upcoming = other
-                break
-        self.present(rect, life.x, life.station_state(), upcoming)
+        self.present()
         if self.life is life:
-            self.timer.start(max(1, math.ceil(life.hold)))
+            # Layout and delivery are part of the current frame's budget.
+            self.timer.start(max(1, math.ceil(self.last_tick + life.hold - now())))
             if life.dirty:
                 self.checkpoint()
 
@@ -261,7 +285,9 @@ class PetController(QObject):
             self.life = PetLife(self.life.pack, self.life.snapshot(), elapsed)
             self.events = PetEvents()
         else:
-            self.life.advance(min(elapsed, self.life.hold + 30))
+            # Compensate for normal timer jitter, but never rush the next
+            # drawing to catch up with a blocked UI thread.
+            self.life.advance(self.life.hold if elapsed > self.life.hold + 16 else elapsed)
         self.last_tick = stamp
 
     @Slot()
@@ -270,15 +296,15 @@ class PetController(QObject):
             self.advance()
             self.publish()
 
-    @Slot(str, bool)
+    @Slot(str, bool, result=bool)
     def interact(self, kind, left):
         if not self.life:
-            return
+            return False
         self.advance()
         self.life.presence()
-        if kind in ("tap", "notice"):
-            self.life.offer(kind, "Left" if left else "Right")
+        accepted = kind in ("tap", "notice") and self.life.offer(kind, "Left" if left else "Right")
         self.publish()
+        return accepted
 
     def fields(self):
         if self.events is None:
@@ -288,7 +314,24 @@ class PetController(QObject):
     def disconnect_events(self):
         if self.events:
             self.events = PetEvents()
-            self.life.pending = None
+            self.life.clear_remote_event()
+            self.connected = None
+
+    @Slot(str)
+    def connection(self, channel):
+        if not self.life:
+            return
+        if channel in ("connected", "recent_activity"):
+            online = True
+        elif channel == "disconnected":
+            online = False
+        else:
+            return
+        previous, self.connected = self.connected, online
+        if previous is not None and previous != online:
+            self.advance()
+            self.life.offer("back" if online else "lost")
+            self.publish()
 
     def accept(self, data):
         if self.events is None or not data.get("activity"):
@@ -296,7 +339,7 @@ class PetController(QObject):
         batch = data["activity"]
         self.baseline = batch["gap"] or self.events.epoch != batch["epoch"]
         if self.baseline:
-            self.life.pending = None
+            self.life.clear_remote_event()
         for kind in self.events.receive(batch, now()):
             self.signal(kind)
 

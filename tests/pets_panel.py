@@ -13,7 +13,8 @@ from control_center_capture import visual_item, click
 from marvin.core.activity import Activity
 from marvin.mcp.access import LocalAccess
 from marvin.ui.panel import RuntimePanel
-from marvin.ui.pets.controller import NAMES
+from marvin.ui.pets.controller import NAMES, now
+from marvin.ui.pets.life import PetLife
 
 
 def wait_for(predicate):
@@ -172,6 +173,29 @@ def lifecycle(p):
         p.preference("petCharacter", name)
     stage = visual_item(w, "petSurface")
     wait_for(lambda: stage.property("ready") and c.life is not None and c.life.name == "sei")
+    # Changes on the production status line reach the resident without
+    # converting an initial sample or a fast reconnect into a celebration.
+    def link(state):
+        p.snapshot = dict(server_connected=True, server_state=state, pid=1)
+        p.changed.emit()
+        QTest.qWait(1)  # let deferred QML bindings settle
+
+    link("connected")
+    assert c.connected and not c.life.pending
+    link("offline")
+    assert c.life.pending[0] == "lost"
+    link("connected")
+    assert not c.life.pending
+    link("offline")
+    c.life.advance(c.life.hold)
+    assert c.life.reaction == "lost" and c.life.clip == "think"
+    c.life.advance(6000)
+    link("connected")
+    assert c.life.pending[0] == "back"
+    p.preference("petCharacter", "rin")
+    wait_for(lambda: stage.property("ready") and c.life and c.life.name == "rin")
+    p.preference("petCharacter", "sei")
+    wait_for(lambda: stage.property("ready") and c.life and c.life.name == "sei")
     facts = Activity()
     c.accept({"activity": facts.since(None, 0)})
     c.notice("briefing", "old")
@@ -214,12 +238,172 @@ def lifecycle(p):
     assert {"koda", "sei"} <= set(data["residents"])
 
 
+def travel_surface(p):
+    w, c = p.window, p.pets
+    w.resize(900, 760)
+    w.show()
+    marks = set()
+    for name in NAMES:
+        p.preference("petCharacter", name)
+        wait_for(lambda: c.life and c.life.name == name and visual_item(w, "petSurface").property("ready"))
+        stage = visual_item(w, "petSurface")
+        life = c.life = PetLife(c.life.pack)
+        actor = visual_item(w, "petSprite")
+        body = visual_item(w, "petPixels")
+        baseline = (actor.width(), actor.height())
+        for index in range(2):
+            desk = visual_item(w, f"petDesk{index}")
+            wait_for(lambda: desk.property("progress") == 1)
+            assert rect(stage).contains(rect(desk))
+
+        def check_pose():
+            c.publish()
+            c.timer.stop()
+            wait_for(lambda: actor.property("pose") == life.pose)
+            page, x, y, width, height, anchor, row_h, row_w = life.pack["frames"][life.pose]
+            current, = [v for v in body.childItems() if v.isVisible()]
+            assert (actor.width(), actor.height()) == baseline
+            assert current.property("page") == page
+            assert current.property("smooth")
+            assert [v for v in actor.childItems() if v.isVisible()] == [body]
+            assert actor.opacity() == body.opacity() == current.opacity() == 1
+            sx, sy = 113 / row_w, 113 / row_h
+            assert abs(current.x() + x * sx) < .001
+            assert abs(current.y() + y * sy) < .001
+            assert abs(body.width() - width * sx) < .001
+            assert abs(body.height() - height * sy) < .001
+            assert abs(body.x() + anchor * sx - 58) < .001
+            assert abs(body.y() + body.height() + stage.property("lift") - 121) < .001
+            assert abs(current.width() - life.pack["pages"][page]["width"] * sx) < .001
+            assert abs(current.height() - life.pack["pages"][page]["height"] * sy) < .001
+
+        # Expose every drawing of the greeting, including the switch to a
+        # different page and back. The previous pose must never show through.
+        for pose, ms in life.pack["clips"]["hello"]:
+            life.still("rest", ms, pose)
+            check_pose()
+
+        for key in life.hobbies:
+            life.begin(life.hobbies[key])
+            life.cue("setup", life.job.hobby["setup"]["clip"])
+            life.advance(next(ms for _, ms in life.track))
+            check_pose()
+            assert actor.property("job") == key
+            if key in ("chart", "archive", "plans", "data", "console", "beat", "tea"):
+                life.cue("activity", f"life_{key}_beat{int(key != 'tea')}")
+                life.advance(sum(ms for _, ms in life.track) // 2)
+                check_pose()
+                assert actor.property("pose") != 0
+
+        life = c.life = PetLife(c.life.pack)
+        life.begin(life.hobbies[{"rin": "beat", "koda": "console"}.get(name, life.pack["hobbies"][0]["id"])])
+        life.arrive()
+        life.advance(sum(ms for _, ms in life.track) + 230)
+        check_pose()
+        moment = visual_item(w, "petMoment")
+        assert moment.isVisible() and 0 <= moment.property("tick") < 124
+        tick = moment.property("tick")
+        wait_for(lambda: moment.property("tick") != tick)
+        if name == "orbi":
+            c.last_tick = now()
+            QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, rect(actor).center().toPoint())
+            assert life.pending and life.pending[0] == "tap"
+            flash = visual_item(w, "petTap")
+            assert flash.isVisible()
+            assert not c.interact("tap", False)
+            wait_for(lambda: not flash.isVisible())
+            c.timer.stop()
+        life = c.life = PetLife(c.life.pack)
+        check_pose()
+        c.last_tick = now()
+        QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, rect(actor).center().toPoint())
+        mark = visual_item(w, "petTap").property("mark").toVariant()
+        assert mark and tuple(mark) not in marks
+        marks.add(tuple(mark))
+        wait_for(lambda: bool(life.aside))
+        bubble = visual_item(w, "petAside")
+        wait_for(lambda: bubble.opacity() > .5)
+        assert bubble.property("line") == life.aside and rect(stage).contains(rect(bubble))
+        assert not rect(bubble).intersects(rect(body)), (name, rect(bubble), rect(body))
+        assert stage.property("residentName") == life.pack["name"]
+        wait_for(lambda: actor.property("pose") == life.pose and life.pose > 0)
+        assert life.pack["frames"][life.pose][0] == len(life.pack["pages"]) - 1
+        c.timer.stop()
+        if name == "koda":
+            interaction = visual_item(w, "petInteraction")
+            interaction.forceActiveFocus(Qt.TabFocusReason)
+            assert interaction.hasActiveFocus()
+            life.advance(3500)
+            life.still("rest", 900)
+            c.last_tick = now()
+            QTest.keyClick(w, Qt.Key_Space)
+            wait_for(lambda: life.aside_index.get("tap") == 2)
+            wait_for(lambda: bubble.property("line") == life.aside and bubble.opacity() > .5)
+            c.timer.stop()
+        life = c.life = PetLife(life.pack)
+        for kind, clip in (("lost", "think"), ("tap", "touch"), ("notice", "gazeLeft")):
+            life.reaction = kind
+            life.cue("reaction", clip)
+            life.advance(int(sum(ms for _, ms in life.track) * .45))
+            check_pose()
+            assert actor.property("reaction") == kind
+            assert not moment.isVisible()
+
+        life.reaction = ""
+        life.cue("sleepBreath", "rest_sleepLoop")
+        check_pose()
+        life.still("rest", 1200)
+        check_pose()
+        assert actor.property("pose") == 0
+        # The time between two painted poses drives the movement and effects.
+        life.reaction = "lost"
+        life.cue("reaction", "think")
+        check_pose()
+        start = actor.property("t")
+        wait_for(lambda: actor.property("t") > start + .04)
+        assert life.index == 0
+        life.reaction = ""
+        life.walk(1)
+        while life.phase == "rise":
+            life.advance(life.hold)
+        c.publish()
+        c.timer.stop()
+        if name in ("iva", "sol"):
+            check_pose()
+            assert life.step and not stage.property("lift")
+        else:
+            deck = visual_item(w, "petDeck")
+            assert not stage.property("step")
+            assert rect(stage).adjusted(-1, -1, 1, 1).contains(rect(deck))
+        while life.phase in ("travel", "settle"):
+            check_pose()
+            if life.step:
+                assert life.pose in {f for f, _ in life.pack["clips"]["walkRight"]}
+                assert body.property("mirror")
+                assert stage.property("position") == life.x
+                assert not stage.property("lift")
+            life.advance(life.hold)
+        c.publish()
+        assert stage.property("position") == 91
+        assert not stage.property("step") and not stage.property("lift")
+        if name in ("iva", "sol"):
+            life.walk(0)
+            while life.phase in ("rise", "travel", "settle"):
+                check_pose()
+                assert not body.property("mirror")
+                assert stage.property("position") == life.x
+                life.advance(life.hold)
+    w.hide()
+    wait_for(lambda: not c.timer.isActive())
+
+
 if __name__ == "__main__":
     app = QApplication([])
     with tempfile.TemporaryDirectory() as tmp, patch.object(RuntimePanel, "tick", lambda p: None):
         p = RuntimePanel(Mock(), LocalAccess(), Path(tmp), Mock(), Mock(), "")
         try:
             lifecycle(p)
+            travel_surface(p)
         finally:
             p.close()
             p.preference_worker.shutdown(wait=True)

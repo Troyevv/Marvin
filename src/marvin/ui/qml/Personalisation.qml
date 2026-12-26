@@ -70,10 +70,10 @@ ColumnLayout {
             uniformCellWidths: true
             columnSpacing: 6; rowSpacing: 6
             Repeater {
-                model: [["koda","Кода","Программирование"], ["iva","Ива","Инженерия"],
-                        ["orbi","Орби","Навигация"], ["nimi","Ними","Диагностика"],
-                        ["sol","Соль","Растения"], ["mira","Мира","Архив"],
-                        ["rin","Рин","Музыка"], ["sei","Сэй","Чай"]]
+                model: [["koda","Кода","Код, кофе и сарказм"], ["iva","Ива","Неугомонная изобретательница"],
+                        ["orbi","Орби","Штурман и любительница звёзд"], ["nimi","Ними","Любопытная исследовательница"],
+                        ["sol","Соль","Заботливая садовница"], ["mira","Мира","Хранительница историй"],
+                        ["rin","Рин","Музыкант с вечным ритмом в голове"], ["sei","Сэй","Спокойный чайный мастер"]]
                 PetButton {
                     id: resident
                     required property var modelData
@@ -90,9 +90,13 @@ ColumnLayout {
                         spacing: 2
                         Image {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: 32; height: 36; fillMode: Image.PreserveAspectFit
-                            smooth: false; asynchronous: true; cache: false
-                            source: visible ? "../pets/assets/" + resident.modelData[0] + "/portrait.png" : ""
+                            width: 40; height: 36
+                            fillMode: Image.PreserveAspectFit
+                            readonly property int cropLeft: ({iva: 86, koda: 96, mira: 76, nimi: 100,
+                                                          orbi: 99, rin: 99, sei: 85, sol: 100})[resident.modelData[0]]
+                            sourceClipRect: Qt.rect(cropLeft, 2, 150, 126)
+                            asynchronous: true
+                            source: visible ? "../pets/assets/redraw/" + resident.modelData[0] + ".png" : ""
                         }
                         Txt {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -121,6 +125,15 @@ ColumnLayout {
                     onClicked: panel.setNumber("petSize", modelData)
                 }
             }
+        }
+        Txt {
+            visible: panel.preferences.petPresentation === "pet"
+            Layout.fillWidth: true
+            color: Theme.muted
+            size: 13
+            text: panel.preferences.animations
+                ? "Нажмите на питомца на «Обзоре», чтобы поздороваться. Когда он вернётся к занятию, нажмите ещё раз — он покажет, чем занят."
+                : "Сейчас питомец неподвижен. Чтобы увидеть жесты и реплики, включите анимации интерфейса."
         }
     }
     GridLayout {
