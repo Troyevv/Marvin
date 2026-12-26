@@ -21,7 +21,7 @@ private fun Toggle(name: String, on: Boolean, change: (Boolean) -> Unit) {
 }
 
 @Composable
-internal fun Modules(generation: Int, filesOn: Boolean, changeFiles: (Boolean) -> Unit) {
+internal fun Modules(generation: Int, filesOn: Boolean, openApps: () -> Unit, changeFiles: (Boolean) -> Unit) {
     val context = LocalContext.current
     val prefs = context.prefs()
     val scheme = MaterialTheme.colorScheme
@@ -66,6 +66,9 @@ internal fun Modules(generation: Int, filesOn: Boolean, changeFiles: (Boolean) -
                 scope.launch(Dispatchers.IO) { Inbox.configure(context, replies.scope, enabled = value) }
             }
         }
+    }
+    Tile(R.drawable.ic_apps, "Приложения", "Список и время использования", onOpen = openApps) {
+        Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.size(24.dp), tint = scheme.primary)
     }
     Spacer(Modifier.height(15.dp))
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

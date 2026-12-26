@@ -67,6 +67,7 @@ internal class Channel(private val context: Context) {
         if (prefs.getBoolean(SYSTEM, true)) next.putAll(system)
         if (supportsInbox && binding.isNotEmpty() && Inbox.state.value.enabled && binding == Inbox.state.value.scope)
             next.putAll(inbox)
+        next.putAll(AppTools.available(context, binding))
         for (module in active) for (tool in module.tools) {
             next[module.fullName(tool)] = "Read " + tool.replace('_', ' ') + " from Android extension " +
                 module.id + " (" + module.identity.toByteArray().digest().hex().take(16) + ")"
@@ -76,6 +77,7 @@ internal class Channel(private val context: Context) {
         names = next
         tools = JSONArray(names.map { (name, description) ->
             val message = name in inbox
+            if (name in AppTools.names) return@map AppTools.definition(name, description)
             val inputs = JSONObject()
             if (message) {
                 for (field in listOf("profile_id", "message_id")) inputs.put(field, obj("type" to "string"))
@@ -206,7 +208,7 @@ internal class Channel(private val context: Context) {
         val result = obj("request_id" to call.getString("request_id"))
         val name = call.getString("name")
         if (call.getString("device_id") != device || call.getString("revision") != revision ||
-            (name !in inbox && call.getJSONObject("arguments").length() != 0) || !names.containsKey(name) ||
+            (name !in inbox && name !in AppTools.names && call.getJSONObject("arguments").length() != 0) || !names.containsKey(name) ||
             !prefs.getBoolean("enabled", false) || probe && name != "marvin_get_status") {
             return result.put("error", "permission_denied")
         }
@@ -214,11 +216,15 @@ internal class Channel(private val context: Context) {
         fun allowed() = prefs.getBoolean("enabled", false) && prefs.getString("device", null) == device &&
             (name !in system || prefs.getBoolean(SYSTEM, true)) &&
             (name !in inbox || (supportsInbox && Inbox.state.value.enabled && binding == Inbox.state.value.scope)) &&
+            (name !in AppTools.names || name in AppTools.available(context, binding)) &&
             (provider == null || provider in context.activeExtensions())
         if (!allowed()) return result.put("error", "permission_denied")
         val value = try {
             if (name in inbox) Inbox.handle(context, device, call)
+            else if (name in AppTools.names) AppTools.read(context, binding, name, call.getJSONObject("arguments"))
             else if (provider == null) read(name) else context.readExtension(provider, name)
+        } catch (error: AppRequestError) {
+            return result.put("error", error.code)
         } catch (error: InboxError) {
             return result.put("error", error.code)
         } catch (_: Exception) {
@@ -255,6 +261,7 @@ internal class Channel(private val context: Context) {
                 binding = reply.optJSONObject("inbox")?.let { Inbox.scope(device, it) }.orEmpty()
                 try {
                     Inbox.bind(context, binding)
+                    AppTools.reconcile(context, binding)
                 } catch (_: android.database.SQLException) {
                     binding = ""
                     supportsInbox = false
