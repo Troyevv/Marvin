@@ -652,8 +652,44 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["text"] for row in visible["elements"]],
                          ["Марс · Следы воды", "Луна · Обратная сторона", "Марс · Посадка ровера"])
         await snapshot("lab-podcasts")
+        action, nav = "android_prepare_ui_action", "android_navigate"
+        self.assertNotIn(action, devices.sessions[device].tools)
         await lab_click("Остановить")
         await absent()
+        await click("Управление")
+        await click("Открыть стенд")
+        await lab_click("Разрешить просмотр выпусков")
+
+        async def view():
+            return await call(tree, package_name=lab)
+
+        first = await view()
+        self.assertEqual(first["remaining_steps"], 10)
+        before = dict(package_name=lab, screen_id=first["screen_id"])
+        await call(action, "wrong-id", "invalid_argument", **before, action="tap", element_id="row-1", x=1)
+        self.assertEqual((await call(action, "hidden-1", **before, action="tap", element_id="row-4"))["status"], "denied")
+        move = dict(**before, action="scroll_down", element_id="list")
+        self.assertEqual((await call(action, "move-001", **move))["status"], "succeeded")
+        self.assertEqual((await call(action, "move-001", **move))["status"], "succeeded")
+        self.assertEqual((await call(action, "old-view", **move))["reason"], "stale_screen")
+        second = await view()
+        self.assertEqual(second["remaining_steps"], 9)
+        self.assertEqual(second["elements"][0]["element_id"], "row-3")
+        self.assertEqual((await call(action, "open-row", package_name=lab, screen_id=second["screen_id"],
+                                     action="tap", element_id="row-3"))["status"], "succeeded")
+        self.assertEqual((await call("operations_get", "open-row"))["status"], "succeeded")
+        details = await view()
+        self.assertEqual(len(details["elements"]), 1)
+        await snapshot("lab-episode")
+        self.assertEqual((await call(nav, "nav-back", package_name=lab, screen_id=details["screen_id"],
+                                     action="back"))["status"], "succeeded")
+        listing = await view()
+        self.assertEqual(listing["remaining_steps"], 7)
+        self.assertEqual((await call(nav, "nav-home", package_name=lab, screen_id=listing["screen_id"],
+                                     action="home"))["status"], "submitted")
+        await absent()
+        await asyncio.to_thread(open_app)
+        await click("Модули")
 
     async def test_real_android(self):
         self.rows[1] = self.rows[1].model_copy(update={"label": "Ноутбук"})

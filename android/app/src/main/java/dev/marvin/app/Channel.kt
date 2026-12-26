@@ -235,7 +235,11 @@ internal class Channel(private val context: Context) {
         } catch (_: Exception) {
             return result.put("error", "source_unavailable")
         }
-        if (!allowed()) return result.put("error", "permission_denied")
+        // Navigation out of the lab closes access. Only the matching receipt can still be returned.
+        if (!allowed() && !(name in ScreenLab.descriptions && value.optString("reason") == "leaving" &&
+                value.optString("tool") == name && binding == Inbox.state.value.scope &&
+                "operations_get" in Controls.available(context, binding) && prefs.getBoolean("enabled", false) &&
+                prefs.getString("device", null) == device)) return result.put("error", "permission_denied")
         value.put("observed_at", System.currentTimeMillis())
         if (probe) return result.put("ok", value.getString("status") == "ok")
         val content = JSONArray().put(obj("type" to "text", "text" to value.toString()))
