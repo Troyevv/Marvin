@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "core.rich-briefing",
+  "component": "core",
+  "category": "new",
+  "title": "Наглядный брифинг Dot на Android",
+  "detail": "Обновите Marvin на телефоне или планшете до 0.3.2. В брифинге появились графики, таблицы и показатели RichResponse. Меню «Разделы» открывает нужную карточку.",
+  "pr": 372
+}

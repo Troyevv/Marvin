@@ -74,6 +74,8 @@ jobs:
             marvin-measurements.png
             marvin-reader.png
             covas-reader.png
+            marvin-server-reader.png
+            covas-values.png
             file-receive.png
             android-modules.png
             covas-home.png

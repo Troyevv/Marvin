@@ -28,13 +28,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 
 @Composable
-internal fun FileExchange(files: Transfers, peers: List<Peer>, page: Int) {
+internal fun FileExchange(files: Transfers, peers: List<Peer>, page: Int, reading: Boolean) {
     val state by files.state.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) files.select(uri)
     }
     val c = MaterialTheme.colorScheme
-    if (!state.busy && state.message.isEmpty() && (page == 0 || page == 2)) {
+    if (!reading && !state.busy && state.message.isEmpty() && (page == 0 || page == 2)) {
         Button(onClick = { picker.launch(arrayOf("*/*")) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp).heightIn(min = 52.dp)) {
             Icon(painterResource(R.drawable.ic_upload_simple), null, Modifier.size(23.dp))

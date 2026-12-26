@@ -122,7 +122,12 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await snapshot("marvin-home")
         await click("Dot", "content-desc")
         await asyncio.to_thread(lambda: find("text", "Домашний компьютер", exact=True, package=APP))
+        await asyncio.to_thread(lambda: find("text", "12%", exact=True, package=APP))
         await snapshot("marvin-reader")
+        await click("Разделы")
+        await click("Сервер")
+        await asyncio.to_thread(lambda: find("text", "Сервер на связи", exact=True, package=APP))
+        await snapshot("marvin-server-reader")
         await click("Мой дом")
         await click("Это устройство")
         await asyncio.to_thread(lambda: find("text", "За 7 дней", exact=True, package=APP))
@@ -163,6 +168,11 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Брифинг Dot")
         await asyncio.to_thread(lambda: find("text", "Домашний компьютер", exact=True, package=APP))
         await snapshot("covas-reader")
+        await click("Разделы")
+        await click("Система")
+        await click("Все значения")
+        await asyncio.to_thread(lambda: find("text", "Скрыть значения", exact=True, package=APP))
+        await snapshot("covas-values")
         await click("Мой дом")
         await asyncio.to_thread(adb, "shell", "wm", "size", "900x1980")
         try:
@@ -224,9 +234,32 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         edition = dict(briefing_id="reader-ci", generated=stamp, valid_until=stamp+3600, cards=[
             dict(category="system", title="Домашний компьютер", text="Загрузка процессора в норме.",
                  provenance="Система", observed=stamp, availability="available", severity="info",
-                 rich_response=dict(version=1, blocks=[dict(type="metrics", items=[dict(label="CPU", value=12, unit="%")])])),
+                 rich_response=dict(version=1, blocks=[
+                     dict(type="metrics", items=[dict(label="Процессор", value=12, unit="%"),
+                                                 dict(label="Память", value=8.4, unit="ГБ")]),
+                     dict(type="chart", kind="line", title="Нагрузка за час", unit="%",
+                          labels=[f"09:{i:02}" for i in range(0, 60, 5)],
+                          series=[dict(name="Процессор", values=[8, 24, 17, 16, 44, 18, None, 25, 29, 15, 19, 12])]),
+                     dict(type="progress", label="Занято на диске", value=62),
+                     dict(type="comparison", label="Память", before=9.2, after=8.4, unit="ГБ"),
+                     dict(type="divider"),
+                     dict(type="heading", text="Наблюдения"),
+                     dict(type="markdown", text="**Пик** в 09:20. Сейчас всё в норме."),
+                     dict(type="table", columns=["Служба", "Состояние"], rows=[["Marvin", "В сети"], ["VPN", None]]),
+                     dict(type="code", language="text", text="ok"),
+                 ])),
             dict(category="server", title="Сервер на связи", text="Службы работают.",
-                 provenance="Marvin Server", observed=stamp, availability="available", severity="info")])
+                 provenance="Marvin Server", observed=stamp, availability="available", severity="info",
+                 rich_response=dict(version=1, blocks=[
+                     dict(type="status", tone="success", text="Ошибок нет"),
+                     dict(type="chart", kind="donut", title="Хранилище", unit="ГБ", labels=["Занято", "Свободно"],
+                          series=[dict(name="Системный диск", values=[320, 180])]),
+                     dict(type="steps", items=[dict(label="Проверка служб", state="success")]),
+                     dict(type="chart", kind="bar", title="Изменения", labels=["Утро", "Вечер"],
+                          series=[dict(name="Баланс", values=[-1, 2])]),
+                     dict(type="chart", kind="horizontal", title="Сеть", labels=["Приём", "Отдача"],
+                          series=[dict(name="Трафик", values=[0, None])]),
+                 ]))])
         publication = dict(generation=devices.store.run(household.read).generation, profile_id=profile, edition=edition)
         (await self.post(0, "poll", session, 3, revision=args["expected_revision"], publication=publication)).raise_for_status()
         (await self.post(0, "close", session, 4)).raise_for_status()
