@@ -11,6 +11,18 @@ from . import household
 from .briefings import local
 
 
+# While awaiting a receiver, never reload over a time picker or unsaved profile settings.
+WAIT_SCRIPT = """
+const timer = setTimeout(() => location.reload(), 4000);
+for (const type of ['focusin', 'input', 'change', 'click', 'pointerdown', 'keydown']) {
+    document.addEventListener(type, () => {
+        clearTimeout(timer);
+        document.getElementById('wait-hint').hidden = false;
+    }, {capture: true, once: true});
+}
+"""
+
+
 def family_panel(channel, family, roster, nonce, button):
     channel.reconcile()
     connected = bool(channel.sub)
@@ -214,7 +226,16 @@ def panel(owner, token, fields, path):
         refresh = refresh or bool(channel.profiles and not channel.sub and not channel.pending_url)
         if channel.pending_url or watch.pending_url:
             refresh = False
-    response = page("Dot на сервере", body + "</form>", active=path)
+    body += "</form>"
+    if refresh and family.profiles:
+        script_nonce = secrets.token_urlsafe(24)
+        body += ('<p id="wait-hint" hidden>Автообновление приостановлено. '
+                 'Сохраните изменения или обновите страницу для проверки подписки.</p>'
+                 f'<script nonce="{script_nonce}">{WAIT_SCRIPT}</script>')
+        response = page("Dot на сервере", body, active=path)
+        response.headers["Content-Security-Policy"] += f"; script-src 'nonce-{script_nonce}'"
+        return response
+    response = page("Dot на сервере", body, active=path)
     if refresh:
         response.headers["Refresh"] = "4"
     return response

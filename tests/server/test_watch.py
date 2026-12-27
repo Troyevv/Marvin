@@ -93,6 +93,14 @@ class Channel(unittest.IsolatedAsyncioTestCase):
         watch.state["facts"] = dict(observed=time.time(),readings=[],cpu=10)
         channel = watch.briefings
         channel.configure(profile,"09:00")
+        challenges = {}
+        owner = SimpleNamespace(session=lambda token:challenges, shell=SimpleNamespace(core=self.core),origin="https://test")
+        path = "/v1/owner/shell/dot"
+        waiting = panel(owner, "owner", None, path)
+        self.assertNotIn("Refresh", waiting.headers)
+        script_nonce = re.search('<script nonce="([^"]+)">', waiting.body.decode())[1]
+        self.assertIn(f"script-src 'nonce-{script_nonce}'", waiting.headers["Content-Security-Policy"])
+        self.assertIn(b"clearTimeout(timer)", waiting.body)
         sent = []
 
         def send(sub, body, event, check):
@@ -111,10 +119,10 @@ class Channel(unittest.IsolatedAsyncioTestCase):
             while not channel.pending_url and not request.done():
                 await asyncio.sleep(.01)
         if not request.done():
-            challenges = {}
-            owner = SimpleNamespace(session=lambda token:challenges, shell=SimpleNamespace(core=self.core),origin="https://test")
-            path = "/v1/owner/shell/dot"
-            html = panel(owner,"owner",None,path).body.decode()
+            proposal = panel(owner,"owner",None,path)
+            self.assertNotIn("Refresh", proposal.headers)
+            self.assertNotIn(b"<script", proposal.body)
+            html = proposal.body.decode()
             nonce = re.search('name="challenge" value="([^"]+)"',html)[1]
             panel(owner,"owner",dict(challenge=nonce,choice="family_accept_"+channel.indefinite_token),path)
         await request
