@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity android:name=".DisplayLab" android:exported="true" android:permission="android.permission.DUMP" />
-        <activity android:name=".WidgetHostLab" android:exported="false" android:process=":widgethost" />
+        <activity android:name=".WidgetHostLab" android:exported="true" android:process=":widgethost"
+            android:permission="android.permission.DUMP" />
+        <receiver android:name=".WidgetPublisherLab" android:exported="true" android:permission="android.permission.DUMP" />
     </application>
 </manifest>

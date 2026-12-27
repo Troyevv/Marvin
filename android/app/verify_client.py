@@ -55,12 +55,14 @@ class AdaptiveDisplay(unittest.TestCase):
 
     def check_widget_process(self):
         def publish(online, prior=""):
-            adb("shell", "am", "start", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
+            adb("shell", "am", "broadcast", "-n", APP + "/dev.marvin.app.WidgetPublisherLab",
                 "--ez", "publish", "true" if online else "false")
             expected = "|1 / 1|" if online else "|—|Нет связи|"
             return self.widget_report(lambda line: expected in line and not line.startswith(prior + "|"))
 
         # Only the disposable lab's debug package. Keep the independent widget host running.
+        adb("shell", "am", "start", "-S", "-W", "-n", APP + "/dev.marvin.app.WidgetHostLab")
+        self.widget_report(lambda line: line == "host ready")
         first = publish(True)
         generation = first.split("|")[0]
         host = adb("shell", "pidof", APP + ":widgethost").strip()

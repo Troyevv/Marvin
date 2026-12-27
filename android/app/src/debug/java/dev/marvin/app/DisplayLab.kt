@@ -19,18 +19,6 @@ import org.json.JSONArray
 class DisplayLab : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (intent.hasExtra("publish")) {
-            val state = if (intent.getBooleanExtra("publish", false))
-                Live("Тест", listOf(Peer("Phone", "Test", true, true, "lab", false, "phone", null)),
-                    online = true, exchange = ExchangeTime())
-            else Live("Нет связи")
-            val view = widgetView(this, Card.HOME, widgetData(state, InboxState(), false, Residents.resolve("koda"),
-                "phone", 81, null, System.currentTimeMillis() / 1000.0, android.os.SystemClock.elapsedRealtime()))
-            startActivity(android.content.Intent(this, WidgetHostLab::class.java).putExtra("widget", view)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-            finish()
-            return
-        }
         val data = obj("fresh" to true, "latest" to obj("observed" to 1782805700, "cpu" to 18,
             "ram" to 46, "disk" to 68, "cpu_c" to 51), "trend" to JSONArray().apply {
             repeat(28) { put(obj("cpu" to (10 + 13 * it % 65))) }
