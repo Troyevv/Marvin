@@ -31,13 +31,26 @@ internal fun trendPicture(values: List<Int?>, color: Int) = picture(640, 90) { b
     brush.color = color
     brush.strokeWidth = 4f
     brush.strokeCap = Paint.Cap.ROUND
+    val area = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(0f, 0f, 0f, 90f, color and 0x00ffffff or 0x66000000,
+            color and 0x00ffffff, Shader.TileMode.CLAMP)
+    }
     var prev: PointF? = null
     values.forEachIndexed { index, value ->
         if (value == null) prev = null
         else {
             val x = 3f + index * 634f / values.lastIndex.coerceAtLeast(1)
             val y = 87f - value * .84f
-            prev?.let { drawLine(it.x, it.y, x, y, brush) } ?: drawPoint(x, y, brush)
+            prev?.let {
+                drawPath(Path().apply {
+                    moveTo(it.x, 90f)
+                    lineTo(it.x, it.y)
+                    lineTo(x, y)
+                    lineTo(x, 90f)
+                    close()
+                }, area)
+                drawLine(it.x, it.y, x, y, brush)
+            } ?: drawPoint(x, y, brush)
             prev = PointF(x, y)
         }
     }

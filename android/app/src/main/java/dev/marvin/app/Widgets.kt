@@ -73,7 +73,7 @@ internal fun widgetData(state: Live, inbox: InboxState, amber: Boolean, pet: Res
     val warning = state.warning(now)
     val headline = when {
         !state.online -> "Нет связи"
-        else -> warning?.second ?: cue?.reaction?.caption ?: "На связи"
+        else -> warning?.second ?: cue?.reaction?.caption ?: "Всё спокойно"
     }
     return WidgetData(state.online, amber, daylight(), pet, headline,
         if (state.online) "В сети · " + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))

@@ -89,96 +89,126 @@ internal fun DevicesHome(amber: Boolean, state: Live, profile: String, left: Dp?
     val rows = (visible + state.server()).filter { group == null || it.owner == group }
     val power = rememberPower()
     val current = rows.find { it.id == chosen } ?: if (left != null) rows.last() else null
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
-        Column(Modifier.widthIn(max = left ?: 580.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            Banner(amber, state, profile, alerts, read, settings)
-            Column(Modifier.padding(horizontal = 19.dp)) {
-                UpdatePanel(full = false)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Heading("Устройства")
-                    Spacer(Modifier.weight(1f))
-                    Box(Modifier.widthIn(max = 148.dp)) {
-                        OutlinedButton(onClick = { menu = true }, contentPadding = PaddingValues(horizontal = 12.dp),
-                            border = BorderStroke(1.dp, c.primary.copy(.27f))) {
-                            Text(group ?: "Все", Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Icon(painterResource(R.drawable.ic_caret_down), null, Modifier.padding(start = 6.dp).size(16.dp))
-                        }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            (listOf<String?>(null) + groups).forEach {
-                                DropdownMenuItem(text = { Text(it ?: "Все") },
-                                    onClick = { filter = it; chosen = null; menu = false })
-                            }
-                        }
-                    }
-                }
-                rows.forEach { peer ->
-                    val status = when {
-                        peer.self -> "Это устройство"
-                        !peer.online -> "Нет связи"
-                        peer.kind == "server" -> "Общий сервер"
-                        peer.owner != profile -> peer.owner + " · В сети"
-                        else -> "В сети"
-                    }
-                    Tile(peer.symbol(peer.id in laptops), peer.name, status, peer.online && !peer.self,
-                        { chosen = peer.id }, left != null && peer.id == current?.id) {
-                        val charge = if (peer.self) power else peer.metrics?.takeIf { peer.online }
-                            .fresh(System.currentTimeMillis() / 1000.0).percent("battery") ?: -1
-                        if (charge in 0..100) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (LocalPet.current.id != DOT) {
-                                    LinearProgressIndicator(progress = { charge / 100f }, modifier = Modifier.width(50.dp),
-                                        color = if (charge < 16) Color(0xffffbf78) else c.primary)
-                                } else Icon(painterResource(R.drawable.ic_battery_high), null,
-                                    Modifier.size(21.dp), tint = if (charge < 16) c.error else mint)
-                                Text(" $charge%", style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                        Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.size(18.dp), tint = c.primary)
-                    }
-                }
-            }
-        }
-        if (current != null) key(current.id) {
-            val content = @Composable {
-                val peer = current
-                DeviceFacts(peer, peer.id in laptops) {
-                    if (peer.kind == "server") {
-                        val host = prefs.getString("host", "").orEmpty()
-                        if (host.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Адрес сервера", color = c.onSurfaceVariant)
-                            Text(host)
-                        }
-                    }
-                    else {
-                        if (peer.kind == "windows") {
-                            if (peer.tasks != null) {
-                                Button(onClick = { tasks(peer.id) }) {
-                                    Icon(painterResource(R.drawable.ic_check_square), null, Modifier.size(21.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Задачи компьютера")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val hasPet = LocalPet.current.id != DOT
+        // Keep a full 3:2 room above both panes in portrait. In landscape the list scrolls
+        // independently below the room. Very short split windows scroll as one column.
+        val across = hasPet && maxWidth >= 600.dp && maxHeight >= maxWidth / 1.5f + 380.dp && maxHeight > maxWidth
+        val pane = if (hasPet && !across && left != null) minOf(left, (maxHeight - 238.dp).coerceAtLeast(235.dp) * 1.5f) else left
+        val pinned = hasPet && !across && pane != null && maxHeight >= 474.dp
+        Column(Modifier.fillMaxSize()) {
+            if (across) Banner(amber, state, profile, alerts, read, settings, tabletScene = true)
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.Center) {
+                val listScroll = rememberScrollState()
+                Column(Modifier.widthIn(max = pane ?: 700.dp).fillMaxWidth()
+                    .then(if (pinned || across) Modifier else Modifier.verticalScroll(listScroll))) {
+                    if (!across) Banner(amber, state, profile, alerts, read, settings, tabletScene = pinned)
+                    Column(Modifier.then(if (pinned || across) Modifier.weight(1f).verticalScroll(listScroll)
+                        else Modifier).padding(horizontal = 19.dp)) {
+                        UpdatePanel(full = false)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Heading("Устройства")
+                            Spacer(Modifier.weight(1f))
+                            Box(Modifier.widthIn(max = 148.dp)) {
+                                OutlinedButton(onClick = { menu = true }, contentPadding = PaddingValues(horizontal = 12.dp),
+                                    border = BorderStroke(1.dp, c.primary.copy(.27f))) {
+                                    Text(group ?: "Все", Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Icon(painterResource(R.drawable.ic_caret_down), null, Modifier.padding(start = 6.dp).size(16.dp))
+                                }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    (listOf<String?>(null) + groups).forEach {
+                                        DropdownMenuItem(text = { Text(it ?: "Все") },
+                                            onClick = { filter = it; chosen = null; menu = false })
+                                    }
                                 }
                             }
-                            val laptop = peer.id in laptops
-                            OutlinedButton(onClick = {
-                                laptops = if (laptop) laptops - peer.id else laptops + peer.id
-                                prefs.edit().putStringSet("laptops", laptops).apply()
-                            }) {
-                                Icon(painterResource(if (laptop) R.drawable.ic_desktop else R.drawable.ic_laptop),
-                                    null, Modifier.size(24.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (laptop) "Показать как ПК" else "Показать как ноутбук")
+                        }
+                        rows.forEach { peer ->
+                            val status = when {
+                                peer.self -> "Это устройство"
+                                !peer.online -> "Нет связи"
+                                peer.kind == "server" -> "Общий сервер"
+                                peer.owner != profile -> peer.owner + " · В сети"
+                                else -> "В сети"
+                            }
+                            Tile(peer.symbol(peer.id in laptops), peer.name, status, peer.online && !peer.self,
+                                { chosen = peer.id }, left != null && peer.id == current?.id) {
+                                val charge = if (peer.self) power else peer.metrics?.takeIf { peer.online }
+                                    .fresh(System.currentTimeMillis() / 1000.0).percent("battery") ?: -1
+                                if (charge in 0..100) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (LocalPet.current.id != DOT) {
+                                            LinearProgressIndicator(progress = { charge / 100f }, modifier = Modifier.width(50.dp),
+                                                color = if (charge < 16) Color(0xffffbf78) else c.primary)
+                                        } else Icon(painterResource(R.drawable.ic_battery_high), null,
+                                            Modifier.size(21.dp), tint = if (charge < 16) c.error else mint)
+                                        Text(" $charge%", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                                Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.size(18.dp), tint = c.primary)
                             }
                         }
-                        peer.toolCount?.let { Text("Инструментов MCP · $it") }
-                        if (peer.online) Text(if (peer.files) "Обмен файлами доступен" else "Обмен файлами недоступен")
                     }
                 }
-            }
-            if (left != null) {
-                Panel(Modifier.weight(1f).fillMaxHeight().padding(top = 20.dp, end = 20.dp)) {
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp)) { content() }
+                if (current != null) key(current.id) {
+                    val content = @Composable {
+                        val peer = current
+                        DeviceFacts(peer, peer.id in laptops) {
+                            if (peer.kind == "server") {
+                                val host = prefs.getString("host", "").orEmpty()
+                                if (host.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Адрес сервера", color = c.onSurfaceVariant)
+                                    Text(host)
+                                }
+                            }
+                            else {
+                                if (peer.kind == "windows") {
+                                    if (peer.tasks != null) {
+                                        Button(onClick = { tasks(peer.id) }) {
+                                            Icon(painterResource(R.drawable.ic_check_square), null, Modifier.size(21.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Задачи компьютера")
+                                        }
+                                    }
+                                    val laptop = peer.id in laptops
+                                    OutlinedButton(onClick = {
+                                        laptops = if (laptop) laptops - peer.id else laptops + peer.id
+                                        prefs.edit().putStringSet("laptops", laptops).apply()
+                                    }) {
+                                        Icon(painterResource(if (laptop) R.drawable.ic_desktop else R.drawable.ic_laptop),
+                                            null, Modifier.size(24.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(if (laptop) "Показать как ПК" else "Показать как ноутбук")
+                                    }
+                                }
+                                peer.toolCount?.let { Text("Инструментов MCP · $it") }
+                                if (peer.online) Text(if (peer.files) "Обмен файлами доступен" else "Обмен файлами недоступен")
+                            }
+                        }
+                    }
+                    if (left != null) {
+                        Column(Modifier.weight(1f).fillMaxHeight().padding(top = 16.dp, end = 16.dp)
+                            .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Panel(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(19.dp)) { content() }
+                            }
+                            val others = rows.filter { it.id != current.id && it.online &&
+                                it.metrics.fresh(System.currentTimeMillis() / 1000.0) != null }
+                            if (others.isNotEmpty()) {
+                                Heading("Сейчас дома")
+                                for (other in others) {
+                                    Panel(Modifier.fillMaxWidth()) {
+                                        Column(Modifier.clickable { chosen = other.id }.padding(17.dp)) {
+                                            Snapshot(other.metrics, other.name)
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                    } else DeviceDialog({ chosen = null }, content)
                 }
-            } else DeviceDialog({ chosen = null }, content)
+            }
         }
     }
 }

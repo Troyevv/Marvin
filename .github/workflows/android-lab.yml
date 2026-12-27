@@ -99,7 +99,7 @@ jobs:
             covas-tv*.png
             marvin-measurements.png
             marvin-picker.png
-            marvin-pet.png
+            marvin-pet*.png
             marvin-widgets.png
             covas-widgets.png
             marvin-reply.png

@@ -109,6 +109,19 @@ class AdaptiveDisplay(unittest.TestCase):
                 adb("shell", "settings", "put", "global", "animator_duration_scale", original)
 
 
+def check_pet_tablet():
+    with landscape(1200):
+        find("content-desc", "Кода", exact=True, package=APP)
+        Path("marvin-pet-tablet.png").write_bytes(subprocess.check_output(
+            ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15))
+        adb("shell", "wm", "user-rotation", "lock", "0")
+        time.sleep(2)
+        find("content-desc", "Кода", exact=True, package=APP)
+        find("text", "Брифинг Dot", exact=True, package=APP)
+        Path("marvin-pet-portrait.png").write_bytes(subprocess.check_output(
+            ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15))
+
+
 def check_tablet():
     with landscape(1200):
         find("text", "Адрес сервера", exact=True, package=APP)
@@ -522,11 +535,16 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Настройки")
         await click("Персонаж")
         await click("Кода")
+        await asyncio.to_thread(lambda: find("content-desc", "Анимация · Кода", exact=True, package=APP))
         await snapshot("marvin-picker")
+        await click("Далее")
+        await asyncio.to_thread(lambda: find("text", "1 / 78", exact=True, package=APP))
         await click("Готово")
         await click("Обзор")
         await click("Кода", "content-desc")
         await snapshot("marvin-pet")
+        await snapshot("marvin-pet-next")
+        await asyncio.to_thread(check_pet_tablet)
         await click("Брифинг Dot")
         await click("Мой дом")
         await click("Настройки")

@@ -90,17 +90,19 @@ internal fun Light() {
 }
 
 @Composable
-internal fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> Unit, read: () -> Unit, open: () -> Unit) {
+internal fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> Unit, read: () -> Unit, open: () -> Unit,
+                    tabletScene: Boolean = false) {
     val c = MaterialTheme.colorScheme
     val context = LocalContext.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val tap = remember { MutableInteractionSource() }
         val pressed by tap.collectIsPressedAsState()
-        val width = maxWidth.coerceAtMost(560.dp)
+        val width = if (tabletScene) maxWidth else maxWidth.coerceAtMost(560.dp)
         val pet = LocalPet.current
         val scene = pet.id != DOT
-        val roomHeight = width * .66f
-        if (scene) PetStage(pet, Modifier.align(Alignment.TopCenter).padding(top = 51.dp)
+        val roomHeight = width / 1.5f
+        val inset = if (tabletScene) 0.dp else 51.dp
+        if (scene) PetStage(pet, Modifier.align(Alignment.TopCenter).padding(top = inset)
             .width(width).height(roomHeight), state.cue)
         else DotHorizon(amber, Modifier.align(Alignment.TopEnd).width(width).height(212.dp), pressed)
         Column(Modifier.padding(horizontal = 21.dp, vertical = 12.dp)) {
@@ -123,9 +125,10 @@ internal fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> 
                 }
             }
             Spacer(Modifier.height(if (width < 365.dp) 1.dp else 7.dp))
-            Column(if (scene) Modifier.heightIn(min = roomHeight - 10.dp) else Modifier) {
+            Column(if (scene) Modifier.heightIn(min = roomHeight + inset - 64.dp) else Modifier) {
                 Heading("Мой дом", true)
-                Row(Modifier.widthIn(max = width * .62f),
+                Row(Modifier.widthIn(max = width * .62f).then(if (scene) Modifier.clip(RoundedCornerShape(10.dp))
+                    .background(c.background.copy(.68f)).padding(horizontal = 8.dp, vertical = 3.dp) else Modifier),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (state.online) Light()
                     Text(state.status, color = c.onSurfaceVariant)
@@ -208,9 +211,9 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
         if (reading) reading = false else if (apps) apps = false else page = 0
     }
     BoxWithConstraints(Modifier.widthIn(max = 1440.dp).fillMaxSize()) {
-        val wide = maxWidth >= 840.dp && maxHeight >= 455.dp
+        val wide = (maxWidth >= 840.dp || page == 0 && maxWidth >= 720.dp && maxHeight >= 840.dp) && maxHeight >= 455.dp
         val compact = maxWidth < 380.dp
-        val leftWidth = (maxWidth * .42f).coerceIn(354.dp, 510.dp)
+        val leftWidth = (maxWidth * .45f).coerceIn(344.dp, 680.dp)
         val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {

@@ -123,7 +123,7 @@ internal fun TelevisionHome(amber: Boolean, state: Live, settings: @Composable (
                 if (pet.id == DOT) DotHorizon(amber, Modifier.align(Alignment.TopEnd).widthIn(max = 940.dp)
                     .fillMaxWidth().height(bannerHeight + 78.dp), gaze = if (index == 0) -1f else .9f)
                 else PetStage(pet, Modifier.align(Alignment.TopEnd).padding(end = gutter * 2)
-                    .width(bannerHeight * 1.65f).height(bannerHeight), state.cue, interactive = false)
+                    .width(bannerHeight * 1.65f).height(bannerHeight), state.cue, interactive = false, tv = true)
                 Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(vertical = if (short) 16.dp else 32.dp)) {
                     Column(Modifier.padding(horizontal = gutter)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

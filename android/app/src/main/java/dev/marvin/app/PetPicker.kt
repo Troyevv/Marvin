@@ -30,7 +30,7 @@ internal fun DotIcon(modifier: Modifier) {
 }
 
 @Composable
-private fun Portrait(pet: Resident, modifier: Modifier) {
+internal fun Portrait(pet: Resident, modifier: Modifier) {
     if (pet.id == DOT) return DotIcon(modifier.padding(5.dp))
     val assets = LocalContext.current.assets
     val portrait by produceState<ImageBitmap?>(null, pet) {
@@ -111,8 +111,8 @@ private fun PreviewPet(pet: Resident) {
         preview = catalogue.getOrNull(index)?.first, interactive = false) { label = it }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            OutlinedButton(onClick = { menu = true }, shape = CircleShape) {
-                Text(if (index < 0) "По времени суток" else "${index + 1} / ${catalogue.size} · $label")
+            OutlinedButton(onClick = { menu = true }, enabled = catalogue.isNotEmpty(), shape = CircleShape) {
+                Text(if (index < 0) "По времени суток" else "${index + 1} / ${catalogue.size}")
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("По времени суток") }, onClick = { menu = false; index = -1 })
@@ -124,4 +124,5 @@ private fun PreviewPet(pet: Resident) {
         }
         TextButton(enabled = catalogue.isNotEmpty(), onClick = { index = (index + 1) % catalogue.size }) { Text("Далее") }
     }
+    if (index >= 0) Text(label, style = MaterialTheme.typography.bodyMedium)
 }

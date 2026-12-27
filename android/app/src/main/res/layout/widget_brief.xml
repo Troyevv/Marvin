@@ -9,8 +9,9 @@
     android:gravity="center">
     <ImageView
         android:id="@+id/orb"
-        android:layout_width="match_parent"
+        android:layout_width="72dp"
         android:layout_height="0dp"
+        android:layout_marginBottom="6dp"
         android:contentDescription="@null"
         android:scaleType="fitCenter"
         android:layout_weight="1" />

@@ -51,7 +51,7 @@ private fun WidgetLab(amber: Boolean, resident: Resident) {
     val data = WidgetData(true, amber, if (amber) Daylight.EVENING else Daylight.DAWN, resident,
         if (amber) "Планшет · 12%" else "На связи", "В сети · 08:50", "4 / 5", 2, 3,
         "08:45 · 8 карточек", 82, if (amber) 12 else 36, listOf(18, 46, 68), 51, "08:48",
-        List(28) { (it * 17 + 12) % 70 })
+        listOf(14, 17, 43, 19, 18, 24, 43, 52, 29, 25, 37, 59, 46, 18, 27, 42, 18, 29, 34, 41, 23, 37, 61, 72, 48, 31, 24, 18))
     @Composable fun preview(card: Card, modifier: Modifier) {
         AndroidView(factory = { context ->
             val parent = android.widget.FrameLayout(context)

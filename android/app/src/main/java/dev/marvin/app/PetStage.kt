@@ -46,7 +46,7 @@ private data class Drawing(val sheet: ImageBitmap, val pose: Pose)
 
 @Composable
 internal fun PetStage(pet: Resident, modifier: Modifier, cue: Cue? = null, preview: String? = null,
-                      interactive: Boolean = true, label: (String) -> Unit = {}) {
+                      interactive: Boolean = true, tv: Boolean = false, label: (String) -> Unit = {}) {
     val context = LocalContext.current
     val assets = context.assets
     val ink = MaterialTheme.colorScheme.background
@@ -127,17 +127,28 @@ internal fun PetStage(pet: Resident, modifier: Modifier, cue: Cue? = null, previ
         }
     }
 
-    Box(modifier.clipToBounds().onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }) {
+    val loaded by remember(drawing) { derivedStateOf { drawing.value != null } }
+    val hint = if (loaded && !interactive && !tv) Modifier.semantics {
+        contentDescription = "Анимация · " + pet.name
+    } else Modifier
+    Box(modifier.then(hint).clipToBounds().onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }) {
         Canvas(Modifier.matchParentSize()) {
             val bitmap = room ?: return@Canvas
             val rect = roomRect(bitmap, phase)
             drawImage(bitmap.asImageBitmap(), IntOffset(rect.left, rect.top), IntSize(rect.width(), rect.height()),
                 IntOffset.Zero, IntSize(size.width.toInt(), size.height.toInt()))
-            if (interactive) {
+            if (tv) {
+                drawRect(Brush.horizontalGradient(0f to ink, .19f to Color.Transparent,
+                    .81f to Color.Transparent, 1f to ink))
+                drawRect(Brush.verticalGradient(0f to ink, .25f to Color.Transparent,
+                    .82f to Color.Transparent, 1f to ink))
+            } else if (interactive) {
                 drawRect(Brush.horizontalGradient(listOf(ink.copy(.77f), Color.Transparent), endX = size.width * .66f))
                 drawRect(Brush.verticalGradient(0f to ink, .31f to Color.Transparent, .85f to Color.Transparent, 1f to ink))
             }
         }
+        if (!loaded) Portrait(pet, Modifier.align(androidx.compose.ui.Alignment.Center)
+            .fillMaxWidth(.42f).fillMaxHeight(.60f))
         Canvas(Modifier.matchParentSize().graphicsLayer()) {
             val (sheet, pose) = drawing.value ?: return@Canvas
             val f = pose.frame
