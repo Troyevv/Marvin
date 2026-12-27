@@ -34,7 +34,7 @@ def card(name):
 class Family(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         path = Path(self.enterContext(TemporaryDirectory()))
-        self.store = self.enterContext(closing(Store(path, "core")))
+        self.store = self.enterContext(closing(Store(path, "core", schemas=CATALOG.schemas)))
         self.store.run(measurements.initialize)
         self.access = LocalAccess(catalog=CATALOG)
         self.access.set_policy("server_read", "always")
