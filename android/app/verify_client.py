@@ -89,6 +89,18 @@ class AdaptiveDisplay(unittest.TestCase):
                     label("К устройствам")
                     key("BACK")
                     label("Общие устройства")
+                    adb("shell", "am", "start", "-S", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
+                        "--es", "resident", "orbi", "--ez", "amber", "true" if scale == "0" else "false")
+                    label("Общие устройства")
+                    frame(base + "-pet")
+            for name in ("marvin", "covas"):
+                adb("shell", "am", "start", "-S", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
+                    "--es", "resident", "koda", "--ez", "widgets", "true", "--ez", "amber",
+                    "true" if name == "covas" else "false")
+                label("Брифинг Dot")
+                label("Планшет")
+                Path(name + "-widgets.png").write_bytes(subprocess.check_output(
+                    ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=20))
         finally:
             adb("shell", "am", "force-stop", APP)
             if original == "null":
@@ -506,6 +518,20 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Это устройство")
         await asyncio.to_thread(lambda: find("text", "За 7 дней", exact=True, package=APP))
         await snapshot("marvin-measurements")
+        await click("Готово")
+        await click("Настройки")
+        await click("Персонаж")
+        await click("Кода")
+        await snapshot("marvin-picker")
+        await click("Готово")
+        await click("Обзор")
+        await click("Кода", "content-desc")
+        await snapshot("marvin-pet")
+        await click("Брифинг Dot")
+        await click("Мой дом")
+        await click("Настройки")
+        await click("Персонаж")
+        await click("Dot")
         await click("Готово")
         await click("Модули")
         await click("Доступ к системе", "content-desc")

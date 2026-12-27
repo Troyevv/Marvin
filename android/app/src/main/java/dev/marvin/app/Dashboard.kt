@@ -62,13 +62,14 @@ internal fun Rule() {
 internal fun Tile(icon: Int, title: String, detail: String, online: Boolean = false,
                   onOpen: () -> Unit, selected: Boolean = false, end: @Composable RowScope.() -> Unit) {
     val c = MaterialTheme.colorScheme
+    val compact = LocalPet.current.id != DOT
     val shape = RoundedCornerShape(16.dp)
     Row(Modifier.fillMaxWidth().clip(shape).then(if (selected)
         Modifier.background(c.primary.copy(.09f)).border(1.dp, c.primary.copy(.62f), shape)
             .padding(horizontal = 10.dp) else Modifier)
-        .clickable(onClick = onOpen).padding(vertical = 10.dp),
+        .clickable(onClick = onOpen).padding(vertical = if (compact) 6.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-        Emblem(icon)
+        if (compact) Icon(painterResource(icon), null, Modifier.size(26.dp), tint = c.primary) else Emblem(icon)
         Column(Modifier.weight(1f)) {
             Text(title, fontFamily = brand, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 23.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -91,11 +92,17 @@ internal fun Light() {
 @Composable
 internal fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> Unit, read: () -> Unit, open: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val tap = remember { MutableInteractionSource() }
         val pressed by tap.collectIsPressedAsState()
         val width = maxWidth.coerceAtMost(560.dp)
-        DotHorizon(amber, Modifier.align(Alignment.TopEnd).width(width).height(212.dp), pressed)
+        val pet = LocalPet.current
+        val scene = pet.id != DOT
+        val roomHeight = width * .66f
+        if (scene) PetStage(pet, Modifier.align(Alignment.TopCenter).padding(top = 51.dp)
+            .width(width).height(roomHeight), state.cue)
+        else DotHorizon(amber, Modifier.align(Alignment.TopEnd).width(width).height(212.dp), pressed)
         Column(Modifier.padding(horizontal = 21.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Brand(amber)
@@ -116,20 +123,45 @@ internal fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> 
                 }
             }
             Spacer(Modifier.height(if (width < 365.dp) 1.dp else 7.dp))
-            Heading("Мой дом", true)
-            Row(Modifier.widthIn(max = width * .62f),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (state.online) Light()
-                Text(state.status, color = c.onSurfaceVariant)
+            Column(if (scene) Modifier.heightIn(min = roomHeight - 10.dp) else Modifier) {
+                Heading("Мой дом", true)
+                Row(Modifier.widthIn(max = width * .62f),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (state.online) Light()
+                    Text(state.status, color = c.onSurfaceVariant)
+                }
+                if (scene) {
+                    val cue = state.cue
+                    if (!state.online && "повтор через" in state.status) {
+                        FilledTonalButton(onClick = { context.resumeLink() }) { Text("Повторить сейчас") }
+                    } else if (cue != null && cue.reaction != Reaction.LOST) {
+                        Spacer(Modifier.height(9.dp))
+                        Column(Modifier.widthIn(max = width * .48f).clip(RoundedCornerShape(14.dp))
+                            .background(c.background.copy(.9f)).padding(11.dp)) {
+                            Text(cue.reaction.caption, style = MaterialTheme.typography.bodyMedium)
+                            if (cue.detail.isNotEmpty()) Text(cue.detail, fontFamily = brand, color = Color(0xffffbf78))
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(onClick = read, border = BorderStroke(1.dp, c.primary.copy(.45f)),
+            if (scene) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(Brush.horizontalGradient(listOf(c.primary.copy(.17f), c.primary.copy(.05f))))
+                .clickable(onClick = read).padding(horizontal = 16.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                DotIcon(Modifier.size(42.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Брифинг Dot", fontFamily = brand)
+                    Text(state.editionLabel(), color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
+                Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.size(18.dp), tint = c.primary)
+            } else OutlinedButton(onClick = read, border = BorderStroke(1.dp, c.primary.copy(.45f)),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = c.background.copy(.7f))) {
                 Text("Брифинг Dot")
                 Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.padding(start = 4.dp).size(16.dp))
             }
         }
-        Spacer(Modifier.align(Alignment.TopEnd).padding(top = 65.dp).width(width * .36f).height(109.dp)
+        if (!scene) Spacer(Modifier.align(Alignment.TopEnd).padding(top = 65.dp).width(width * .36f).height(109.dp)
             .semantics { contentDescription = "Dot" }
             .clickable(interactionSource = tap, indication = null, onClickLabel = "Открыть брифинг Dot", role = Role.Button, onClick = read))
     }
@@ -150,12 +182,18 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
     var reading by rememberSaveable { mutableStateOf(false) }
     val inbox by Inbox.state.collectAsState()
     var alerts by rememberSaveable { mutableStateOf(false) }
+    var serverRequest by remember { mutableStateOf(false) }
     LaunchedEffect(destination) {
-        if (destination == OPEN_ALERTS || destination == OPEN_REPLIES) {
+        if (destination in setOf(OPEN_ALERTS, OPEN_REPLIES, WIDGET_HOME, WIDGET_SERVER, WIDGET_BRIEF, WIDGET_TASKS)) {
+            serverRequest = destination == WIDGET_SERVER
             alerts = destination == OPEN_ALERTS
             apps = false
-            reading = false
-            page = if (alerts) 0 else 3
+            reading = destination == WIDGET_BRIEF
+            page = when (destination) {
+                OPEN_REPLIES -> 3
+                WIDGET_TASKS -> 2
+                else -> 0
+            }
             opened()
         }
     }
@@ -188,6 +226,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
                     holder.SaveableStateProvider(tab) {
                         if (tab == 0) {
                             DevicesHome(amber, state, profile, if (wide) leftWidth else null,
+                                serverRequest, { serverRequest = false },
                                 { alerts = true }, { reading = true }, { page = 4 }) { selectedPc = it; page = 2 }
                         } else if (tab == 3) key(state.inboxKey) {
                             ReplyScreen(state, inbox, amber, wide)

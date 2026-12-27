@@ -64,16 +64,29 @@ private fun rememberPower(): Int {
 
 @Composable
 internal fun DevicesHome(amber: Boolean, state: Live, profile: String, left: Dp?,
+                         serverRequest: Boolean, opened: () -> Unit,
                          alerts: () -> Unit, read: () -> Unit, settings: () -> Unit, tasks: (String) -> Unit) {
     val groups = (state.peers.map { it.owner } + "Общее").distinct()
     var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val c = MaterialTheme.colorScheme
+    LaunchedEffect(serverRequest) {
+        if (serverRequest) {
+            filter = null
+            chosen = "server"
+            opened()
+        }
+    }
     val prefs = LocalContext.current.prefs()
     var laptops by remember { mutableStateOf(prefs.getStringSet("laptops", emptySet()).orEmpty()) }
     val group = filter?.takeIf { it in groups }
-    val rows = (state.peers + state.server()).filter { group == null || it.owner == group }
+    val visible = if (!state.online && LocalPet.current.id != DOT && state.peers.isEmpty()) {
+        val tablet = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600
+        listOf(Peer(if (tablet) "Планшет" else "Телефон", profile, false, true, prefs.getString("device", "").orEmpty(),
+            false, if (tablet) "tablet" else "phone", null))
+    } else state.peers
+    val rows = (visible + state.server()).filter { group == null || it.owner == group }
     val power = rememberPower()
     val current = rows.find { it.id == chosen } ?: if (left != null) rows.last() else null
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
@@ -108,11 +121,14 @@ internal fun DevicesHome(amber: Boolean, state: Live, profile: String, left: Dp?
                     }
                     Tile(peer.symbol(peer.id in laptops), peer.name, status, peer.online && !peer.self,
                         { chosen = peer.id }, left != null && peer.id == current?.id) {
-                        val charge = if (peer.self) power else peer.metrics?.takeIf { it.optBoolean("fresh") }
-                            ?.optJSONObject("latest")?.optInt("battery", -1) ?: -1
+                        val charge = if (peer.self) power else peer.metrics?.takeIf { peer.online }
+                            .fresh(System.currentTimeMillis() / 1000.0).percent("battery") ?: -1
                         if (charge in 0..100) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(painterResource(R.drawable.ic_battery_high), null,
+                                if (LocalPet.current.id != DOT) {
+                                    LinearProgressIndicator(progress = { charge / 100f }, modifier = Modifier.width(50.dp),
+                                        color = if (charge < 16) Color(0xffffbf78) else c.primary)
+                                } else Icon(painterResource(R.drawable.ic_battery_high), null,
                                     Modifier.size(21.dp), tint = if (charge < 16) c.error else mint)
                                 Text(" $charge%", style = MaterialTheme.typography.bodyMedium)
                             }

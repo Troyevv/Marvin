@@ -58,6 +58,26 @@
         </service>
         <service android:name=".Connection" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <receiver android:name=".StopFinder" android:exported="false" />
+        <receiver android:name=".HouseWidget" android:exported="false"
+            android:label="@string/widget_house">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_house" />
+        </receiver>
+        <receiver android:name=".BriefWidget" android:exported="false"
+            android:label="@string/widget_brief">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_brief" />
+        </receiver>
+        <receiver android:name=".PowerWidget" android:exported="false"
+            android:label="@string/widget_power">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_power" />
+        </receiver>
+        <receiver android:name=".ServerWidget" android:exported="false"
+            android:label="@string/widget_server">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_server" />
+        </receiver>
         <receiver android:name=".Boot" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

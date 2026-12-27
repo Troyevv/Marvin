@@ -7,6 +7,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 
 /** Shell-only test host. No connection, invitations, commands or production data. */
@@ -28,10 +34,38 @@ class DisplayLab : ComponentActivity() {
             MarvinTheme(amber) {
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding()) {
-                        TelevisionHome(amber, state) { Text("Проверка настроек") }
+                        val resident = Residents.resolve(intent.getStringExtra("resident"))
+                        if (intent.getBooleanExtra("widgets", false)) WidgetLab(amber, resident)
+                        else CompositionLocalProvider(LocalPet provides resident) {
+                            TelevisionHome(amber, state) { Text("Проверка настроек") }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WidgetLab(amber: Boolean, resident: Resident) {
+    val data = WidgetData(true, amber, if (amber) Daylight.EVENING else Daylight.DAWN, resident,
+        if (amber) "Планшет · 12%" else "На связи", "В сети · 08:50", "4 / 5", 2, 3,
+        "08:45 · 8 карточек", 82, if (amber) 12 else 36, listOf(18, 46, 68), 51, "08:48",
+        List(28) { (it * 17 + 12) % 70 })
+    @Composable fun preview(card: Card, modifier: Modifier) {
+        AndroidView(factory = { context ->
+            val parent = android.widget.FrameLayout(context)
+            parent.addView(widgetView(context, card, data).apply(context, parent))
+            parent
+        }, modifier = modifier)
+    }
+    Column(Modifier.fillMaxSize().background(Color(0xff292838)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        preview(Card.HOME, Modifier.fillMaxWidth().weight(1f))
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            preview(Card.BRIEF, Modifier.weight(1f).fillMaxHeight())
+            preview(Card.POWER, Modifier.weight(1f).fillMaxHeight())
+        }
+        preview(Card.SERVER, Modifier.fillMaxWidth().weight(1f))
     }
 }

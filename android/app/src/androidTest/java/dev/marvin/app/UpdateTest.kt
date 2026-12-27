@@ -6,6 +6,19 @@ import android.os.Bundle
 import org.json.JSONArray
 import java.io.File
 
+private fun File.testDigest(): String {
+    val hash = java.security.MessageDigest.getInstance("SHA-256")
+    inputStream().use { source ->
+        val buffer = ByteArray(65536)
+        while (true) {
+            val size = source.read(buffer)
+            if (size < 0) break
+            hash.update(buffer, 0, size)
+        }
+    }
+    return hash.digest().hex()
+}
+
 class UpdateTest : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -13,6 +26,8 @@ class UpdateTest : Instrumentation() {
     }
 
     override fun onStart() {
+        checkPetPacks(targetContext.assets)
+        checkWidgets()
         checkAlerts()
         checkControls()
         checkPersonalTools()
@@ -34,7 +49,7 @@ class UpdateTest : Instrumentation() {
         try {
             val info = app.packageManager.getPackageArchiveInfo(file.absolutePath, 0)!!
             val candidate = Release(info.longVersionCode.toInt(), info.versionName!!, file.length(),
-                file.readBytes().digest().hex())
+                file.testDigest())
             val refs = JSONArray().put(obj("ref" to "refs/tags/v9.9.9"))
                 .put(obj("ref" to "refs/tags/" + candidate.tag)).toString()
             val asset = obj("name" to "Marvin-Android.apk", "size" to candidate.size,
@@ -78,7 +93,7 @@ class UpdateTest : Instrumentation() {
             check(runCatching { app.verifyRelease(file, candidate.copy(version = "0.0.0")) }.isFailure)
             val other = File(app.applicationInfo.sourceDir)
             check(runCatching {
-                app.verifyRelease(other, candidate.copy(size = other.length(), hash = other.readBytes().digest().hex()))
+                app.verifyRelease(other, candidate.copy(size = other.length(), hash = other.testDigest()))
             }.isFailure)
             finish(Activity.RESULT_OK, Bundle().apply { putString("update_checks", "passed") })
         } finally {

@@ -24,7 +24,7 @@ internal data class ReaderState(val supported: Boolean = false, val profile: Str
 internal data class Live(val status: String, val peers: List<Peer> = emptyList(), val online: Boolean = false,
                          val files: Transfers? = null, val serverMetrics: org.json.JSONObject? = null,
                          val briefing: ReaderState = ReaderState(), val inboxKey: String = "",
-                         val inboxSupported: Boolean = false)
+                         val inboxSupported: Boolean = false, val cue: Cue? = null)
 internal val live = MutableStateFlow(Live("Связь остановлена"))
 
 internal fun Context.resumeLink() {
@@ -56,6 +56,9 @@ class Connection : Service() {
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { wake.offer(Unit) }
     }
+    private val clock = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = Widgets.changed(context)
+    }
     private var watching = false
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
         if (active() && !live.value.online) wake.offer(Unit)
@@ -64,6 +67,12 @@ class Connection : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        registerReceiver(clock, android.content.IntentFilter(Intent.ACTION_TIME_TICK).apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        })
+        Widgets.refresh(this)
         if (!active()) {
             stopSelf()
             return
@@ -156,7 +165,8 @@ class Connection : Service() {
     private fun publish(state: Live) {
         main.post {
             if (!active()) return@post
-            live.value = state
+            live.value = state.copy(cue = state.nextCue(live.value))
+            Widgets.changed(this)
             if (state.status != last) {
                 last = state.status
                 getSystemService(NotificationManager::class.java).notify(1, notice(last))
@@ -179,6 +189,8 @@ class Connection : Service() {
         worker.shutdownNow()
         main.removeCallbacksAndMessages(null)
         if (live.value.online || prefs().getBoolean("enabled", false)) live.value = Live("Связь остановлена")
+        unregisterReceiver(clock)
+        Widgets.refresh(this)
         super.onDestroy()
     }
 }
