@@ -411,6 +411,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                     await click("Настройки")
                     await click("Сменить на COVAS")
                 await click("Задачи")
+                await asyncio.to_thread(lambda: find("text", "Настроить подтверждения", exact=True, package=APP))
                 await asyncio.to_thread(lambda: find("text", "Шаги · 3 из 5", exact=True, package=APP))
                 screen = await asyncio.to_thread(subprocess.check_output,
                     ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15)

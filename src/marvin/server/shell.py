@@ -685,12 +685,12 @@ class Shell(Linux):
             raise ValueError("conflict")
         return op, command
 
-    def decide_root(self, op, proof):
+    def decide_root(self, op, proof, *, phone=False):
         # Called under the P2-G owner lock after consuming the bound browser form.
         oid = op.plan.operation_id
         if proof:
             self.proofs[oid] = proof
-        self.ops.core.run(audit, "shell.root_owner_browser", oid)
+        self.ops.core.run(audit, "shell.root_owner_phone" if phone else "shell.root_owner_browser", oid)
         self.ops._decide(OwnerDecision(**op.binding(), allow=proof is not None))
 
     def submit(self, request):

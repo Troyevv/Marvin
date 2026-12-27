@@ -108,7 +108,7 @@ class Owner:
             if self.shell:
                 self.shell.close("revoked")
 
-    def login(self, secret):
+    def verify_secret(self, secret):
         with self.reg.ops.core.lock:
             now = monotonic()
             while self.attempts and self.attempts[0] <= now - 60:
@@ -118,6 +118,10 @@ class Owner:
             self.attempts.append(now)
         if not secrets.compare_digest(derive(secret, self.salt), self.verifier):
             raise ValueError("permission_denied")
+        return now
+
+    def login(self, secret):
+        now = self.verify_secret(secret)
         token = secrets.token_urlsafe(32)
         with self.reg.ops.core.lock:
             if len(self.sessions) >= 8:
@@ -443,7 +447,7 @@ class Owner:
         try:
             match = re.fullmatch(PATH + "([0-9a-f]{32})", request.url.path)
             mobile = re.fullmatch(ADMIN + "/([0-9a-f]{32})", request.url.path)
-            session_page = request.url.path in (SESSION, RENEW, STATUS) and request.method == "GET"
+            session_page = request.url.path == STATUS or (request.url.path in (SESSION, RENEW) and request.method == "GET")
             dashboard = request.url.path in (WATCH, FAMILY)
             shell_page = (dashboard or request.url.path == ADMIN or session_page or mobile and request.method == "GET") and self.shell is not None
             decision = (request.url.path == ROOT and self.shell is not None
@@ -476,6 +480,17 @@ class Owner:
                 response = panel(self, token, fields, request.url.path)
             elif dashboard and fields is not None and set(fields) != {"secret"}:
                 raise ValueError("permission_denied")
+            elif session_page and request.method == "POST":
+                from ..phone_review import trust
+                if fields and set(fields) == {"pin", "password"}:
+                    await asyncio.to_thread(self.verify_secret,fields["password"])
+                elif not fields or set(fields) != {"remove"}:
+                    raise ValueError("invalid_argument")
+                with self.reg.ops.core.lock:
+                    if self.session(token) is None or not self.shell.unified or not self.shell.review_origin:
+                        raise ValueError("permission_denied")
+                    trust(self.shell.core.registry.gateway.devices, fields.get("pin",fields.get("remove")), "pin" in fields)
+                response = RedirectResponse(self.origin + ADMIN, 303, headers=HEADERS)
             elif session_page:
                 with self.reg.ops.core.lock:
                     if self.session(token) is None or not self.shell.unified or not self.shell.review_origin:
@@ -487,6 +502,9 @@ class Owner:
                                 until=active[0].grant.expires if active else None,
                                 now=time(), admin=self.shell.access.permanent["server_admin"].value,
                                 commands=bool(self.shell.session))
+                    if request.url.path == STATUS and getattr(self.shell.core.registry.gateway, "devices", None):
+                        from ..phone_review import settings
+                        data.update(settings(self.shell.core.registry.gateway.devices))
                     response = Response(json.dumps(data), media_type="application/json", headers=HEADERS)
             elif mobile:
                 with self.reg.ops.core.lock:

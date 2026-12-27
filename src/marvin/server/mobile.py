@@ -144,6 +144,10 @@ class Mobile:
             if fields and result.status_code == 303:
                 return RedirectResponse(self.origin + path, 303, headers=HEADERS)
             headers = dict(HEADERS)
+            if path == WATCH and (nonce := re.search(rb'<script nonce="([a-zA-Z0-9_-]{32})">', result.content)):
+                directive = f"; script-src 'nonce-{nonce[1].decode()}'"
+                if result.headers.get("Content-Security-Policy") == HEADERS["Content-Security-Policy"] + directive:
+                    headers["Content-Security-Policy"] += directive
             if result.headers.get("Refresh") == "4":
                 headers["Refresh"] = "4"
             return HTMLResponse(result.content, headers=headers)
@@ -157,13 +161,28 @@ class Mobile:
         if fields:
             if not secrets.compare_digest(fields.get("csrf", ""), csrf):
                 raise ValueError("csrf")
+            if set(fields) == {"csrf", "phone", "password"}:
+                await self.authenticate(fields["password"])
+                state = (await self.backend(STATUS, cookie)).json()
+                phone = next((p for p in state["phones"] if p["pin"] == fields["phone"]), None)
+                if (state["approver"] or not phone or sha256(phone["point"].encode()).hexdigest() != fields["phone"]
+                        or (self.folder / fields["phone"]).exists()):
+                    raise ValueError("conflict")
+                await self.backend(STATUS,cookie,dict(pin=fields["phone"],password=fields["password"]))
+                try:
+                    self.register(phone["point"])
+                except Exception:
+                    await self.backend(STATUS,cookie,dict(remove=fields["phone"]))
+                    raise
+                return RedirectResponse(self.origin + ADMIN,303,headers=HEADERS)
             if set(fields) == {"csrf", "point", "password"}:
                 # A session cookie alone must never suffice to register another device.
                 await self.authenticate(fields["password"])
                 pin = self.register(fields["point"])
                 return page("Устройство зарегистрировано", f'<code>{pin}</code><p><a href="{path}">Продолжить</a></p>')
             if set(fields) == {"csrf", "remove"} and re.fullmatch("[a-f0-9]{64}", fields["remove"]):
-                (self.folder / fields["remove"]).unlink()
+                await self.backend(STATUS,cookie,dict(remove=fields["remove"]))
+                (self.folder / fields["remove"]).unlink(missing_ok=True)
             elif fields.get("revoke") in ("admin", "root", "all") or fields.get("logout") == "yes":
                 form = await self.backend(ADMIN, cookie)
                 challenge = re.findall(r'name="challenge" value="([a-zA-Z0-9_-]{43})"', form.text)
@@ -202,6 +221,10 @@ class Mobile:
                                f'<p><a href="{SESSION}">Разрешить также следующие команды и root на 2 часа…</a></p>' + register)
         if state is None:
             state = (await self.backend(STATUS, cookie)).json()
+        from .phone_review import controls
+        if state.get("approver"):
+            trusted = [pin for pin in trusted if pin != state["approver"]["pin"]]
+        register = controls(state,csrf) + register
         logout = f"""<form method="post" action="{ADMIN}"><input type="hidden" name="csrf" value="{csrf}">
             <button class="logout" name="logout" value="yes">{icon("power")}Выйти</button></form>"""
         return render("Управление доступом", dashboard(state, trusted, csrf, register), self.origin, logout=logout)

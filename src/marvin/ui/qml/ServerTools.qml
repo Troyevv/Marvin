@@ -207,6 +207,38 @@ GridLayout {
             }
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+        Disclosure {
+            id: remote
+            Layout.fillWidth: true
+            title: "Подтверждения с телефона"
+            readonly property var data: tools.view.phone_access || ({})
+            visible: !!data.trusted || (bridge.viaServer && tools.connected && !!tools.mine)
+            Txt {
+                Layout.fillWidth: true
+                color: Theme.muted
+                text: remote.data.trusted ? "Доверенный телефон · " + remote.data.trusted.slice(0,12)
+                    : "В Marvin на телефоне откройте «Задачи → Доступ». Сверьте код. Телефон сможет читать и подтверждать команды этого ПК и выдавать доступ на 2 часа. Для повышения прав останется UAC."
+            }
+            Repeater {
+                model: remote.data.trusted ? [] : remote.data.phones || []
+                delegate: ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Txt { Layout.fillWidth: true; text: modelData.label + " · " + modelData.pin.slice(0,12) }
+                    MarvinButton {
+                        text: "Доверять телефону"
+                        enabled: !bridge.working
+                        onClicked: bridge.request("server_phone", {pin: modelData.pin, enable:true})
+                    }
+                }
+            }
+            MarvinButton {
+                text: "Отозвать доверие"
+                visible: !!remote.data.trusted
+                enabled: !bridge.working
+                onClicked: bridge.request("server_phone", {pin:remote.data.trusted, enable:false})
+            }
+        }
         SectionTitle { Layout.fillWidth: true; title: "Мои устройства" }
         Choice {
             Layout.fillWidth: true

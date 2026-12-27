@@ -261,6 +261,57 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(module.server_link)
         self.assertNotEqual(link.command_generation, Link(None, invite, None, client.instance, self.gateway).command_generation)
 
+    async def test_trusted_phone_same_link_only(self):
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from marvin.core import phone_access
+        from marvin.desktop.phone_review import Phone
+        from uuid import uuid4
+
+        commands = self.ops.providers["windows_command"]
+        link = SimpleNamespace(share_profile=str(uuid4()),binding="x",command_generation="server:"+"9"*32,
+                               measurement_generation=1,device=str(uuid4()),gateway=SimpleNamespace(commands=commands))
+        commands.server_link = (link.command_generation,lambda:True)
+        phone = Phone(self.ops.core)
+        private = ec.generate_private_key(ec.SECP256R1())
+        point = private.public_key().public_bytes(serialization.Encoding.X962,
+                                                 serialization.PublicFormat.UncompressedPoint).hex()
+        key = phone_access.fingerprint(point)
+        peer = dict(profile=link.share_profile,device=str(uuid4()),binding="y",point=point,pin=key,label="Phone")
+        self.assertFalse(phone.exchange(link,dict(phones=[peer])))
+        phone.trust(key,True)
+
+        def reply(card,choice):
+            signature = private.sign(card["choices"][choice].encode(),ec.ECDSA(hashes.SHA256()))
+            decision = dict(choice=choice,signature=signature.hex(),target=link.device,ticket=card["ticket"])
+            return phone.exchange(link,dict(phones=[peer], decision=decision))
+
+        card = phone.exchange(link)["view"]
+        self.assertTrue(reply(card,"open")["accepted"])
+        self.assertGreater(commands.session.remaining(),7190)
+        commands.stop_session()
+        self.assertFalse(phone.exchange(link,dict(phones=[dict(peer,profile=str(uuid4()))])))
+        self.assertFalse(phone.exchange(link,dict(phones=[dict(peer,binding="new")])))
+        phone.exchange(link,dict(phones=[peer]))
+        step = CommandStep.model_validate({k:v for k,v in self.args.items() if k != "idempotency_key"})
+        op = commands.prepare(step,"phone-test",generation=link.command_generation)
+        card = phone.exchange(link)["view"]
+        self.assertEqual(card["operation"],op.operation_id)
+        self.assertTrue(reply(card,"deny")["accepted"])
+        self.assertEqual(self.ops.get(op.operation_id).state,"cancelled")
+        self.access.set_grant("system_command_admin", True)
+        admin = commands.prepare(step,"phone-admin",elevated=True,generation=link.command_generation)
+        card = phone.exchange(link)["view"]
+        self.assertEqual(set(card["choices"]),{"deny","once"})
+        self.assertIn('"elevated":true',card["command"])
+        self.assertTrue(reply(card,"once")["accepted"])
+        self.assertEqual(self.ops.get(admin.operation_id).state,"approved")
+        local = commands.prepare(step,"local-admin",elevated=True)
+        self.assertNotIn("operation",phone.exchange(link)["view"])
+        self.assertEqual(self.ops.get(local.operation_id).state,"awaiting_approval")
+        phone.trust(key,False)
+        self.assertFalse(phone.exchange(link))
+
     async def test_tunnel_session_over_http(self):
         module = self.system.commands
         self.access.set_grant("system_command_admin", True)

@@ -99,6 +99,12 @@ class ServerPairQuick(RetryComponent):
     pin: str = Field(default="", max_length=64)
 
 
+class ServerPhone(RetryComponent):
+    op: Literal["server_phone"]
+    pin: str = Field(pattern=r"^[a-f0-9]{64}$")
+    enable: bool
+
+
 class ServerTransfer(RetryComponent):
     op: Literal["server_transfer"]
     action: Literal["send", "accept", "decline", "cancel", "dismiss"]
@@ -566,6 +572,7 @@ Command = Annotated[
     | ServerPairBegin
     | ServerPairQuick
     | ServerTransfer
+    | ServerPhone
     | ServerPairInspect
     | ServerPairConfirm
     | ServerCatalogue

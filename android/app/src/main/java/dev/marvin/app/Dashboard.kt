@@ -186,7 +186,16 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
     val inbox by Inbox.state.collectAsState()
     var alerts by rememberSaveable { mutableStateOf(false) }
     var serverRequest by remember { mutableStateOf(false) }
+    var review by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(destination) {
+        if (destination?.startsWith(OPEN_APPROVAL) == true) {
+            review = destination.removePrefix(OPEN_APPROVAL)
+            apps = false
+            reading = false
+            alerts = false
+            page = 2
+            opened()
+        }
         if (destination in setOf(OPEN_ALERTS, OPEN_REPLIES, WIDGET_HOME, WIDGET_SERVER, WIDGET_BRIEF, WIDGET_TASKS)) {
             serverRequest = destination == WIDGET_SERVER
             alerts = destination == OPEN_ALERTS
@@ -247,6 +256,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
                                         if (!enabled) state.files?.close()
                                     }
                                     2 -> {
+                                        PhonePanel(state,review) { review = null }
                                         TaskBoard(state, selectedPc) { selectedPc = it }
                                         Spacer(Modifier.height(24.dp))
                                         Heading("Передача файлов")

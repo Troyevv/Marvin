@@ -237,8 +237,11 @@ class Catalogue:
         self.retry_delay = 0
         self.joining = self.offer = None
         self.join_error = ""
+        self.last_phone_panel = None
 
     def bind(self, core, gateway, switch):
+        from .phone_review import Phone
+        self.phone = None if self.isolated else Phone(core)
         self.gateway, self.switch = gateway, switch
         self.connected_mode = (self.path / "connected").exists()
         # A PR Testing copy must never use the original profile's ID or SSH credentials.
@@ -290,6 +293,7 @@ class Catalogue:
                     joining=bool(self.joining), join_error=self.join_error,
                     offer_pin=self.offer.pin if self.offer else "", offer_host=self.offer.host if self.offer else "",
                     metrics=self.metrics if self.connected_mode and self.state == "connected" else {},
+                    phone_access=self.phone.panel() if getattr(self,"phone",None) else {},
                     profiles=getattr(self.snapshot, "profiles", {}),
                     devices=[{k: v for k, v in row.items() if k != "catalogue"} for row in rows],
                     source=selected["label"] if selected else "", unavailable=bool(target and not items),
@@ -306,6 +310,9 @@ class Catalogue:
         try:
             if self.joining and cmd.op not in ("server_catalogue", "server_refresh"):
                 raise ValueError
+            if cmd.op == "server_phone" and self.phone:
+                await asyncio.to_thread(self.phone.trust,cmd.pin,cmd.enable)
+                return self.view()
             if cmd.op in ("server_mode", "server_rename", "server_revoke"):
                 if self.action or not self.switch:
                     raise ValueError
@@ -689,6 +696,8 @@ class Catalogue:
             self.update("connected")
             if self.connected_mode and commands:
                 commands.server_link = (link.command_generation, allowed)
+                if hello.get("phone_access") == 1:
+                    link.phone = getattr(self,"phone",None)
             while open_channel():
                 if self.action == "rename":
                     self.roster(await link.exchange("rename", label=self.rename))
@@ -720,6 +729,8 @@ class Catalogue:
             self.metrics = {}
             await self.transfers.disconnect()
             if commands and commands.server_link and commands.server_link[0] == link.command_generation:
+                if getattr(link,"phone",None):
+                    link.phone.clear()
                 commands.server_link = None
                 await asyncio.to_thread(commands.session_state)
             if self.connected_mode and link.requests:
@@ -735,6 +746,11 @@ class Catalogue:
                     pass
 
     def roster(self, reply):
+        if getattr(self,"phone",None):
+            panel = self.phone.panel()
+            if panel != self.last_phone_panel:
+                self.last_phone_panel = panel
+                self.generation += 1
         metrics = reply.get("metrics", {})
         if self.metrics != metrics:
             self.metrics = metrics

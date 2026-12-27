@@ -91,6 +91,90 @@ class UnifiedTests(ShellFixture):
 class UnifiedRoot(RootFixture):
     unified = True
 
+    async def test_phone_signature_and_revoke(self):
+        from types import SimpleNamespace
+        from uuid import uuid4
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from marvin.server import household, phone_review
+        from marvin.core.phone_access import Decision
+        from marvin.server.link import Session
+
+        self.core.set_policy("server_read","always")
+        private,pin = self.phone
+        phone = SimpleNamespace(device_id=str(uuid4()),kind="phone",digest="a"*64,link_digest="b"*64,label="Phone")
+        devices = self.app.gateway.devices = Devices(self.app,lambda:[phone])
+        db = devices.store
+        credentials = {phone.device_id:phone.digest}
+        db.run(household.change,0,credentials,"create","","Test")
+        profile, = db.run(household.read).profiles
+        db.run(household.change,1,credentials,"assign",phone.device_id,profile)
+        live = devices.sessions[phone.device_id] = Session(phone,str(uuid4()),phone.label,2,active=True)
+        live.phone_point = (self.folder/pin).read_text()
+        family = db.run(household.read)
+        def cards():
+            return phone_review.poll(devices,live,None,family)["cards"]
+        def answer(choice):
+            view = cards()[devices.server]
+            sig = private.sign(view["choices"][choice].encode(),ec.ECDSA(hashes.SHA256()))
+            return Decision(target=devices.server,ticket=view["ticket"],choice=choice,signature=sig.hex())
+        async def submit(decision):
+            frame = SimpleNamespace(phone_point=live.phone_point,phone_decision=decision,
+                                    measurement_generation=family.generation)
+            await phone_review.submit(devices,live,frame)
+            return live.phone_result["ok"]
+        self.assertFalse(cards())
+        from unittest.mock import patch
+        import ssl
+        import httpx
+        from marvin.server.mobile import Mobile, TRUST
+        from marvin.server.n8n.owner import COOKIE
+
+        (self.folder/pin).unlink()
+        with patch.object(ssl, "create_default_context"):
+            app = Mobile("192.168.9.9/24", self.owner.salt + self.owner.verifier, "ca", self.folder)
+        local = httpx.ASGITransport(app=app, client=("192.168.9.50", 50001))
+        async def backend(path, cookie, data=None):
+            self.assertEqual(cookie, self.browser.cookies[COOKIE])
+            if data is None:
+                return await self.browser.get(path)
+            response = await self.browser.post(path, data=data)
+            self.assertEqual(response.status_code, 303)
+            return response
+
+        app.sessions["phone"] = time.monotonic() + 60, self.browser.cookies[COOKIE], "csrf"
+        self.enterContext(patch.object(app, "backend", backend))
+        browser = await self.enterAsyncContext(httpx.AsyncClient(
+            base_url=app.origin, transport=local, headers={"Origin": app.origin}, cookies={TRUST: "phone"}))
+        self.assertIn(pin[:12], (await browser.get(ADMIN)).text)
+        async def register(secret):
+            return await browser.post(ADMIN, data=dict(csrf="csrf",phone=pin,password=secret))
+        self.assertEqual((await register("wrong")).status_code,403)
+        self.assertFalse(cards())
+        self.assertFalse((self.folder/pin).exists())
+        self.assertEqual((await register("test")).status_code,303)
+        self.assertEqual((self.folder/pin).read_text(),live.phone_point)
+        async with self.peer() as self.admin:
+            op = await self.call(PREPARE,**self.script("printf reviewed", key="phone-once"))
+            allow = answer("once")
+            self.assertTrue(await submit(allow))
+            self.assertFalse(await submit(allow))
+            self.assertEqual((await self.wait(op))["stdout"],"reviewed")
+            await self.form("close")
+            root = answer("root")
+            self.assertTrue(await submit(root))
+            self.assertTrue(self.shell.root_active())
+            self.assertFalse(await submit(root))
+            self.assertTrue(await submit(answer("stop")))
+            self.assertFalse(self.shell.root_active())
+            self.assertTrue(await submit(answer("open")))
+            self.assertGreater(self.shell.deadline-time.monotonic(),7190)
+            removed = await browser.post(ADMIN,data=dict(csrf="csrf",remove=pin))
+            self.assertEqual(removed.status_code,303)
+            self.assertFalse((self.folder/pin).exists())
+            self.assertFalse(cards())
+            self.assertIsNone(self.shell.session)
+
     async def test_permanent_never_signs_for_owner(self):
         async with self.peer() as self.admin:
             await self.form("close")

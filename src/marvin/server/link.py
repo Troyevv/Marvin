@@ -15,7 +15,8 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 
 from marvin.core.event_schema import BRIEFING, EVENTS, SIGNIFICANT_NAME
-from . import briefing_tools, personal_findings
+from . import briefing_tools, personal_findings, phone_review
+from marvin.core.phone_access import Tickets
 from .watch import Watch
 from .file_relay import Relay
 from marvin.mcp.dot_events import install_events
@@ -177,6 +178,7 @@ class Devices:
         self.store.run(measurements.initialize)
         self.sessions = {}
         self.relay = Relay(self)
+        self.tickets = Tickets()
         self.watch = Watch(self)
 
     def legacy(self):
@@ -356,6 +358,7 @@ class Devices:
             response["family_dot"] = 1
             response["server_briefing"] = self.watch.briefings.taken(family.group(row)["profile_id"])
             response["profile_tasks"] = 1
+            response["phone_access"] = 1
             if getattr(row, "kind", None) in ("phone", "tablet"):
                 response["profile_inbox"] = 1
         if frame.action == "check":
@@ -395,6 +398,7 @@ class Devices:
                 self.store.run(measurements.accept, self.store.run(household.read), row, frame, live.tools)
             if live.active:
                 self.dot_poll(live, frame)
+                await phone_review.submit(self, live, frame)
             if live.active and frame.publication is not None and not self.watch.briefings.taken(frame.publication.profile_id):
                 self.store.run(editions.accept, self.store.run(household.read), row, frame.publication, live.tools)
             live.receiver = asyncio.get_running_loop().create_future()
@@ -416,6 +420,8 @@ class Devices:
             self.store.run(record, row, frame.action)
             if frame.action == "revoke" and isinstance(row, enrollment.Paired):
                 self.store.run(enrollment.forget, frame.device, row.digest)
+            if frame.action == "revoke":
+                phone_review.forget(self, frame.device)
             self.watch.closed(frame.device, frame.action == "revoke")
             del self.sessions[frame.device]
             self.relay.sweep()
@@ -442,6 +448,8 @@ class Devices:
                 response["incoming_file"] = offer
                 for entry in response["devices"]:
                     entry["files"] = bool(entry["online"] and self.sessions[entry["device_id"]].files)
+            if frame.phone_point or frame.pc_review is not None:
+                response["phone_access"] = phone_review.poll(self,live,frame,family)
             if live.task_source or live.task_reader:
                 self.profile_tasks(live, family, response)
             response["profiles"] = family.profiles

@@ -13,6 +13,7 @@ from pydantic import Field
 from .config import Model
 from .metadata import DeviceID, Digest, Label
 from .rich_response import RichResponse
+from .phone_access import Decision
 
 PATH = "/v1/link"
 LIMIT = 8 * 1024 * 1024
@@ -107,6 +108,9 @@ class Frame(Model):
     action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close", "heartbeat", "files"]
     label: Label | None = None
     revision: Digest | None = None
+    phone_point: str | None = Field(default=None, pattern=r"^04[a-f0-9]{128}$")
+    phone_decision: Decision | None = None
+    pc_review: dict | None = None
     task_reader: bool | None = None
     task_source: bool | None = None
     task_lines: list[TaskLine] | None = Field(default=None, max_length=20)
