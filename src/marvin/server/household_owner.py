@@ -40,12 +40,16 @@ def panel(owner, token, fields, path):
                 link.ticket = None
             elif action == "forget" and target in credentials:
                 devices.store.run(enrollment.forget, target, credentials[target])
+                from .phone_review import forget
+                forget(devices,target)
                 devices.sessions.pop(target, None)
                 devices.watch.closed(target, True)
             else:
                 devices.store.run(household.change, family.generation, credentials, action, target, value)
                 if action == "assign":
                     personal_findings.forget(devices.watch, target)
+                    from .phone_review import forget
+                    forget(devices,target)
                 if action == "remove" and target in devices.watch.briefings.profiles:
                     from . import editions
                     devices.store.run(editions.withdraw, target)

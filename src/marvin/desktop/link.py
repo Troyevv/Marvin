@@ -33,6 +33,7 @@ class Link:
         self.share_profile = None
         self.supports_briefings = False
         self.family_dot = self.share_dot = self.server_briefing = False
+        self.phone = None
         self.supports_tasks = self.tasks_requested = False
         self.sent_publication = None
         self.measurements = False
@@ -203,6 +204,8 @@ class Link:
                     metrics["task_lines"] = await self.gateway.share_tasks()
                 except (ValueError, OSError):
                     pass
+        if self.phone and action == "poll":
+            metrics["pc_review"] = await asyncio.to_thread(self.phone.exchange, self)
         if self.family_dot and action == "poll":
             metrics.update(await self.family_fields(tools))
         if publication is not None:
@@ -218,6 +221,12 @@ class Link:
                 self.measurement_generation = response["measurement_generation"]
                 self.measurement_minute = response["measurement_minute"]
                 self.metrics = response.setdefault("metrics", self.metrics)
+                if self.phone and "phone_access" in response:
+                    packet = response["phone_access"]
+                    await asyncio.to_thread(self.phone.exchange, self, dict(phones=packet.get("phones",[]),
+                                                                         decision=packet.get("decision")))
+                    if packet.get("decision"):
+                        self.gateway.commands.module.jobs.wake.set()
                 if self.family_dot:
                     self.receive_family(response, metrics)
             updated = {}

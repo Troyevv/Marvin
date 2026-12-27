@@ -33,6 +33,7 @@ internal class Channel(private val context: Context) {
     private var briefing = ReaderState()
     private val refreshRequest = java.util.concurrent.atomic.AtomicReference<Triple<String, Long, String>?>()
     private var supportsTasks = false
+    private var approvals = false
     private var measurements = false
     private var generation = 0L
     private var minute = -1L
@@ -115,6 +116,7 @@ internal class Channel(private val context: Context) {
         if (action == "check" || changed) frame.put("tools", tools).put("revision", revision)
         if (action == "poll") frame.put("revision", revision).put("known_catalogues", known)
         if (action == "poll" && supportsTasks && (taskScreenOpen || watchesTasks())) frame.put("task_reader", true)
+        if (action == "poll" && approvals) PhoneAccess.attach(context, frame)
         if (action == "poll" && briefing.supported) {
             frame.put("briefing_reader", true)
             briefing.revision?.let { frame.put("known_briefing", it) }
@@ -266,6 +268,7 @@ internal class Channel(private val context: Context) {
         val personal = !context.television
         briefing = ReaderState(supported = personal && hello.optInt("profile_briefing") == 1)
         supportsInbox = personal && hello.optInt("profile_inbox") == 1
+        approvals = personal && prefs.getString("kind",null) == "phone" && hello.optInt("phone_access") == 1
         supportsTasks = personal && hello.optInt("profile_tasks") == 1
         measurements = hello.optInt("measurements") == 1
         val supportsFiles = hello.optInt("file_transfer") == 1
@@ -305,6 +308,7 @@ internal class Channel(private val context: Context) {
             val mine = (0 until rows.length()).map { rows.getJSONObject(it) }
                 .find { it.getString("device_id") == device }?.takeUnless { it.isNull("profile_id") }
                 ?.getString("profile_id")
+            if (approvals) PhoneAccess.receive(context,target.server,rows,mine,reply.optJSONObject("phone_access"))
             if (briefing.supported) {
                 val info = reply.optJSONObject("briefing")
                 val profile = info?.takeUnless { it.isNull("profile_id") }?.getString("profile_id")

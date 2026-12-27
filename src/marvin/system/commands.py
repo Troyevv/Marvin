@@ -65,6 +65,7 @@ class Commands:
         # activation, admission and revocation with the corresponding operations.
         self.session = None
         self.server_link = None
+        self.admin_sources = OrderedDict()
 
     def _current(self, generation):
         if generation and generation.startswith("server:"):
@@ -209,6 +210,7 @@ class Commands:
 
         if generation and generation.startswith("server:") and not self._current(generation):
             raise ValueError("permission_denied")
+        origin = generation if elevated and generation and generation.startswith("server:") else None
         if elevated:
             generation = None
         root = None
@@ -220,7 +222,10 @@ class Commands:
         if require_session and not root:
             raise ValueError("permission_denied")
 
+        created = None
         def build(oid, profile, expires):
+            nonlocal created
+            created = oid
             code = f"{secrets.randbelow(1_000_000):06}" if generation and not root else None
             return CommandPlan(operation_id=oid, profile=profile, steps=(step,), expires=expires,
                                verification_code=code, session_id=root, tunnel_generation=generation,
@@ -235,6 +240,12 @@ class Commands:
             payload["tunnel_generation"] = generation
         fingerprint = sha(canonical(payload))
         op = ops.prepare_provider("windows_command", key, fingerprint, build, epoch)
+        if origin and op.plan.operation_id == created and op.state == "awaiting_approval":
+            # Never rebind a local or previous request on an idempotency hit.
+            with ops.core.lock:
+                self.admin_sources[created] = origin
+                while len(self.admin_sources) > 64:
+                    self.admin_sources.popitem(last=False)
         return CommandResult(operation_id=op.plan.operation_id, state=op.state, error=op.error, task_id=op.task_id,
                              session_expires=self._expires(op.plan), verification_code=op.plan.verification_code)
 
@@ -311,13 +322,13 @@ def register(gateway, commands):
     ) -> Result[CommandResult]:
         """Run one CMD or Windows PowerShell 5.1 command. Marvin automatically applies a
         locally approved session (10, 30, 60 or 120 minutes) to ordinary commands through the same personal
-        tunnel or the same live Marvin Server connection on this PC. Only the local user can grant or extend access.
+        tunnel or the same live Marvin Server connection on this PC. The owner may also approve on a trusted phone for this PC.
         No session argument is needed. If awaiting_approval,
         show verification_code when present for local comparison. On denial stop without retry.
         Requires system_command, operations and jobs.
         Default elevated=false uses ordinary user rights. Only set
         elevated=true for an administrative action. Requires system_command_admin plus Windows
-        UAC for this plan. No automatic retry or rollback. File and network access. Use absolute drive
+        UAC policy for this plan. A phone may authorize it once, never via a session. No automatic retry or rollback. File and network access. Use absolute drive
         cwd, timeout in seconds (1-120), no interactive input, secrets or hidden control characters.
         Reuse a unique idempotency_key only for an identical retry (otherwise conflict).
         Poll system_get_command_result with operation_id. Cancel with operations_cancel.

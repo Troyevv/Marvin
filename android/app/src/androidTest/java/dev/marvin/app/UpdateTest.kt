@@ -26,6 +26,17 @@ class UpdateTest : Instrumentation() {
     }
 
     override fun onStart() {
+        val key = "a".repeat(64)
+        val command = canonical(obj("command" to "echo test", "shell" to "cmd", "timeout" to 10,
+            "cwd" to "C:\\Test", "elevated" to true))
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(command.toByteArray()).hex()
+        val message = "marvin-phone-v1\n" + canonical(obj("target" to "desktop", "choice" to "once",
+            "ticket" to key, "command_hash" to digest))
+        val card = obj("target" to "desktop", "command" to command, "expires" to 100, "deadline" to 200,
+            "ticket" to key,"operation" to key.take(32),"choices" to obj("once" to message))
+        check(ReviewCard("PC",false,card).message("once") == message)
+        check(runCatching { ReviewCard("PC",false,card.put("command",command.replace("test","changed"))).message("once") }.isFailure)
+        check(runCatching { ReviewCard("PC",false,card.put("choices",obj("root" to message))) }.isFailure)
         checkPetPacks(targetContext.assets)
         checkWidgets()
         checkAlerts()

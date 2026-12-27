@@ -129,6 +129,7 @@ class Connection : Service() {
                                 exchange = confirmed))
                         }
                     } finally {
+                        PhoneAccess.clear(this)
                         Controls.bind(this, "")
                         HomeAlerts.bind(this, "")
                         transfers?.close()
