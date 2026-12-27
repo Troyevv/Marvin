@@ -14,7 +14,7 @@ from marvin.core.link import canonical, encode
 from marvin.core.metadata import DeviceID, Digest
 from marvin.core.storage import audit
 from .shell import admin_session
-from . import household, measurements, phone_inbox, watch_tools
+from . import household, measurements, phone_inbox, watch_tools, briefing_tools
 
 
 class Discovery(Model):
@@ -141,6 +141,8 @@ async def catalogue(devices, device):
                      for item in tools}
         if devices.watch.enabled():
             extra = watch_tools.catalogue()
+            if devices.watch.briefings.profiles:
+                extra.update(briefing_tools.catalogue())
             local.update(extra)
             rev = sha256(encode([rev, devices.watch.policy["generation"], extra])).hexdigest()
         return rev, local
@@ -255,8 +257,12 @@ async def handle(devices, method, arguments):
                           catalogue_revision=rev)
         devices.store.run(audit, "device.call", target + "/" + request_id)
         if target == devices.server:
-            if name in watch_tools.TOOLS:
-                data = watch_tools.handle(devices.watch, name, query.arguments)
+            if name in watch_tools.TOOLS or name in briefing_tools.TOOLS:
+                if name in briefing_tools.TOOLS:
+                    request = briefing_tools.TOOLS[name][0].model_validate(query.arguments)
+                    data = devices.watch.briefings.handle(request)
+                else:
+                    data = watch_tools.handle(devices.watch, name, query.arguments)
                 gateway.probe.check("server_read", epoch)
                 devices.store.run(audit, "device.result", target + "/" + request_id)
                 return result(target, request_id, **data)

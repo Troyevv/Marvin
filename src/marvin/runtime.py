@@ -625,6 +625,8 @@ class Management:
             else await asyncio.to_thread(self.jobs.operations.center, False, pending_only=True)
         )
         data["generation"] = await asyncio.to_thread(briefings.snapshot)
+        if getattr(briefings, "family_active", False):
+            briefings.project_family(data, cmd.key if cmd.action == "read" else None)
         data["registration"] = list(self.requests.diagnostics)
         data["tunnel_version"] = (self.observed or {}).get("client_version")
         data["callback_route"] = self.settings.route.mode

@@ -51,7 +51,7 @@ class Measurement(Model):
 
 
 class ReaderCard(Model):
-    category: Literal["calendar", "system", "projects", "edgpt", "news", "tasks", "recommendations", "steam", "server"]
+    category: Literal["calendar", "system", "projects", "edgpt", "news", "tasks", "recommendations", "steam", "server", "devices"]
     title: str = Field(min_length=1, max_length=100)
     text: str = Field(min_length=1, max_length=650)
     provenance: str = Field(min_length=1, max_length=100)
@@ -66,7 +66,16 @@ class Edition(Model):
     briefing_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
     generated: float = Field(ge=0, le=253402300799)
     valid_until: float = Field(ge=0, le=253402300799)
-    cards: list[ReaderCard] = Field(min_length=1, max_length=9)
+    cards: list[ReaderCard] = Field(min_length=1, max_length=10)
+
+
+class DesktopDot(Model):
+    """Only consent and availability metadata, never a copy of the PC context."""
+    profile_id: DeviceID
+    generation: int = Field(ge=0)
+    categories: list[Literal["calendar", "system", "projects", "edgpt", "news", "tasks",
+                             "recommendations", "steam", "server"]] = Field(max_length=9)
+    frequency: Literal["daily", "always", "new"]
 
 
 class Publication(Model):
@@ -103,7 +112,11 @@ class Frame(Model):
     task_lines: list[TaskLine] | None = Field(default=None, max_length=20)
     briefing_reader: bool | None = None
     known_briefing: Digest | None = None
+    known_findings: Digest | None = None
+    briefing_refresh: DeviceID | None = None
+    briefing_profile: DeviceID | None = None
     publication: Publication | None = None
+    desktop_dot: DesktopDot | None = None
     measurement_generation: int | None = Field(None, ge=0)
     measurement: Measurement | None = None
     withdraw_measurements: bool | None = None

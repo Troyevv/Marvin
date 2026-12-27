@@ -79,6 +79,72 @@ class Channel(unittest.IsolatedAsyncioTestCase):
     post = test_link.Devices.post
     attach = test_link.Devices.attach
 
+    async def test_family_channel_gateway_no_windows(self):
+        from marvin.core.event_schema import BRIEFING
+        from marvin.server import household
+        await self.app.status()
+        devices = self.app.gateway.devices
+        watch = devices.watch
+        self.enterContext(patch.object(watch.wake, "set"))
+        self.core.set_policy("server_read","always")
+        devices.store.run(household.change,0,{},"create","","Family")
+        profile, = devices.store.run(household.read).profiles
+        watch.configure(dict(units=[], n8n=True, resources=True, devices={}, share={}, zone="UTC"))
+        watch.state["facts"] = dict(observed=time.time(),readings=[],cpu=10)
+        channel = watch.briefings
+        channel.configure(profile,"09:00")
+        challenges = {}
+        owner = SimpleNamespace(session=lambda token:challenges, shell=SimpleNamespace(core=self.core),origin="https://test")
+        path = "/v1/owner/shell/dot"
+        waiting = panel(owner, "owner", None, path)
+        self.assertNotIn("Refresh", waiting.headers)
+        script_nonce = re.search('<script nonce="([^"]+)">', waiting.body.decode())[1]
+        self.assertIn(f"script-src 'nonce-{script_nonce}'", waiting.headers["Content-Security-Policy"])
+        self.assertIn(b"clearTimeout(timer)", waiting.body)
+        sent = []
+
+        def send(sub, body, event, check):
+            check()
+            if "challenge" in body:
+                return 200,json.dumps(body).encode()
+            sent.append(body)
+            return 200,b""
+
+        channel.sender = send
+        params = dict(name=BRIEFING, arguments=dict(device_id=self.core.device_id), ttlMs=None,
+                      delivery=dict(mode="webhook",url="https://example.org/family",
+                                    secret="whsec_"+base64.b64encode(b"a"*32).decode()))
+        request = asyncio.create_task(devices.rpc("events/subscribe",params,check_transport=devices.check_events))
+        async with asyncio.timeout(3):
+            while not channel.pending_url and not request.done():
+                await asyncio.sleep(.01)
+        if not request.done():
+            proposal = panel(owner,"owner",None,path)
+            self.assertNotIn("Refresh", proposal.headers)
+            self.assertNotIn(b"<script", proposal.body)
+            html = proposal.body.decode()
+            nonce = re.search('name="challenge" value="([^"]+)"',html)[1]
+            panel(owner,"owner",dict(challenge=nonce,choice="family_accept_"+channel.indefinite_token),path)
+        await request
+        self.assertIsNone(watch.sub)
+        channel.request(profile)
+        await channel.tick()
+        corr = {k:sent[0]["data"][k] for k in ("profile_id","request_id","device_id","reply_token")}
+
+        async def call(name, **fields):
+            target = dict(device_id=self.core.device_id,tool_name=name)
+            schema = await self.route("get_device_tool_schema", **target)
+            self.assertFalse(schema.isError,schema)
+            reply = await self.route("call_device_tool", **target, arguments=dict(correlation=corr,**fields),
+                                     expected_revision=schema.structuredContent["catalogue_revision"])
+            self.assertFalse(reply.isError,reply)
+            return reply.structuredContent
+
+        self.assertEqual((await call("dot_get_context"))["context"]["allowed"],["server"])
+        result = await call("dot_publish_briefing",cards=[dict(category="server",title="Health",text="Normal",
+                            provenance="Server",severity="info",availability="available")])
+        self.assertEqual(result["briefing_id"],corr["request_id"])
+
     async def test_approved_link_only_and_shutdown(self):
         from marvin.core.link import STATUS
         devices = self.app.gateway.devices

@@ -1,4 +1,4 @@
-"""One latest inert Dot edition per household profile. No events or subscriptions."""
+"""One current edition per household profile, shared by authorized readers only."""
 import hashlib
 import json
 import time
@@ -19,7 +19,7 @@ def detach(db, device, profile):
     db.execute("INSERT OR REPLACE INTO local_preferences VALUES (?,?)", (CUTOFF + device, str(time.time())))
     if profile and profile != "shared":
         current = cached(db, profile)
-        if current and current["device"] == device:
+        if current and (current["device"] == device or device in current.get("sources", {})):
             db.execute("DELETE FROM local_preferences WHERE name=?", (PREFIX + profile,))
 
 
@@ -29,6 +29,8 @@ def accept(db, family, row, publication, tools):
             or publication.profile_id != profile or family.generation != publication.generation):
         return
     current = cached(db, profile)
+    if current and "sources" in current:
+        return  # A reconnecting PC must never replace a server-issued edition.
     edition = publication.edition
     if edition is None:
         if current and current["device"] == row.device_id and current["credential"] == row.digest:
@@ -55,9 +57,33 @@ def accept(db, family, row, publication, tools):
         db.execute("INSERT OR REPLACE INTO local_preferences VALUES (?,?)", (PREFIX + profile, json.dumps(value)))
 
 
-def deliver(db, family, viewer, clients, known):
+def publish(db, profile, edition, sources, policy, receipt):
+    raw = encode(edition)
+    if len(raw) > 160000:
+        raise ValueError("size_limit")
+    value = dict(device=None, edition=edition, revision=hashlib.sha256(raw).hexdigest(),
+                 sources=sources, policy=policy, receipt=receipt)
+    db.execute("INSERT OR REPLACE INTO local_preferences VALUES (?,?)", (PREFIX + profile, json.dumps(value)))
+    return value["revision"]
+
+
+def withdraw(db, profile, device=None):
+    item = cached(db, profile)
+    if item and "sources" in item and (device is None or device in item["sources"]):
+        db.execute("DELETE FROM local_preferences WHERE name=?", (PREFIX + profile,))
+
+
+def deliver(db, family, viewer, clients, known, policy=None):
     profile = family.group(viewer)["profile_id"]
     current = cached(db, profile) if profile else None
+    if current and "sources" in current:
+        allowed = {r.device_id: r.digest for r in clients if family.group(r)["profile_id"] == profile}
+        if (policy and current["policy"] == policy
+                and all(allowed.get(k) == v for k, v in current["sources"].items())):
+            revision = current["revision"]
+            return dict(profile_id=profile, revision=revision,
+                        **({} if known == revision else dict(edition=current["edition"])))
+        return dict(profile_id=profile, revision=None)
     if current and any(row.device_id == current["device"] and row.digest == current["credential"]
                        and family.group(row)["profile_id"] == profile for row in clients):
         revision = current["revision"]

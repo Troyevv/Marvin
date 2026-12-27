@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator
 from mcp.types import CallToolResult
 
 from marvin.core.event_schema import registration_attempt
-from marvin.core.link import canonical, Publication, Frame, LIMIT, PATH, STATUS, proof, revision
+from marvin.core.link import canonical, DesktopDot, Edition, Publication, Frame, LIMIT, PATH, STATUS, proof, revision
 from marvin.core.metadata import LINK_HOST
 from .enroll import PrivateInvitation
 from marvin.mcp.dependencies import delivery_checks, server_command, verify_delivery
@@ -32,6 +32,7 @@ class Link:
         self.files = False
         self.share_profile = None
         self.supports_briefings = False
+        self.family_dot = self.share_dot = self.server_briefing = False
         self.supports_tasks = self.tasks_requested = False
         self.sent_publication = None
         self.measurements = False
@@ -74,6 +75,8 @@ class Link:
             if action == "open":
                 self.supports_tasks = reply.get("profile_tasks") == 1
                 self.supports_briefings = reply.get("profile_briefing") == 1
+                self.family_dot = reply.get("family_dot") == 1
+                self.server_briefing = reply.get("server_briefing") is True
                 self.measurements = reply.get("measurements") == 1
                 self.files = reply.get("file_transfer") == 1
             if action != "files":
@@ -127,6 +130,55 @@ class Link:
             self.sent_publication = update
             return update
 
+    async def family_fields(self, tools):
+        if not self.share_dot or not self.share_profile or not self.requests or self.requests.isolated:
+            return {}
+        read = getattr(self.gateway, "share_dot", None)
+        if not read or not {"dot_get_latest_briefing", "dot_get_context"} <= {t["name"] for t in tools}:
+            return {}
+        try:
+            config = await read()
+        except ValueError:
+            return {}
+        if not config:
+            return {}
+        args = dict(briefing_reader=True, desktop_dot=DesktopDot(
+            profile_id=self.share_profile, generation=self.measurement_generation, **config))
+        channel = self.requests.briefings
+        if channel.family_profile == self.share_profile:
+            args.update(known_briefing=channel.family_revision, briefing_refresh=channel.family_request,
+                        known_findings=channel.family_status.get("findings_revision"),
+                        briefing_profile=self.share_profile)
+        return args
+
+    def receive_family(self, response, metrics):
+        self.share_dot = response.get("share_dot") is True
+        if self.server_briefing and not response.get("server_briefing"):
+            self.sent_publication = None
+        self.server_briefing = response.get("server_briefing") is True
+        if not self.requests or self.requests.isolated:
+            return
+        channel = self.requests.briefings
+        channel.family_mode(self.server_briefing)
+        info = response.get("briefing") or {}
+        config = metrics.get("desktop_dot")
+        status = response.get("family_dot")
+        if (not self.server_briefing or not status or not config or config.profile_id != self.share_profile
+                or config.generation != self.measurement_generation or info.get("profile_id") != self.share_profile):
+            channel.clear_family()
+            return
+        revision = info.get("revision")
+        if revision != channel.family_revision or channel.family_profile != self.share_profile:
+            channel.family_edition = Edition.model_validate(info["edition"]) if info.get("edition") else None
+        channel.family_profile = self.share_profile
+        channel.family_revision = revision if channel.family_edition else None
+        if (channel.family_status.get("findings_revision") == status.get("findings_revision")
+                and "findings" not in status):
+            status["findings"] = channel.family_status.get("findings", [])
+        channel.family_status = status
+        if status.get("received") == channel.family_request:
+            channel.family_request = None
+
     async def announce(self, action):
         tools = await self.catalogue()
         current = revision(tools, self.session)
@@ -141,7 +193,7 @@ class Link:
         # Only acknowledge revisions received in this authenticated session. Older
         # servers never return them and reject unknown request fields.
         known = {device: rev for device, (rev, _) in self.peer_catalogues.items()}
-        publication = await self.publication(tools) if self.supports_briefings and action == "poll" else None
+        publication = await self.publication(tools) if self.supports_briefings and not self.server_briefing and action == "poll" else None
         metrics = self.measurement_fields(tools) if self.measurements and action == "poll" else {}
         if self.supports_tasks and self.measurements and action == "poll":
             metrics["task_source"] = True
@@ -151,6 +203,8 @@ class Link:
                     metrics["task_lines"] = await self.gateway.share_tasks()
                 except (ValueError, OSError):
                     pass
+        if self.family_dot and action == "poll":
+            metrics.update(await self.family_fields(tools))
         if publication is not None:
             metrics["publication"] = publication
         response = await self.exchange(action, **metrics, revision=current, tools=tools if current != self.revision else None,
@@ -164,6 +218,8 @@ class Link:
                 self.measurement_generation = response["measurement_generation"]
                 self.measurement_minute = response["measurement_minute"]
                 self.metrics = response.setdefault("metrics", self.metrics)
+                if self.family_dot:
+                    self.receive_family(response, metrics)
             updated = {}
             for entry in response["devices"]:
                 if not entry["online"] or not (rev := entry.get("catalogue_revision")):

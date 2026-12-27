@@ -15,7 +15,8 @@ from marvin.core.receiver import EventSubscription
 from marvin.core.server_watch import Facts, Incident, Reading, ServerWatch
 from marvin.core.storage import audit
 from marvin.core.subscription import SubscriptionFile
-from . import measurements
+from . import measurements, editions, personal_findings
+from .briefings import Briefings
 from .watch_sources import ACTIVE, collect, observe, quiet, signals
 
 
@@ -51,6 +52,7 @@ class Watch(EventSubscription):
                          authority=self.authority_id, generation=self.registry.access.generation)
         self.permanent = lambda _: self.enabled()
         self.transport = "server:"
+        self.briefings = Briefings(self)
 
     @property
     def policy(self):
@@ -99,6 +101,9 @@ class Watch(EventSubscription):
 
     def configure(self, selection=None):
         policy = dict(selection, generation=uuid4().hex, grant=self.bind(), paused=False) if selection else None
+        self.briefings.reset()
+        for profile in self.briefings.profiles:
+            self.store.run(editions.withdraw, profile)
         self.reset()
         self.store.run(measurements.discard, self.devices.server)
         self.state = dict(initial(), policy=policy, budget=self.state["budget"])
@@ -108,7 +113,7 @@ class Watch(EventSubscription):
 
     def cancel_pending(self, reason):
         super().cancel_pending(reason)
-        for event in self.state["events"]:
+        for event in [*self.state["events"], *personal_findings.events(self)]:
             if event["phase"] in ACTIVE:
                 event["phase"] = "cancelled"
         self.save()
@@ -117,10 +122,13 @@ class Watch(EventSubscription):
         self.require(self.permission)
         self.policy["paused"] = value
         self.state.update(facts=None, episodes={})
+        self.briefings.cancel_pending("maintenance")
         self.cancel_pending("maintenance")
         self.wake.set()
 
     def closed(self, device, revoked):
+        if revoked:
+            personal_findings.forget(self, device)
         if revoked and self.policy and device in self.policy["share"]:
             self.policy["share"].pop(device)
             self.save()
@@ -163,10 +171,10 @@ class Watch(EventSubscription):
             return None
         stamps = self.state["budget"]
         confirmed = {k for _, k, bad in signals(Facts.model_validate(self.state["facts"])) if bad}
-        for ev in self.state["events"]:
+        for ev in [*self.state["events"], *personal_findings.events(self)]:
             if ev["phase"] not in {"queued", "retry"} or not ev.get("due", 0) <= now < ev["deliver_by"]:
                 continue
-            if ev["target"] not in confirmed:
+            if "profile" not in ev and ev["target"] not in confirmed:
                 continue
             if not ev["attempts"]:
                 if len(stamps) >= 8 or stamps and now - stamps[-1] < 300:
@@ -189,6 +197,8 @@ class Watch(EventSubscription):
 
         def check():
             self.authorize(sub)
+            if "profile" in ev and not any(ev is current for current in personal_findings.events(self)):
+                raise ValueError("permission_denied")
             if self.policy["paused"] or ev["phase"] != "retry" or time.time() >= ev["deliver_by"]:
                 raise ValueError("permission_denied")
 
@@ -226,6 +236,7 @@ class Watch(EventSubscription):
                 facts.readings.append(Reading(target=key, state=state))
         self.store.run(measurements.from_server, self.devices.server, policy, facts)
         observe(self.state, facts)
+        personal_findings.observe(self, facts.observed)
         self.save()
         event = self.pending(time.time())
         if event:
@@ -236,9 +247,14 @@ class Watch(EventSubscription):
             self.wake.clear()
             try:
                 self.store.run(measurements.expire)
+                personal_findings.expire(self, time.time())
                 await self.tick()
             except Exception as exc:
                 logging.getLogger(__name__).warning("Server observation unavailable (%s)", type(exc).__name__)
+            try:
+                await self.briefings.tick()
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Family briefing unavailable (%s)", type(exc).__name__)
             try:
                 await asyncio.wait_for(self.wake.wait(), 45)
             except TimeoutError:

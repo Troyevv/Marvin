@@ -14,7 +14,8 @@ from cryptography.exceptions import InvalidSignature
 from starlette.datastructures import Headers
 from starlette.responses import Response
 
-from marvin.core.event_schema import EVENTS, SIGNIFICANT_NAME
+from marvin.core.event_schema import BRIEFING, EVENTS, SIGNIFICANT_NAME
+from . import briefing_tools, personal_findings
 from .watch import Watch
 from .file_relay import Relay
 from marvin.mcp.dot_events import install_events
@@ -78,6 +79,7 @@ class Session:
     task_reader: bool = False
     task_source: bool = False
     task_snapshot: tuple | None = None
+    desktop_dot: object | None = None
     poll_open: asyncio.Event = field(default_factory=asyncio.Event)
     waiting: bool = False
     receiver: asyncio.Future | None = None
@@ -123,6 +125,8 @@ class Devices:
                           properties={"device_id": {"type": "string", "format": "uuid"}})
             definitions = [dict(definition, inputSchema=schema) for definition in EVENTS.values()]
             if self.watch.enabled():
+                if self.watch.briefings.profiles:
+                    definitions = [briefing_tools.definition(d) if d["name"] == BRIEFING else d for d in definitions]
                 for definition in definitions:
                     if definition["name"] == SIGNIFICANT_NAME:
                         definition["description"] += (
@@ -139,8 +143,10 @@ class Devices:
             device = canonical(args["device_id"])
         except ValueError:
             raise ValueError("invalid_argument") from None
-        if device == self.server and name == SIGNIFICANT_NAME and self.watch.enabled():
-            result = await self.watch.rpc(method, dict(params, arguments={}), check_transport=check_transport)
+        if device == self.server and self.watch.enabled() and (
+                name == SIGNIFICANT_NAME or name == BRIEFING and (self.watch.briefings.profiles or method == "events/unsubscribe")):
+            channel = self.watch if name == SIGNIFICANT_NAME else self.watch.briefings
+            result = await channel.rpc(method, dict(params, arguments={}), check_transport=check_transport)
             self.app.core.registry.check("server_read", epoch)
             return result
         live = self.sessions.get(device)
@@ -219,6 +225,38 @@ class Devices:
                                last_seen=live.last_seen if live and live.row == row else entry["last_seen"],
                                tools=len(live.tools) if online else None, **family.group(row)))
         return result
+
+    def dot_poll(self, live, frame):
+        row = live.row
+        channel = self.watch.briefings
+        if not channel.profiles:
+            return
+        family = self.store.run(household.read)
+        profile = family.group(row)["profile_id"]
+        if not channel.policy(profile):
+            return
+        if getattr(row, "kind", "windows") == "windows":
+            config = frame.desktop_dot
+            if (not config or config.generation != family.generation or config.profile_id != profile
+                    or not all(live.tools.get(k, {}).get("read") for k in ("dot_get_context", "dot_get_latest_briefing"))):
+                live.desktop_dot = None
+                self.store.run(editions.withdraw, profile, row.device_id)
+                return
+            if getattr(live, "desktop_dot", None) and not set(live.desktop_dot.categories) <= set(config.categories):
+                self.store.run(editions.withdraw, profile, row.device_id)
+            live.desktop_dot = config
+            item = channel.profiles[profile]
+            if item["manual"] != (config.frequency == "new"):
+                item["manual"] = config.frequency == "new"
+                self.watch.save()
+        elif row.kind not in ("phone", "tablet"):
+            return
+        elif frame.withdraw_measurements or not live.tools.get("android_get_system_load", {}).get("read"):
+            self.store.run(editions.withdraw, profile, row.device_id)
+            personal_findings.forget(self.watch, row.device_id)
+        if (frame.briefing_reader and frame.briefing_refresh and frame.briefing_profile == profile
+                and frame.measurement_generation == family.generation):
+            channel.request(profile, device=row.device_id, nonce=frame.briefing_refresh)
 
     def dispatch(self, device_id, name, expected_revision, arguments, *, probe=False):
         self.app.core.registry.check("server_read")
@@ -314,6 +352,9 @@ class Devices:
             response["file_transfer"] = 1
             response["measurements"] = 1
             response["profile_briefing"] = 1
+            family = self.store.run(household.read)
+            response["family_dot"] = 1
+            response["server_briefing"] = self.watch.briefings.taken(family.group(row)["profile_id"])
             response["profile_tasks"] = 1
             if getattr(row, "kind", None) in ("phone", "tablet"):
                 response["profile_inbox"] = 1
@@ -352,7 +393,9 @@ class Devices:
             live.files = live.active and frame.result == {"file_transfer": 1}
             if live.active and frame.measurement_generation is not None:
                 self.store.run(measurements.accept, self.store.run(household.read), row, frame, live.tools)
-            if live.active and frame.publication is not None:
+            if live.active:
+                self.dot_poll(live, frame)
+            if live.active and frame.publication is not None and not self.watch.briefings.taken(frame.publication.profile_id):
                 self.store.run(editions.accept, self.store.run(household.read), row, frame.publication, live.tools)
             live.receiver = asyncio.get_running_loop().create_future()
             live.poll_open.set()
@@ -403,10 +446,24 @@ class Devices:
                 self.profile_tasks(live, family, response)
             response["profiles"] = family.profiles
             response["server_watch"] = self.watch.share(row)
-            if frame.briefing_reader:
+            channel = self.watch.briefings
+            profile = family.group(row)["profile_id"]
+            if getattr(row, "kind", "windows") == "windows":
+                response["server_briefing"] = channel.taken(profile)
+                response["share_dot"] = channel.selected(profile)
+            if frame.briefing_reader and getattr(row, "kind", "windows") in {"phone", "tablet", "windows"}:
+                if profile and (status := channel.state(profile)):
+                    mobile = getattr(row, "kind", "windows") in {"phone", "tablet"}
+                    findings = personal_findings.feed(self.watch, family, profile, time.time(), mobile)
+                    fingerprint = revision([profile, [r["id"] for r in findings]])
+                    response["family_dot"] = dict(status, findings_revision=fingerprint,
+                        received=channel.profiles[profile]["seen"].get(row.device_id))
+                    if frame.known_findings != fingerprint:
+                        response["family_dot"]["findings"] = findings
                 admitted = {item["device_id"] for item in response["devices"]}
                 clients = [client for client in self.clients() if client.device_id in admitted]
-                response["briefing"] = self.store.run(editions.deliver, family, row, clients, frame.known_briefing)
+                response["briefing"] = self.store.run(editions.deliver, family, row, clients, frame.known_briefing,
+                                                        channel.policy(profile))
             if frame.measurement_generation is not None:
                 response["measurement_generation"] = family.generation
                 online = {item["device_id"]: item["online"] for item in response["devices"]}
@@ -528,6 +585,7 @@ async def listener(app, *, port=LINK_PORT, clients=devices):
             cleanup.cancel()
             observer.cancel()
             await asyncio.gather(observer, cleanup, return_exceptions=True)
+            watch.briefings.reset(forget=False)
             watch.reset(forget=False)
             app.events = None
             app.gateway.devices = None

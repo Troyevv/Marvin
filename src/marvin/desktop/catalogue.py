@@ -684,6 +684,7 @@ class Catalogue:
                         await self.switch(True)
                 self.action = ""
             if self.connected_mode and link.requests:
+                link.requests.briefings.family_mode(getattr(link, "server_briefing", False))
                 link.requests.server_mode(True, link.binding)
             self.update("connected")
             if self.connected_mode and commands:
