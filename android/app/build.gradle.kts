@@ -5,6 +5,8 @@ plugins {
 }
 
 android {
+    // Desktop and Android use the very same complete resident and scene packs.
+    sourceSets["main"].assets.srcDir("../../src/marvin/ui/pets/assets")
     sourceSets["main"].java.srcDir("../shared")
     namespace = "dev.marvin.app"
     compileSdk = 35
@@ -17,8 +19,8 @@ android {
         minSdk = 29
         targetSdk = 35
         testInstrumentationRunner = "dev.marvin.app.UpdateTest"
-        versionCode = 15
-        versionName = "0.10.0"
+        versionCode = 16
+        versionName = "0.11.0"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }

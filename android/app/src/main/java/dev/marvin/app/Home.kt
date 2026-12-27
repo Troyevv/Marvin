@@ -83,6 +83,7 @@ class Home : ComponentActivity() {
             val toggle = {
                 amber = !amber
                 prefs().edit().putBoolean("amber", amber).apply()
+                Widgets.refresh(applicationContext)
             }
             MarvinTheme(amber) {
                 Surface(Modifier.fillMaxSize()) {
@@ -92,16 +93,24 @@ class Home : ComponentActivity() {
                             LaunchedEffect(state.online) {
                                 if (!television && state.online && !isFinishing && !isDestroyed) guide.offer()
                             }
+                            var pet by remember { mutableStateOf(Residents.resolve(prefs().getString(PET_KEY, null))) }
                             val settings = @Composable {
                                 Heading("Оформление")
                                 OutlinedButton(onClick = toggle) {
                                     Text(if (amber) "Сменить на MARVIN" else "Сменить на COVAS")
                                 }
+                                CharacterSetting(amber) {
+                                    pet = it
+                                    prefs().edit().putString(PET_KEY, it.id).apply()
+                                    Widgets.refresh(applicationContext)
+                                }
                                 UpdatePanel(full = true)
                                 Settings()
                             }
-                            if (television) TelevisionHome(amber, state, settings)
-                            else Dashboard(amber, state, generation, destination, { destination = null }, settings)
+                            CompositionLocalProvider(LocalPet provides pet) {
+                                if (television) TelevisionHome(amber, state, settings)
+                                else Dashboard(amber, state, generation, destination, { destination = null }, settings)
+                            }
                         } else {
                             Column(Modifier.widthIn(max = 610.dp).fillMaxWidth()
                                 .verticalScroll(rememberScrollState()).imePadding().padding(20.dp),
@@ -360,6 +369,7 @@ class Home : ComponentActivity() {
                     live.value = Live("Связь остановлена")
                     offer = null
                     paired = false
+                    Widgets.refresh(applicationContext)
                     worker.execute {
                         try { Inbox.bind(applicationContext, "") }
                         finally { if (device != null) Keys.remove(device) }

@@ -105,13 +105,15 @@ internal class Channel(private val context: Context) {
         doFinal(bytes).hex()
     }
 
+    private fun watchesTasks() = HomeAlerts.readsJobs(binding) || Widgets.readsTasks || watchingPet
+
     private fun exchange(action: String, result: JSONObject? = null, changed: Boolean = false): JSONObject {
         val frame = obj("action" to action, "version" to 2, "server" to target.server, "device" to device,
             "instance" to instance, "sequence" to (if (action == "files") ++fileSequence else sequence), "nonce" to id())
         if (session.isNotEmpty()) frame.put("session", session)
         if (action == "check" || changed) frame.put("tools", tools).put("revision", revision)
         if (action == "poll") frame.put("revision", revision).put("known_catalogues", known)
-        if (action == "poll" && supportsTasks && (taskScreenOpen || HomeAlerts.readsJobs(binding))) frame.put("task_reader", true)
+        if (action == "poll" && supportsTasks && (taskScreenOpen || watchesTasks())) frame.put("task_reader", true)
         if (action == "poll" && briefing.supported) {
             frame.put("briefing_reader", true)
             briefing.revision?.let { frame.put("known_briefing", it) }
@@ -253,7 +255,7 @@ internal class Channel(private val context: Context) {
         return exchange("files", data).getJSONObject("transfer")
     }
 
-    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState, String, Boolean) -> Unit) {
+    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState, String, Boolean, ExchangeTime) -> Unit) {
         val hello = exchange("open")
         check(hello.getBoolean("addressed"))
         val personal = !context.television
@@ -268,6 +270,7 @@ internal class Channel(private val context: Context) {
         while (active()) {
             val files = supportsFiles && prefs.getBoolean(FILES, true)
             val reply = exchange("poll", if (files) obj("file_transfer" to 1) else null, catalogue())
+            val confirmed = ExchangeTime()
             if (!active()) break
             if (supportsInbox) {
                 binding = reply.optJSONObject("inbox")?.let { Inbox.scope(device, it) }.orEmpty()
@@ -314,13 +317,13 @@ internal class Channel(private val context: Context) {
                 Peer(row.getString("label"), owner, row.getBoolean("online"), peer == device, peer, row.optBoolean("files"),
                     row.optString("kind"), if (row.isNull("tools")) null else row.getInt("tools"),
                     metrics.optJSONObject(peer), if (mine != null && mine == row.optString("profile_id") &&
-                        row.optString("kind") == "windows") pcTasks(row, supportsTasks, HomeAlerts.readsJobs(binding)) else null,
+                        row.optString("kind") == "windows") pcTasks(row, supportsTasks, watchesTasks()) else null,
                     shared = row.optBoolean("shared"))
             }
             val visiblePeers = if (personal) peers else peers.filter { it.shared }
             if (personal) HomeAlerts.receive(context, binding, visiblePeers, metrics.optJSONObject(target.server))
             update(visiblePeers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"),
-                metrics.optJSONObject(target.server), briefing, binding, supportsInbox)
+                metrics.optJSONObject(target.server), briefing, binding, supportsInbox, confirmed)
         }
         exchange("close")
     }

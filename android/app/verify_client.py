@@ -42,6 +42,42 @@ def landscape(height):
 
 
 class AdaptiveDisplay(unittest.TestCase):
+    def widget_report(self, predicate):
+        # View.post reads actual RemoteViews labels. adb uiautomator dump waits for an idle
+        # accessibility tree which cannot be assumed while the launcher's clock ticks.
+        for _ in range(24):
+            lines = adb("logcat", "-d", "-v", "raw", "-s", "MarvinWidgetLab:I").splitlines()
+            for line in reversed(lines):
+                if predicate(line):
+                    return line
+            time.sleep(.5)
+        self.fail(f"Missing widget host evidence: {lines[-8:]}")
+
+    def check_widget_process(self):
+        def publish(online, prior=""):
+            adb("shell", "am", "broadcast", "-n", APP + "/dev.marvin.app.WidgetPublisherLab",
+                "--ez", "publish", "true" if online else "false")
+            expected = "|1 / 1|" if online else "|—|Нет связи|"
+            return self.widget_report(lambda line: expected in line and not line.startswith(prior + "|"))
+
+        # Only the disposable lab's debug package. Keep the independent widget host running.
+        adb("shell", "am", "start", "-S", "-W", "-n", APP + "/dev.marvin.app.WidgetHostLab")
+        self.widget_report(lambda line: line == "host ready")
+        first = publish(True)
+        generation = first.split("|")[0]
+        host = adb("shell", "pidof", APP + ":widgethost").strip()
+        publisher = adb("shell", "pidof", APP).strip()
+        self.assertTrue(host.isdigit() and publisher.isdigit() and host != publisher)
+        adb("shell", "run-as", APP, "kill", "-9", publisher)
+        time.sleep(1.5)
+        prefix = generation + "|1 / 1|"
+        stopped = self.widget_report(lambda line: line.startswith(prefix))
+        self.widget_report(lambda line: line.startswith(prefix) and line > stopped)
+        self.assertEqual(adb("shell", "pidof", APP + ":widgethost").strip(), host)
+        publish(False)
+        publish(True, generation)
+        self.assertEqual(adb("shell", "pidof", APP + ":widgethost").strip(), host)
+
     def test_remote(self):
         def frame(name):
             time.sleep(.8)
@@ -89,12 +125,39 @@ class AdaptiveDisplay(unittest.TestCase):
                     label("К устройствам")
                     key("BACK")
                     label("Общие устройства")
+                    adb("shell", "am", "start", "-S", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
+                        "--es", "resident", "orbi", "--ez", "amber", "true" if scale == "0" else "false")
+                    label("Общие устройства")
+                    frame(base + "-pet")
+            for name in ("marvin", "covas"):
+                adb("shell", "am", "start", "-S", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
+                    "--es", "resident", "koda", "--ez", "widgets", "true", "--ez", "amber",
+                    "true" if name == "covas" else "false")
+                for title in ("Брифинг Dot", "Планшет"):
+                    expected = f"preview {str(name == 'covas').lower()} {title}"
+                    self.widget_report(lambda line: line == expected)
+                Path(name + "-widgets.png").write_bytes(subprocess.check_output(
+                    ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=20))
+            self.check_widget_process()
         finally:
             adb("shell", "am", "force-stop", APP)
             if original == "null":
                 adb("shell", "settings", "delete", "global", "animator_duration_scale")
             else:
                 adb("shell", "settings", "put", "global", "animator_duration_scale", original)
+
+
+def check_pet_tablet():
+    with landscape(1200):
+        find("content-desc", "Кода", exact=True, package=APP)
+        Path("marvin-pet-tablet.png").write_bytes(subprocess.check_output(
+            ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15))
+        adb("shell", "wm", "user-rotation", "lock", "0")
+        time.sleep(2)
+        find("content-desc", "Кода", exact=True, package=APP)
+        find("text", "Брифинг Dot", exact=True, package=APP)
+        Path("marvin-pet-portrait.png").write_bytes(subprocess.check_output(
+            ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15))
 
 
 def check_tablet():
@@ -506,6 +569,25 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Это устройство")
         await asyncio.to_thread(lambda: find("text", "За 7 дней", exact=True, package=APP))
         await snapshot("marvin-measurements")
+        await click("Готово")
+        await click("Настройки")
+        await click("Персонаж")
+        await click("Кода")
+        await asyncio.to_thread(lambda: find("content-desc", "Анимация · Кода", exact=True, package=APP))
+        await snapshot("marvin-picker")
+        await click("Далее")
+        await asyncio.to_thread(lambda: find("text", "1 / 78", exact=True, package=APP))
+        await click("Готово")
+        await click("Обзор")
+        await click("Кода", "content-desc")
+        await snapshot("marvin-pet")
+        await snapshot("marvin-pet-next")
+        await asyncio.to_thread(check_pet_tablet)
+        await click("Брифинг Dot")
+        await click("Мой дом")
+        await click("Настройки")
+        await click("Персонаж")
+        await click("Dot")
         await click("Готово")
         await click("Модули")
         await click("Доступ к системе", "content-desc")

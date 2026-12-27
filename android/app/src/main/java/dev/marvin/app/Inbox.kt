@@ -57,6 +57,7 @@ internal object Inbox {
         }
         nextSweep = now + 60000
         state.value = current.copy(unread = count, change = state.value.change + 1)
+        Widgets.changed(context)
         if (!current.enabled || count == 0) context.getSystemService(NotificationManager::class.java).cancel(3)
     }
 

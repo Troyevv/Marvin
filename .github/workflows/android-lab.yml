@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'android/**'
+      - 'src/marvin/ui/pets/assets/**'
       - '.github/workflows/android-lab.yml'
 permissions:
   contents: read
@@ -97,6 +98,10 @@ jobs:
             marvin-tv*.png
             covas-tv*.png
             marvin-measurements.png
+            marvin-picker.png
+            marvin-pet*.png
+            marvin-widgets.png
+            covas-widgets.png
             marvin-reply.png
             covas-inbox.png
             covas-apps.png

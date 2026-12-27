@@ -126,6 +126,11 @@ internal fun Measurements(view: JSONObject?) {
                 border = BorderStroke(1.dp, c.primary.copy(.24f)))
         }
     }
+    if (values.count { it != null } == 1) {
+        Text("Первый замер · " + value(field, maximum) + ". График появится, когда будут данные за следующий интервал.",
+            style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        return
+    }
     Box(Modifier.fillMaxWidth().height(110.dp)) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             repeat(5) { HorizontalDivider(color = c.primary.copy(.1f)) }
