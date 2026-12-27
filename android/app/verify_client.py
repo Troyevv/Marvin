@@ -42,6 +42,31 @@ def landscape(height):
 
 
 class AdaptiveDisplay(unittest.TestCase):
+    def check_widget_process(self):
+        def publish(online):
+            adb("shell", "am", "start", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
+                "--ez", "publish", "true" if online else "false")
+            find("text", "1 / 1" if online else "Нет связи", exact=True, package=APP)
+
+        def age():
+            return find("text", "Снимок ·", package=APP).get("text")
+
+        # Only the disposable lab's debug package. Keep the independent widget host running.
+        publish(True)
+        first = age()
+        host = adb("shell", "pidof", APP + ":widgethost").strip()
+        publisher = adb("shell", "pidof", APP).strip()
+        self.assertTrue(host.isdigit() and publisher.isdigit() and host != publisher)
+        adb("shell", "run-as", APP, "kill", "-9", publisher)
+        time.sleep(2)
+        self.assertNotEqual(first, age())
+        self.assertEqual(adb("shell", "pidof", APP + ":widgethost").strip(), host)
+        publish(False)
+        tree = adb("exec-out", "cat", "/data/local/tmp/lab.xml")
+        self.assertNotIn("1 / 1", tree)
+        publish(True)
+        self.assertEqual(adb("shell", "pidof", APP + ":widgethost").strip(), host)
+
     def test_remote(self):
         def frame(name):
             time.sleep(.8)
@@ -101,6 +126,7 @@ class AdaptiveDisplay(unittest.TestCase):
                 label("Планшет")
                 Path(name + "-widgets.png").write_bytes(subprocess.check_output(
                     ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=20))
+            self.check_widget_process()
         finally:
             adb("shell", "am", "force-stop", APP)
             if original == "null":

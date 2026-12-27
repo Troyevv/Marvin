@@ -19,12 +19,18 @@ internal fun Instrumentation.checkWidgets() {
         tasks = PcTasks("ready", 200, listOf(job)))
     val info = obj("fresh" to true, "latest" to obj("observed" to now, "cpu" to 0, "ram" to 46, "cpu_c" to 51),
         "trend" to JSONArray().put(obj("cpu" to 7)).put(org.json.JSONObject.NULL).put(obj("cpu" to 11)))
-    val base = Live("online", listOf(pc), true, serverMetrics = info, briefing = book, inboxKey = "mine", inboxSupported = true)
+    val base = Live("online", listOf(pc), true, serverMetrics = info, briefing = book, inboxKey = "mine", inboxSupported = true,
+        exchange = ExchangeTime((now * 1000).toLong() - 120000, 50L))
     val full = base.copy(peers = listOf(pc, tablet))
     val offline = Live("Нет связи")
     fun data(state: Live, elapsed: Long = 100L, time: Double = now) =
         widgetData(state, inbox, false, Residents.resolve("koda"), "phone", 82, null, time, elapsed)
     val online = data(full)
+    check(online.stamp == "Обмен · " + clockLabel(base.exchange!!.wall / 1000.0))
+    check(!data(full.copy(exchange = null)).online)
+    check(!data(full, elapsed = 49L).online)
+    check(data(full, elapsed = 90049L).online)
+    check(data(full, elapsed = 90050L).let { !it.online && it.tablet == null && it.phone == 82 && it.unread == null })
     check(online.phone == 82 && online.tablet == 12 && online.unread == 3 && online.tasks == 1)
     check("Private" !in online.toString() && "Owner" !in online.toString())
     check(online.trend == listOf(7, null, 11) && online.metrics == listOf(0, 46, null))

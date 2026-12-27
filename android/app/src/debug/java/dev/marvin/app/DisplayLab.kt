@@ -19,6 +19,18 @@ import org.json.JSONArray
 class DisplayLab : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.hasExtra("publish")) {
+            val state = if (intent.getBooleanExtra("publish", false))
+                Live("Тест", listOf(Peer("Phone", "Test", true, true, "lab", false, "phone", null)),
+                    online = true, exchange = ExchangeTime())
+            else Live("Нет связи")
+            val view = widgetView(this, Card.HOME, widgetData(state, InboxState(), false, Residents.resolve("koda"),
+                "phone", 81, null, System.currentTimeMillis() / 1000.0, android.os.SystemClock.elapsedRealtime()))
+            startActivity(android.content.Intent(this, WidgetHostLab::class.java).putExtra("widget", view)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            finish()
+            return
+        }
         val data = obj("fresh" to true, "latest" to obj("observed" to 1782805700, "cpu" to 18,
             "ram" to 46, "disk" to 68, "cpu_c" to 51), "trend" to JSONArray().apply {
             repeat(28) { put(obj("cpu" to (10 + 13 * it % 65))) }
@@ -49,7 +61,7 @@ class DisplayLab : ComponentActivity() {
 @Composable
 private fun WidgetLab(amber: Boolean, resident: Resident) {
     val data = WidgetData(true, amber, if (amber) Daylight.EVENING else Daylight.DAWN, resident,
-        if (amber) "Планшет · 12%" else "На связи", "В сети · 08:50", "4 / 5", 2, 3,
+        if (amber) "Планшет · 12%" else "На связи", "Обмен · 08:50", "4 / 5", 2, 3,
         "08:45 · 8 карточек", 82, if (amber) 12 else 36, listOf(18, 46, 68), 51, "08:48",
         listOf(14, 17, 43, 19, 18, 24, 43, 52, 29, 25, 37, 59, 46, 18, 27, 42, 18, 29, 34, 41, 23, 37, 61, 72, 48, 31, 24, 18))
     @Composable fun preview(card: Card, modifier: Modifier) {

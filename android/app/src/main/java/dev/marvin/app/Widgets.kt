@@ -12,9 +12,10 @@ import android.widget.RemoteViews
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
+import android.app.AlarmManager
 import java.util.concurrent.atomic.AtomicBoolean
+
+private const val STALE_MS = 90_000L
 
 internal const val WIDGET_HOME = "dev.marvin.app.HOME"
 internal const val WIDGET_SERVER = "dev.marvin.app.SERVER"
@@ -50,6 +51,10 @@ internal data class WidgetData(
 
 internal fun widgetData(state: Live, inbox: InboxState, amber: Boolean, pet: Resident,
                         localKind: String, power: Int?, last: String?, now: Double, elapsed: Long): WidgetData {
+    val exchange = state.exchange
+    if (state.online && (exchange == null || elapsed - exchange.elapsed !in 0L until STALE_MS)) {
+        return widgetData(Live("Нет свежих данных"), inbox, amber, pet, localKind, power, last, now, elapsed)
+    }
     if (state.online && state.inboxKey.isNotEmpty() && state.inboxKey != inbox.scope) {
         // Inbox.bind has already switched owners while the next authenticated poll is being assembled.
         return widgetData(Live("Смена профиля"), inbox, amber, pet, localKind, power, null, now, elapsed)
@@ -76,8 +81,8 @@ internal fun widgetData(state: Live, inbox: InboxState, amber: Boolean, pet: Res
         else -> warning?.second ?: cue?.reaction?.caption ?: "Всё спокойно"
     }
     return WidgetData(state.online, amber, daylight(), pet, headline,
-        if (state.online) "В сети · " + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-        else last?.let { "Был в сети · $it" } ?: "Нет данных",
+        if (state.online && exchange != null) "Обмен · " + clockLabel(exchange.wall / 1000.0)
+        else last?.let { "Обмен · $it" } ?: "Нет обмена",
         if (peers.isEmpty()) "—" else "${peers.count { it.online }} / ${peers.size}",
         tasks, unread, state.editionLabel(), charge("phone"), charge("tablet"),
         listOf("cpu", "ram", "disk").map { latest.percent(it) }, latest?.temperature(now),
@@ -92,7 +97,8 @@ internal object Widgets {
     private val queued = AtomicBoolean()
     private var previous: WidgetData? = null
     private var providers = emptyMap<Card, IntArray>()
-    private var last: String? = null
+    private var last: Long? = null
+    private var scheduled = 0L
     @Volatile private var installed = false
     @Volatile var readsTasks = false
         private set
@@ -129,21 +135,41 @@ internal object Widgets {
         installed = cards.isNotEmpty()
         readsTasks = Card.HOME in cards
         if (!installed || !prefs.contains("device")) last = null
-        if (!installed) { previous = null; return }
+        if (!installed) {
+            previous = null
+            expire(context, null)
+            return
+        }
         val state = live.value.takeIf { prefs.getBoolean("enabled", false) && prefs.contains("device") }
             ?: Live("Связь остановлена")
         val now = System.currentTimeMillis() / 1000.0
-        if (state.online) last = clockLabel(now)
+        if (state.online) last = state.exchange?.wall
         val data = widgetData(state, Inbox.state.value, prefs.getBoolean("amber", false),
             Residents.resolve(prefs.getString(PET_KEY, null)),
             if (context.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone",
             context.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
-            last, now, SystemClock.elapsedRealtime())
+            last?.let { clockLabel(it / 1000.0) }, now, SystemClock.elapsedRealtime())
+        expire(context, state.exchange?.takeIf { data.online })
         if (!force && data == previous) return
         for ((card, ids) in cards) {
             manager.updateAppWidget(ids, widgetView(context, card, data))
         }
         previous = data
+    }
+
+    // One non-waking fallback survives process death. It only rebuilds local RemoteViews.
+    // Android may defer it. The launcher tracks elapsed age independently in the meantime.
+    private fun expire(context: Context, time: ExchangeTime?) {
+        val deadline = time?.elapsed?.plus(STALE_MS)
+        if (deadline != null && scheduled > SystemClock.elapsedRealtime() && deadline - scheduled < 30_000) return
+        if (deadline == null && scheduled == 0L) return
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        val tick = PendingIntent.getBroadcast(context, 0,
+            Intent(context, HouseWidget::class.java).setAction("dev.marvin.app.EXPIRE_WIDGETS"),
+            PendingIntent.FLAG_IMMUTABLE)
+        if (deadline == null) alarms.cancel(tick)
+        else alarms.set(AlarmManager.ELAPSED_REALTIME, deadline, tick)
+        scheduled = deadline ?: 0L
     }
 }
 
@@ -168,12 +194,16 @@ internal fun widgetView(context: Context, card: Card, data: WidgetData): RemoteV
         listOf(R.id.value0, R.id.value1, R.id.value2).forEachIndexed { i, id -> text(id, values[i], accent) }
     }
     open(R.id.panel, card.action)
+    if (card == Card.HOME || card == Card.POWER) {
+        view.setTextColor(R.id.age, dim)
+        view.setChronometer(R.id.age, SystemClock.elapsedRealtime(), "Снимок · %s", true)
+    }
     when (card) {
         Card.HOME -> {
             text(R.id.stamp, data.stamp, dim)
             text(R.id.event, data.headline, if (data.headline.contains('·') || !data.online) warn else accent)
             view.setImageViewBitmap(R.id.room, roomPicture(context, data, accent))
-            stats(listOf("В сети", "В работе", "Непрочитано"),
+            stats(listOf("Были в сети", "В работе", "Непрочитано"),
                 listOf(data.count, data.tasks.unit(), data.unread.unit()))
             open(R.id.slot1, WIDGET_TASKS)
             open(R.id.slot2, OPEN_REPLIES)

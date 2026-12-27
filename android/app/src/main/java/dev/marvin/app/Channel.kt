@@ -255,7 +255,7 @@ internal class Channel(private val context: Context) {
         return exchange("files", data).getJSONObject("transfer")
     }
 
-    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState, String, Boolean) -> Unit) {
+    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState, String, Boolean, ExchangeTime) -> Unit) {
         val hello = exchange("open")
         check(hello.getBoolean("addressed"))
         val personal = !context.television
@@ -270,6 +270,7 @@ internal class Channel(private val context: Context) {
         while (active()) {
             val files = supportsFiles && prefs.getBoolean(FILES, true)
             val reply = exchange("poll", if (files) obj("file_transfer" to 1) else null, catalogue())
+            val confirmed = ExchangeTime()
             if (!active()) break
             if (supportsInbox) {
                 binding = reply.optJSONObject("inbox")?.let { Inbox.scope(device, it) }.orEmpty()
@@ -322,7 +323,7 @@ internal class Channel(private val context: Context) {
             val visiblePeers = if (personal) peers else peers.filter { it.shared }
             if (personal) HomeAlerts.receive(context, binding, visiblePeers, metrics.optJSONObject(target.server))
             update(visiblePeers, files && prefs.getBoolean(FILES, true), reply.optJSONObject("incoming_file"),
-                metrics.optJSONObject(target.server), briefing, binding, supportsInbox)
+                metrics.optJSONObject(target.server), briefing, binding, supportsInbox, confirmed)
         }
         exchange("close")
     }
