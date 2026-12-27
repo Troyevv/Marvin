@@ -68,6 +68,17 @@ private fun WidgetLab(amber: Boolean, resident: Resident) {
         AndroidView(factory = { context ->
             val parent = android.widget.FrameLayout(context)
             parent.addView(widgetView(context, card, data).apply(context, parent))
+            // A live Chronometer prevents uiautomator dump from reaching its idle window.
+            parent.post {
+                val id = when (card) {
+                    Card.BRIEF -> R.id.title
+                    Card.POWER -> R.id.key1
+                    else -> return@post
+                }
+                val text = parent.findViewById<android.widget.TextView>(id)
+                check(text.isShown && text.width > 0)
+                android.util.Log.i("MarvinWidgetLab", "preview $amber " + text.text)
+            }
             parent
         }, modifier = modifier)
     }

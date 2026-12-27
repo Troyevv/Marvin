@@ -25,5 +25,17 @@ class WidgetHostLab : Activity() {
     @Suppress("DEPRECATION")
     private fun display(value: Intent) {
         host.updateAppWidget(requireNotNull(value.getParcelableExtra<RemoteViews>("widget")))
+        host.post {
+            val age = host.findViewById<android.widget.Chronometer>(R.id.age)
+            val count = host.findViewById<android.widget.TextView>(R.id.value0)
+            val event = host.findViewById<android.widget.TextView>(R.id.event)
+            check(age.isShown && count.isShown && event.isShown)
+            val generation = android.os.SystemClock.elapsedRealtime()
+            fun report() {
+                android.util.Log.i("MarvinWidgetLab", "$generation|${count.text}|${event.text}|${age.text}")
+            }
+            age.setOnChronometerTickListener { report() }
+            report()
+        }
     }
 }

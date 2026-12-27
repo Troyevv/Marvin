@@ -42,29 +42,38 @@ def landscape(height):
 
 
 class AdaptiveDisplay(unittest.TestCase):
+    def widget_report(self, predicate):
+        # View.post reads actual RemoteViews labels. adb uiautomator dump waits for an idle
+        # accessibility tree which cannot be assumed while the launcher's clock ticks.
+        for _ in range(24):
+            lines = adb("logcat", "-d", "-v", "raw", "-s", "MarvinWidgetLab:I").splitlines()
+            for line in reversed(lines):
+                if predicate(line):
+                    return line
+            time.sleep(.5)
+        self.fail(f"Missing widget host evidence: {lines[-8:]}")
+
     def check_widget_process(self):
-        def publish(online):
+        def publish(online, prior=""):
             adb("shell", "am", "start", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
                 "--ez", "publish", "true" if online else "false")
-            find("text", "1 / 1" if online else "Нет связи", exact=True, package=APP)
-
-        def age():
-            return find("text", "Снимок ·", package=APP).get("text")
+            expected = "|1 / 1|" if online else "|—|Нет связи|"
+            return self.widget_report(lambda line: expected in line and not line.startswith(prior + "|"))
 
         # Only the disposable lab's debug package. Keep the independent widget host running.
-        publish(True)
-        first = age()
+        first = publish(True)
+        generation = first.split("|")[0]
         host = adb("shell", "pidof", APP + ":widgethost").strip()
         publisher = adb("shell", "pidof", APP).strip()
         self.assertTrue(host.isdigit() and publisher.isdigit() and host != publisher)
         adb("shell", "run-as", APP, "kill", "-9", publisher)
-        time.sleep(2)
-        self.assertNotEqual(first, age())
+        time.sleep(1.5)
+        prefix = generation + "|1 / 1|"
+        stopped = self.widget_report(lambda line: line.startswith(prefix))
+        self.widget_report(lambda line: line.startswith(prefix) and line > stopped)
         self.assertEqual(adb("shell", "pidof", APP + ":widgethost").strip(), host)
         publish(False)
-        tree = adb("exec-out", "cat", "/data/local/tmp/lab.xml")
-        self.assertNotIn("1 / 1", tree)
-        publish(True)
+        publish(True, generation)
         self.assertEqual(adb("shell", "pidof", APP + ":widgethost").strip(), host)
 
     def test_remote(self):
@@ -122,8 +131,9 @@ class AdaptiveDisplay(unittest.TestCase):
                 adb("shell", "am", "start", "-S", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
                     "--es", "resident", "koda", "--ez", "widgets", "true", "--ez", "amber",
                     "true" if name == "covas" else "false")
-                label("Брифинг Dot")
-                label("Планшет")
+                for title in ("Брифинг Dot", "Планшет"):
+                    expected = f"preview {str(name == 'covas').lower()} {title}"
+                    self.widget_report(lambda line: line == expected)
                 Path(name + "-widgets.png").write_bytes(subprocess.check_output(
                     ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=20))
             self.check_widget_process()
