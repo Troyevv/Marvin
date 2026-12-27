@@ -3,6 +3,7 @@ import asyncio
 import time
 import base64
 import hashlib
+from contextlib import contextmanager
 from ipaddress import IPv4Interface, IPv4Address
 from pathlib import Path
 import socket
@@ -21,6 +22,109 @@ APP = "dev.marvin.app.debug"
 
 def open_app():
     adb("shell", "am", "start", "-W", "-n", APP + "/dev.marvin.app.Home")
+
+
+@contextmanager
+def landscape(height):
+    # Only the disposable lab phone. Reset geometry before QR, keyboard and gesture tests.
+    try:
+        adb("shell", "wm", "size", f"{height}x1920")
+        adb("shell", "wm", "density", "240")
+        adb("shell", "wm", "user-rotation", "lock", "1")
+        time.sleep(2)
+        yield
+    finally:
+        adb("shell", "wm", "user-rotation", "lock", "0")
+        adb("shell", "wm", "size", "reset")
+        adb("shell", "wm", "density", "reset")
+        adb("shell", "wm", "user-rotation", "free")
+        time.sleep(2)
+
+
+class AdaptiveDisplay(unittest.TestCase):
+    def test_remote(self):
+        def frame(name):
+            time.sleep(.8)
+            prefix = ["adb", "-s", "emulator-5582", "exec-out", "screencap"]
+            Path(name + ".png").write_bytes(subprocess.check_output([*prefix, "-p"], timeout=20))
+            raw = subprocess.check_output(prefix, timeout=20)
+            w, h = (int.from_bytes(raw[i:i + 4], "little") for i in (0, 4))
+            self.assertGreater(w, h)
+            pixels = raw[-w*h*4:]
+            return b"".join(pixels[4*(row*w+w*2//3):4*(row*w+w*11//12)] for row in range(h//5, 2*h//5))
+
+        def key(code):
+            adb("shell", "input", "keyevent", "KEYCODE_" + code)
+            time.sleep(.45)
+
+        def label(text):
+            return find("text", text, exact=True, package=APP)
+
+        original = adb("shell", "settings", "get", "global", "animator_duration_scale").strip()
+        try:
+            with landscape(1080):
+                for scale, name in (("1", "marvin"), ("0", "covas")):
+                    adb("shell", "settings", "put", "global", "animator_duration_scale", scale)
+                    adb("shell", "am", "start", "-S", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
+                        "--ez", "amber", "true" if scale == "0" else "false")
+                    base = name + "-tv"
+                    frame(base + "-start")
+                    label("Общие устройства")
+                    label("Телевизор")
+                    tree = adb("exec-out", "cat", "/data/local/tmp/lab.xml")
+                    self.assertNotIn("Личный телефон", tree)
+                    self.assertNotIn("Брифинг Dot", tree)
+                    first = frame(base)
+                    self.assertEqual(first == frame(base + "-next"), scale == "0")
+                    key("DPAD_LEFT")  # leave touch mode on the phone emulator
+                    key("DPAD_RIGHT")
+                    frame(base + "-focus")
+                    label("37%")
+                    key("DPAD_CENTER")
+                    label("Готово")
+                    key("BACK")
+                    label("Общие устройства")
+                    key("DPAD_UP")
+                    key("DPAD_CENTER")
+                    label("К устройствам")
+                    key("BACK")
+                    label("Общие устройства")
+        finally:
+            adb("shell", "am", "force-stop", APP)
+            if original == "null":
+                adb("shell", "settings", "delete", "global", "animator_duration_scale")
+            else:
+                adb("shell", "settings", "put", "global", "animator_duration_scale", original)
+
+
+def check_tablet():
+    with landscape(1200):
+        find("text", "Адрес сервера", exact=True, package=APP)
+        tap(find("text", "Это устройство", exact=True, package=APP))
+        find("text", "За 7 дней", exact=True, package=APP)
+        find("text", "Отправить файл", exact=True, package=APP)
+        find("text", "Ноутбук", exact=True, package=APP)
+        Path("covas-tablet.png").write_bytes(subprocess.check_output(
+            ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=15))
+    # The same explicitly selected peer must survive the transition into a compact window.
+    find("text", "За 7 дней", exact=True, package=APP)
+    tap(find("text", "Готово", exact=True, package=APP))
+    find("text", "Мой дом", exact=True, package=APP)
+
+
+def record_dot():
+    # The lab shows only synthetic data. Older virtual GPUs may lack a video encoder.
+    adb("shell", "dumpsys", "gfxinfo", APP, "reset")
+    time.sleep(4)
+    report = adb("shell", "dumpsys", "gfxinfo", APP)
+    clip = "/sdcard/Movies/animated-dot.mp4"
+    try:
+        adb("shell", "screenrecord", "--size", "720x1560", "--time-limit", "7", clip)
+        adb("pull", clip, "animated-dot.mp4")
+    except subprocess.CalledProcessError:
+        print("Video encoder unavailable, see the mandatory motion and reduced-motion checks.")
+    print("Dot frame statistics", [line for line in report.splitlines()
+                                   if "frames rendered" in line or "Janky frames" in line or "percentile:" in line][:7])
 
 
 def check_camera():
@@ -388,6 +492,7 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Показать как ноутбук")
         await click("Готово")
         await snapshot("marvin-home")
+        await asyncio.to_thread(record_dot)
         await click("Dot", "content-desc")
         await snapshot("marvin-reader")
         await asyncio.to_thread(lambda: find("text", "Домашний компьютер", exact=True, package=APP))
@@ -435,7 +540,9 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await asyncio.to_thread(adb, "uninstall", "dev.marvin.sensors.debug")
         await expect(lambda: tool not in session.tools)
         await click("Настройки")
+        await snapshot("marvin-settings")
         await click("Сменить на COVAS")
+        await snapshot("covas-settings")
         await click("Обзор")
         await snapshot("covas-home")
         await click("Брифинг Dot")
@@ -448,8 +555,10 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await asyncio.to_thread(lambda: find("text", "Скрыть значения", exact=True, package=APP))
         await snapshot("covas-values")
         await click("Мой дом")
+        await asyncio.to_thread(check_tablet)
         await asyncio.to_thread(adb, "shell", "wm", "size", "900x1980")
         try:
+            await asyncio.to_thread(lambda: find("text", "Мой дом", exact=True, package=APP))
             await snapshot("covas-narrow")
         finally:
             await asyncio.to_thread(adb, "shell", "wm", "size", "reset")
@@ -1225,8 +1334,9 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(.2)
         installed = await asyncio.to_thread(adb, "install", "-r", "android/app/build/outputs/apk/home/app-home.apk")
         self.assertIn("Success", installed)
-        # No launcher, no new invitation. MY_PACKAGE_REPLACED must restore the link.
-        status = await read("marvin_get_status", old)
+        # No launcher, no new invitation. The old server lease can remain fresh for 15 s.
+        async with asyncio.timeout(35):
+            status = await read("marvin_get_status", old)
         self.assertEqual(status["device_id"], row.device_id)
         self.assertEqual(len(devices.enrolled()), 1)
         self.assertEqual(len(devices.sessions[row.device_id].tools), 2)
@@ -1250,6 +1360,26 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await self.inbox(row.device_id, profile, after_update=True)
         self.assertNotIn("android_list_apps", devices.sessions[row.device_id].tools)
         self.assertNotIn("android_set_volume", devices.sessions[row.device_id].tools)
+        # A manual stop must survive another package replacement.
+        await click("Настройки")
+        await asyncio.sleep(.6)
+        await asyncio.to_thread(adb, "shell", "input", "swipe", "590", "1670", "590", "600", "380")
+        await click("Остановить связь")
+        await asyncio.sleep(.8)
+        await asyncio.to_thread(adb, "shell", "input", "swipe", "590", "1670", "590", "600", "380")
+        await asyncio.to_thread(lambda: find("text", "Возобновить связь", exact=True, package=APP))
+        installed = await asyncio.to_thread(adb, "install", "-r", "android/app/build/outputs/apk/home/app-home.apk")
+        self.assertIn("Success", installed)
+        await asyncio.to_thread(open_app)
+        await click("Настройки")
+        await asyncio.sleep(.6)
+        await asyncio.to_thread(adb, "shell", "input", "swipe", "590", "1670", "590", "600", "380")
+        await asyncio.to_thread(lambda: find("text", "Возобновить связь", exact=True, package=APP))
+        await asyncio.sleep(16)
+        stopped = devices.sessions.get(row.device_id)
+        self.assertFalse(stopped and stopped.active and stopped.fresh())
+        await click("Возобновить связь")
+        self.assertEqual((await read("marvin_get_status", stopped))["device_id"], row.device_id)
         await asyncio.to_thread(adb, "shell", "am", "force-stop", APP)
 
 

@@ -1,10 +1,5 @@
 package dev.marvin.app
 
-import android.content.Context
-import android.content.BroadcastReceiver
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.*
@@ -19,7 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -34,9 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-private val brand = FontFamily(Font(R.font.manrope, weight = FontWeight.Bold,
+internal val brand = FontFamily(Font(R.font.manrope, weight = FontWeight.Bold,
     variationSettings = FontVariation.Settings(FontVariation.weight(680))))
-private val mint = Color(0xff9ae5ac)
+internal val mint = Color(0xff9ae5ac)
 private val tabs = listOf("Обзор" to R.drawable.ic_house, "Модули" to R.drawable.ic_stack,
     "Задачи" to R.drawable.ic_check_square, "Ответы" to R.drawable.ic_replies, "Настройки" to R.drawable.ic_gear_six)
 
@@ -63,15 +60,15 @@ internal fun Rule() {
 
 @Composable
 internal fun Tile(icon: Int, title: String, detail: String, online: Boolean = false,
-                  onOpen: () -> Unit, end: @Composable RowScope.() -> Unit) {
+                  onOpen: () -> Unit, selected: Boolean = false, end: @Composable RowScope.() -> Unit) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(13.dp)
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 10.dp),
+    val shape = RoundedCornerShape(16.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).then(if (selected)
+        Modifier.background(c.primary.copy(.09f)).border(1.dp, c.primary.copy(.62f), shape)
+            .padding(horizontal = 10.dp) else Modifier)
+        .clickable(onClick = onOpen).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-        Box(Modifier.size(49.dp).background(Brush.linearGradient(listOf(c.primary.copy(.12f),
-            c.surfaceVariant.copy(.32f))), shape).border(1.dp, c.primary.copy(.19f), shape), Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(33.dp), tint = c.primary)
-        }
+        Emblem(icon)
         Column(Modifier.weight(1f)) {
             Text(title, fontFamily = brand, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 23.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -82,40 +79,23 @@ internal fun Tile(icon: Int, title: String, detail: String, online: Boolean = fa
         }
         end()
     }
-    Rule()
+    if (!selected) Rule()
 }
 
 @Composable
-private fun Light() {
+internal fun Light() {
     Spacer(Modifier.size(8.dp).background(mint, CircleShape))
     Spacer(Modifier.width(7.dp))
 }
 
 @Composable
-internal fun dotTint(amber: Boolean) = remember(amber) {
-    val matrix = ColorMatrix().apply { setToSaturation(.25f) }
-    val scale = ColorMatrix().apply {
-        if (amber) setToScale(1.09f, .97f, .78f, 1f) else setToScale(.64f, .94f, 1.24f, 1f)
-    }
-    scale.timesAssign(matrix)
-    ColorFilter.colorMatrix(scale)
-}
-
-@Composable
-private fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> Unit, read: () -> Unit, open: () -> Unit) {
+internal fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> Unit, read: () -> Unit, open: () -> Unit) {
     val c = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val wide = maxWidth > 520.dp
-        val width = if (wide) 520.dp else maxWidth
-        val tint = dotTint(amber)
-        Box(Modifier.width(width).aspectRatio(2f).align(Alignment.TopEnd)) {
-            Image(painterResource(R.drawable.dot_horizon), null, Modifier.fillMaxSize(),
-                contentScale = ContentScale.FillBounds, colorFilter = tint)
-            Spacer(Modifier.matchParentSize().background(Brush.verticalGradient(
-                0f to c.background.copy(.6f), .38f to Color.Transparent, .79f to Color.Transparent, 1f to c.background)))
-            if (wide) Spacer(Modifier.matchParentSize().background(
-                Brush.horizontalGradient(listOf(c.background, Color.Transparent))))
-        }
+        val tap = remember { MutableInteractionSource() }
+        val pressed by tap.collectIsPressedAsState()
+        val width = maxWidth.coerceAtMost(560.dp)
+        DotHorizon(amber, Modifier.align(Alignment.TopEnd).width(width).height(212.dp), pressed)
         Column(Modifier.padding(horizontal = 21.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Brand(amber)
@@ -129,7 +109,7 @@ private fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> U
                     }
                 }
                 Spacer(Modifier.width(6.dp))
-                OutlinedButton(onClick = open, modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp),
+                OutlinedButton(onClick = open, modifier = Modifier.size(46.dp).semantics { contentDescription = "Настройки профиля · $profile" },
                     shape = CircleShape, contentPadding = PaddingValues(4.dp),
                     border = BorderStroke(1.dp, c.primary.copy(.6f))) {
                     Text(profile.take(1).uppercase(), fontSize = 19.sp)
@@ -149,122 +129,9 @@ private fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> U
                 Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.padding(start = 4.dp).size(16.dp))
             }
         }
-        Spacer(Modifier.align(Alignment.CenterEnd).width(width * .36f).height(width * .25f)
+        Spacer(Modifier.align(Alignment.TopEnd).padding(top = 65.dp).width(width * .36f).height(109.dp)
             .semantics { contentDescription = "Dot" }
-            .clickable(onClickLabel = "Открыть брифинг Dot", role = Role.Button, onClick = read))
-    }
-}
-
-@Composable
-private fun DeviceList(state: Live, profile: String, wide: Boolean, tasks: (String) -> Unit) {
-    val groups = state.peers.map { it.owner }.distinct()
-    var filter by rememberSaveable { mutableStateOf<String?>(null) }
-    var menu by remember { mutableStateOf(false) }
-    var chosen by remember { mutableStateOf<String?>(null) }
-    val c = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val prefs = context.prefs()
-    var laptops by remember { mutableStateOf(prefs.getStringSet("laptops", emptySet()).orEmpty()) }
-    val group = filter?.takeIf { it in groups || it == "Общее" }
-    val server = Peer("Marvin Server", "Общее", state.online, false, "server", false, "server", null, state.serverMetrics)
-    val rows = state.peers + server
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Heading("Устройства")
-        Spacer(Modifier.weight(1f))
-        Box {
-            OutlinedButton(onClick = { menu = true }, contentPadding = PaddingValues(horizontal = 12.dp),
-                border = BorderStroke(1.dp, c.primary.copy(.45f))) {
-                Text(group ?: "Все")
-                Icon(painterResource(R.drawable.ic_caret_down), null, Modifier.padding(start = 6.dp).size(16.dp))
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                (listOf<String?>(null) + (groups + "Общее").distinct()).forEach {
-                    DropdownMenuItem(text = { Text(it ?: "Все") }, onClick = { filter = it; menu = false })
-                }
-            }
-        }
-    }
-    Rule()
-    var battery by remember { mutableIntStateOf(-1) }
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
-                battery = if (scale > 0 && level in 0..scale) 100 * level / scale else -1
-            }
-        }
-        context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        onDispose { context.unregisterReceiver(receiver) }
-    }
-    rows.filter { group == null || it.owner == group }.chunked(if (wide) 2 else 1).forEach { pair ->
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            pair.forEach { peer ->
-                val icon = when (peer.kind) {
-                    "server" -> R.drawable.ic_hard_drives
-                    "phone" -> R.drawable.ic_device_mobile
-                    "tablet" -> R.drawable.ic_device_tablet
-                    "tv" -> R.drawable.ic_television
-                    "windows" -> if (peer.id in laptops) R.drawable.ic_laptop else R.drawable.ic_desktop
-                    else -> R.drawable.ic_desktop
-                }
-                val status = when {
-                    peer.self -> "Это устройство"
-                    !peer.online -> "Нет связи"
-                    peer == server -> "Общий сервер"
-                    peer.owner != profile -> peer.owner + " · В сети"
-                    else -> "В сети"
-                }
-                Column(Modifier.weight(1f)) {
-                    Tile(icon, peer.name, status, peer.online && !peer.self, { chosen = peer.id }) {
-                        val power = if (peer.self) battery else peer.metrics?.takeIf { it.optBoolean("fresh") }
-                            ?.optJSONObject("latest")?.optInt("battery", -1) ?: -1
-                        if (power in 0..100 && !wide) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(painterResource(R.drawable.ic_battery_high), null,
-                                    Modifier.size(21.dp), tint = mint)
-                                Text(" $power%", style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                        Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.size(19.dp), tint = c.primary)
-                    }
-                }
-            }
-            if (wide && pair.size == 1) Spacer(Modifier.weight(1f))
-        }
-    }
-    rows.find { it.id == chosen }?.let { peer ->
-        AlertDialog(onDismissRequest = { chosen = null }, title = { Text(peer.name) }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(peer.owner)
-                Text(if (peer.online) "В сети" else "Нет связи")
-                peer.metrics?.let { Measurements(it) }
-                if (peer == server) Text(context.prefs().getString("host", "").orEmpty())
-                else {
-                    if (peer.kind == "windows") {
-                        if (peer.tasks != null) {
-                            Button(onClick = { chosen = null; tasks(peer.id) }) {
-                                Icon(painterResource(R.drawable.ic_check_square), null, Modifier.size(21.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Задачи компьютера")
-                            }
-                        }
-                        val laptop = peer.id in laptops
-                        OutlinedButton(onClick = {
-                            laptops = if (laptop) laptops - peer.id else laptops + peer.id
-                            prefs.edit().putStringSet("laptops", laptops).apply()
-                        }) {
-                            Icon(painterResource(if (laptop) R.drawable.ic_desktop else R.drawable.ic_laptop),
-                                null, Modifier.size(24.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (laptop) "Показать как ПК" else "Показать как ноутбук")
-                        }
-                    }
-                    peer.toolCount?.let { Text("Инструментов MCP · $it") }
-                    if (peer.online) Text(if (peer.files) "Обмен файлами доступен" else "Обмен файлами недоступен")
-                }
-            }
-        }, confirmButton = { TextButton(onClick = { chosen = null }) { Text("Готово") } })
+            .clickable(interactionSource = tap, indication = null, onClickLabel = "Открыть брифинг Dot", role = Role.Button, onClick = read))
     }
 }
 
@@ -297,86 +164,98 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
     // for this exact request alive, but discard both on expiry, cancellation or reassignment.
     val commands by Controls.state.collectAsState()
     val preview = commands.pending?.takeIf { it.plan.tool in personalTools }
-    key(preview ?: generation) { ControlDialogs(state.inboxKey, control) { control = false } }
+    key(preview ?: generation) { ControlDialogs(state.inboxKey, control, amber) { control = false } }
     if (alerts) AlertPanel(state, generation) { alerts = false }
     BackHandler(enabled = page != 0 || reading) {
         if (reading) reading = false else if (apps) apps = false else page = 0
     }
-    Column(Modifier.widthIn(max = 1024.dp).fillMaxSize()) {
-        BoxWithConstraints(Modifier.weight(1f)) {
-            val wide = maxWidth >= 740.dp
-            if (apps) {
-                key(state.inboxKey) {
-                    AppScreen(state.inboxKey, generation, wide) { apps = false }
-                }
-            } else if (reading) {
-                key(state.briefing.profile, state.briefing.revision) {
-                    BriefingReader(state, profile, wide, amber) { reading = false }
-                }
-            } else Crossfade(page, label = "navigation") { tab ->
-                if (tab == 3) key(state.inboxKey) {
-                    ReplyScreen(state, inbox, amber, wide)
-                } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                    if (tab == 0) Banner(amber, state, profile, { alerts = true }, { reading = true }) { page = 4 }
-                    Column(Modifier.fillMaxWidth().padding(horizontal = if (wide) 32.dp else 19.dp)) {
-                        if (tab != 0) {
-                            Row(Modifier.padding(vertical = 21.dp)) { Brand(amber) }
-                            Heading(tabs[tab].first, true)
-                            Spacer(Modifier.height(14.dp))
+    BoxWithConstraints(Modifier.widthIn(max = 1440.dp).fillMaxSize()) {
+        val wide = maxWidth >= 840.dp && maxHeight >= 455.dp
+        val compact = maxWidth < 380.dp
+        val leftWidth = (maxWidth * .42f).coerceIn(354.dp, 510.dp)
+        val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                if (apps) {
+                    key(state.inboxKey) {
+                        AppScreen(state.inboxKey, generation, wide) { apps = false }
+                    }
+                } else if (reading) {
+                    key(state.briefing.profile, state.briefing.revision) {
+                        BriefingReader(state, profile, wide, amber) { reading = false }
+                    }
+                } else Crossfade(page, label = "navigation") { tab ->
+                    holder.SaveableStateProvider(tab) {
+                        if (tab == 0) {
+                            DevicesHome(amber, state, profile, if (wide) leftWidth else null,
+                                { alerts = true }, { reading = true }, { page = 4 }) { selectedPc = it; page = 2 }
+                        } else if (tab == 3) key(state.inboxKey) {
+                            ReplyScreen(state, inbox, amber, wide)
+                        } else Column(Modifier.widthIn(max = 820.dp).fillMaxSize().verticalScroll(rememberScrollState())) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = if (wide) 32.dp else 19.dp)) {
+                                Column {
+                                    Row(Modifier.padding(vertical = 21.dp)) { Brand(amber) }
+                                    Heading(tabs[tab].first, true)
+                                    Spacer(Modifier.height(14.dp))
+                                }
+                                when (tab) {
+                                    1 -> Modules(generation, filesOn, { apps = true }, { control = true }) { enabled ->
+                                        filesOn = enabled
+                                        prefs.edit().putBoolean(FILES, enabled).apply()
+                                        if (!enabled) state.files?.close()
+                                    }
+                                    2 -> {
+                                        TaskBoard(state, selectedPc) { selectedPc = it }
+                                        Spacer(Modifier.height(24.dp))
+                                        Heading("Передача файлов")
+                                        if (files != null) {
+                                            val task by files.state.collectAsState()
+                                            if (task.message.isEmpty()) Text("Активных передач нет", Modifier.padding(top = 12.dp),
+                                                color = c.onSurfaceVariant)
+                                        } else Text(when {
+                                            !filesOn -> "Включите передачу файлов в разделе «Модули»."
+                                            !state.online -> state.status
+                                            else -> "Обмен файлами недоступен на сервере."
+                                        }, Modifier.padding(top = 12.dp))
+                                    }
+                                    4 -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        Text(profile + " · " + prefs.getString("label", "").orEmpty(), color = c.primary)
+                                        Text(state.status)
+                                        settings()
+                                    }
+                                }
+                                Spacer(Modifier.height(18.dp))
+                            }
                         }
-                        when (tab) {
-                            0 -> {
-                                UpdatePanel(full = false)
-                                DeviceList(state, profile, wide) { selectedPc = it; page = 2 }
-                            }
-                            1 -> Modules(generation, filesOn, { apps = true }, { control = true }) { enabled ->
-                                filesOn = enabled
-                                prefs.edit().putBoolean(FILES, enabled).apply()
-                                if (!enabled) state.files?.close()
-                            }
-                            2 -> {
-                                TaskBoard(state, selectedPc) { selectedPc = it }
-                                Spacer(Modifier.height(24.dp))
-                                Heading("Передача файлов")
-                                if (files != null) {
-                                    val task by files.state.collectAsState()
-                                    if (task.message.isEmpty()) Text("Активных передач нет", Modifier.padding(top = 12.dp),
-                                        color = c.onSurfaceVariant)
-                                } else Text(when {
-                                    !filesOn -> "Включите передачу файлов в разделе «Модули»."
-                                    !state.online -> state.status
-                                    else -> "Обмен файлами недоступен на сервере."
-                                }, Modifier.padding(top = 12.dp))
-                            }
-                            4 -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Text(profile + " · " + prefs.getString("label", "").orEmpty(), color = c.primary)
-                                Text(state.status)
-                                settings()
-                            }
-                        }
-                        Spacer(Modifier.height(18.dp))
                     }
                 }
             }
-        }
-        ActiveControl(state.inboxKey) { control = true }
-        if (files != null) FileExchange(files, state.peers, page, reading)
-        Rule()
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            tabs.forEachIndexed { index, (title, icon) ->
-                val selected = index == page && !reading
-                val ink = if (selected) c.primary else c.onSurfaceVariant
-                Column(Modifier.weight(1f).selectable(selected, role = Role.Tab, onClick = { reading = false; apps = false; page = index })
-                    .padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box {
-                        Icon(painterResource(icon), null, Modifier.size(25.dp), tint = ink)
-                        if (index == 3 && inbox.unread > 0 && inbox.scope == state.inboxKey && inbox.enabled)
-                            Badge(Modifier.align(Alignment.TopEnd).offset(x = 6.dp), containerColor = c.primary)
+            ActiveControl(state.inboxKey) { control = true }
+            if (files != null) Box(Modifier.fillMaxWidth(), contentAlignment = if (wide && page == 0)
+                Alignment.CenterStart else Alignment.Center) {
+                Column(Modifier.widthIn(max = if (wide && page == 0) leftWidth else 680.dp)) {
+                    FileExchange(files, state.peers, page, reading)
+                }
+            }
+            Rule()
+            Row(Modifier.widthIn(max = 810.dp).fillMaxWidth().selectableGroup()) {
+                tabs.forEachIndexed { index, (title, icon) ->
+                    val selected = index == page
+                    val ink = if (selected) c.primary else c.onSurfaceVariant
+                    Column(Modifier.weight(1f).selectable(selected, role = Role.Tab, onClick = { reading = false; apps = false; page = index })
+                        .padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box {
+                            Icon(painterResource(icon), null, Modifier.size(25.dp), tint = ink)
+                            if (index == 3 && inbox.unread > 0 && inbox.scope == state.inboxKey && inbox.enabled)
+                                Badge(Modifier.align(Alignment.TopEnd).offset(x = 6.dp), containerColor = c.primary)
+                        }
+                        Text(title, color = ink, fontSize = if (compact) 11.sp else 12.sp, lineHeight = 17.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
+                            letterSpacing = 0.sp, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.width(52.dp).height(2.dp).background(Brush.horizontalGradient(
+                            listOf(Color.Transparent, if (selected) ink else Color.Transparent, Color.Transparent))))
                     }
-                    Text(title, color = ink, fontSize = 12.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Spacer(Modifier.width(52.dp).height(2.dp).background(Brush.horizontalGradient(
-                        listOf(Color.Transparent, if (selected) ink else Color.Transparent, Color.Transparent))))
                 }
             }
         }

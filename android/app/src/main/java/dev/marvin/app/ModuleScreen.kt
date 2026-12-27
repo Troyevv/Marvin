@@ -51,7 +51,7 @@ internal fun Modules(generation: Int, filesOn: Boolean, openApps: () -> Unit, op
     }
     Text("Встроенные", style = MaterialTheme.typography.titleMedium, color = scheme.primary)
     Rule()
-    Tile(R.drawable.ic_cpu, "Система", "5 инструментов MCP", onOpen = { builtIn = SYSTEM }) {
+    Tile(R.drawable.ic_cpu, "Система", "Заряд, память и сеть", onOpen = { builtIn = SYSTEM }) {
         Toggle("Доступ к системе", system, ::systemSwitch)
     }
     Tile(R.drawable.ic_arrows_left_right, "Передача файлов", "Отправка и приём", onOpen = { builtIn = FILES }) {

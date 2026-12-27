@@ -28,14 +28,21 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 
 @Composable
-internal fun FileExchange(files: Transfers, peers: List<Peer>, page: Int, reading: Boolean) {
+internal fun FileExchange(files: Transfers, peers: List<Peer>, page: Int, reading: Boolean, allowSend: Boolean = true) {
     val state by files.state.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) files.select(uri)
     }
     val c = MaterialTheme.colorScheme
-    if (!reading && !state.busy && state.message.isEmpty() && (page == 0 || page == 2)) {
-        Button(onClick = { picker.launch(arrayOf("*/*")) },
+    if (allowSend && !reading && !state.busy && state.message.isEmpty() && (page == 0 || page == 2)) {
+        val context = LocalContext.current
+        Button(onClick = {
+            try { picker.launch(arrayOf("*/*")) }
+            catch (_: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(context, "Установите приложение для выбора файлов",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp).heightIn(min = 52.dp)) {
             Icon(painterResource(R.drawable.ic_upload_simple), null, Modifier.size(23.dp))
             Spacer(Modifier.width(10.dp))
@@ -112,13 +119,7 @@ internal fun FileExchange(files: Transfers, peers: List<Peer>, page: Int, readin
 private fun Recipient(peer: Peer, send: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val enabled = peer.online && peer.files
-    val icon = when (peer.kind) {
-        "phone" -> R.drawable.ic_device_mobile
-        "tablet" -> R.drawable.ic_device_tablet
-        "tv" -> R.drawable.ic_television
-        else -> if (peer.id in LocalContext.current.prefs().getStringSet("laptops", emptySet()).orEmpty())
-            R.drawable.ic_laptop else R.drawable.ic_desktop
-    }
+    val icon = peer.symbol(peer.id in LocalContext.current.prefs().getStringSet("laptops", emptySet()).orEmpty())
     val shape = RoundedCornerShape(16.dp)
     Row(Modifier.fillMaxWidth().background(c.primary.copy(if (enabled) .09f else .025f), shape)
         .clip(shape).clickable(enabled = enabled, onClick = send).padding(14.dp),
