@@ -47,8 +47,77 @@ class BriefingRequests(EventSubscription):
         super().__init__(service, check, BRIEFING, sender, authority=authority, generation=generation)
         self.wake = asyncio.Event()
         self.boot_checked = False
+        self.family_active = False
+        self.clear_family()
+
+    def clear_family(self):
+        self.family_profile = self.family_revision = self.family_edition = self.family_request = None
+        self.family_status = {}
+
+    def family_mode(self, enabled):
+        if enabled and not self.family_active and not self.isolated:
+            self.cancel_pending("server_briefing")
+            self.boot_checked = True
+        self.family_active = enabled
+        if not enabled:
+            self.clear_family()
+
+    def project_family(self, data, selected):
+        if not self.family_active:
+            return
+        data["generation"] = {k:v for k,v in self.family_status.items() if k != "findings"}
+        if self.family_request:
+            data["generation"]["state"] = "waiting"
+        edition = self.family_edition
+        prefs = data["preferences"]
+        if (not data["enabled"] or not prefs["monitoring"] or not prefs["briefing"]):
+            return
+        try:
+            self.check("dot_read")
+            self.check("dot_briefing_read")
+        except ValueError:
+            return
+        if "initiative" in data:
+            try:
+                self.check("dot_proactive")
+                self.check("dot_notify")
+                cfg = data["initiative"]["policy"]
+                if cfg["level"] != "off" and "server" in cfg["sources"] and "system" in cfg["categories"]:
+                    data["initiative"]["personal"] = self.family_status.get("findings", [])
+            except ValueError:
+                pass
+        if not edition:
+            return
+        permitted = set(prefs["categories"]) & set(prefs["allowed"])
+        permitted.add("devices")
+        if prefs["server_briefing"]:
+            permitted.add("server")
+        if prefs["steam_briefing"]:
+            permitted.add("steam")
+        cards = []
+        for card in edition.cards:
+            if card.category in permitted:
+                item = card.model_dump(mode="json", exclude_none=True)
+                item.update(observed_at=timestamp(card.observed) if card.observed else None,
+                            source_deadline=card.expires, links=[], event_ids=[])
+                cards.append(item)
+        if not cards:
+            return
+        key = edition.briefing_id
+        data["history"] = [dict(id=key, received=timestamp(edition.generated))] + [
+            row for row in data["history"] if row["id"] != key]
+        if not selected or selected == key:
+            data["report"] = dict(briefing_id=key, generated_at=timestamp(edition.generated),
+                                  valid_until=timestamp(edition.valid_until), timezone="Europe/Moscow",
+                                  cards=cards, family=True)
 
     def request(self, manual=False):
+        if self.family_active:
+            if manual:
+                if not self.family_profile or not self.family_status.get("subscribed"):
+                    raise ValueError("source_unavailable")
+                self.family_request = self.family_request or str(uuid4())
+            return self.family_request
         if self.isolated:
             return None
         now = time.time()
@@ -281,6 +350,8 @@ class BriefingRequests(EventSubscription):
         rid = event["eventId"]
 
         def permitted():
+            if self.family_active:
+                raise ValueError("cancelled")
             self.authorize(sub)
             # An ACK or publication can arrive during the retry's TLS handshake.
             if not self.service.store.run(lambda db: db.execute(
@@ -323,7 +394,7 @@ class BriefingRequests(EventSubscription):
         while stopping is None or not stopping.is_set():
             self.wake.clear()
             try:
-                if enabled():
+                if enabled() and not self.family_active and not self.transport_paused:
                     if not self.boot_checked:
                         await asyncio.to_thread(self.request)
                         self.boot_checked = True

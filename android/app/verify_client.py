@@ -636,7 +636,34 @@ class RealDevice(unittest.IsolatedAsyncioTestCase):
         await click("Все значения")
         await asyncio.to_thread(lambda: find("text", "Скрыть значения", exact=True, package=APP))
         await snapshot("covas-values")
+        # A real tap and signed Android poll, with an isolated receiver and no live Windows peer.
+        from marvin.core.receiver import Subscription
+        watch = self.app.gateway.devices.watch
+        self.core.set_policy("server_read", "always")
+        watch.configure(dict(units=[], devices={}, share={}, resources=True, n8n=False, zone="UTC"))
+        channel = watch.briefings
+        channel.configure(profile, "09:00")
+        channel.profiles[profile]["manual"] = True
+        sent = []
+
+        def accept(sub, body, event_id, check):
+            check()
+            sent.append(body)
+            return 200, b""
+
+        channel.sender = accept
+        channel.sub = Subscription("lab", "https://example.org/lab", b"x"*32,
+                                   channel.permission_generation(), None)
         await click("Мой дом")
+        await click("Брифинг Dot")
+        await click("Обновить")
+        await expect(lambda: len(sent) == 1)
+        self.assertEqual(sent[0]["data"]["profile_id"], profile)
+        await asyncio.to_thread(lambda: find("text", "Dot готовит выпуск…", exact=True, package=APP))
+        await snapshot("covas-dot-refresh")
+        await click("Мой дом")
+        channel.configure(profile, None)
+        watch.configure()
         await asyncio.to_thread(check_tablet)
         await asyncio.to_thread(adb, "shell", "wm", "size", "900x1980")
         try:

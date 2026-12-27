@@ -10,6 +10,7 @@ from marvin.core.config import Model
 from marvin.core.notification import InitiativeCorrelation
 from marvin.core.rich_response import RichResponse
 from .watch_sources import ACTIVE
+from . import personal_findings
 
 
 class Status(Model):
@@ -48,7 +49,7 @@ def handle(watch, name, arguments):
         return dict(summary=summary.model_dump(mode="json", exclude={"findings"}),
                     latest=summary.findings[0].model_dump(mode="json") if summary.findings else None)
     corr = query.correlation if isinstance(query, Investigate) else query.initiative
-    ev = next((e for e in watch.state["events"] if e["id"] == corr.event_id), None)
+    ev = next((e for e in [*watch.state["events"], *personal_findings.events(watch)] if e["id"] == corr.event_id), None)
     now = time.time()
     watch.authorize(watch.sub)
     if (not ev or not ev["attempts"] or corr.device_id != watch.device or summary.paused
@@ -56,6 +57,13 @@ def handle(watch, name, arguments):
         raise ValueError("permission_denied")
     if ev["expires"] <= now or ev["phase"] not in ACTIVE | {"reported"}:
         raise ValueError("stale_target")
+    if "profile" in ev:
+        report = None
+        if isinstance(query, Publish):
+            if not query.rich_response.blocks:
+                raise ValueError("invalid_argument")
+            report = dict(title=query.title, response=query.rich_response.model_dump(mode="json"))
+        return personal_findings.investigate(watch, ev, report, now)
     if isinstance(query, Publish):
         if not query.rich_response.blocks or ev["phase"] not in {"investigating", "reported"}:
             raise ValueError("invalid_argument")

@@ -22,7 +22,7 @@ import java.util.Date
 import java.util.Locale
 
 private val sections = mapOf("news" to "Новости", "calendar" to "Календарь", "projects" to "Проекты",
-    "tasks" to "Задачи", "system" to "Система", "server" to "Сервер", "steam" to "Steam",
+    "tasks" to "Задачи", "system" to "Система", "server" to "Сервер", "devices" to "Мои устройства", "steam" to "Steam",
     "recommendations" to "Рекомендации", "edgpt" to "EDGPT")
 
 private fun date(time: Double) = SimpleDateFormat("d MMMM · HH:mm", Locale.forLanguageTag("ru"))
@@ -75,6 +75,8 @@ internal fun BriefingReader(state: Live, profile: String, wide: Boolean, amber: 
     val report = current.edition?.takeIf { state.online && current.supported && current.profile != null }
     val cards = report?.optJSONArray("cards")
     val c = MaterialTheme.colorScheme
+    val findings = current.findings?.takeIf { state.online && current.profile != null && it.length() > 0 }
+    var showFindings by remember(current.profile) { mutableStateOf(false) }
     val now by produceState(System.currentTimeMillis() / 1000.0) {
         while (true) {
             kotlinx.coroutines.delay(30_000)
@@ -84,6 +86,14 @@ internal fun BriefingReader(state: Live, profile: String, wide: Boolean, amber: 
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
+    var requested by remember(current.profile, current.phase, current.subscribed) { mutableStateOf(false) }
+    val working = requested || current.phase in setOf("sending", "waiting", "retry", "delivered", "running")
+    LaunchedEffect(requested) {
+        if (requested) {
+            kotlinx.coroutines.delay(8000)
+            requested = false
+        }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = if (wide) 40.dp else 16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = back, contentPadding = PaddingValues(horizontal = 4.dp)) {
@@ -99,7 +109,8 @@ internal fun BriefingReader(state: Live, profile: String, wide: Boolean, amber: 
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.surfaceVariant) {
                     for (i in 0 until cards.length()) DropdownMenuItem(
                         text = { Text(section(cards.getJSONObject(i))) },
-                        onClick = { menu = false; scope.launch { list.scrollToItem(i + 1) } })
+                        onClick = { menu = false; scope.launch { list.scrollToItem(i + (if (current.phase == null) 1 else 2) +
+                            (if (findings == null) 0 else if (showFindings) findings.length() + 1 else 1)) } })
                 }
             }
         }
@@ -120,12 +131,45 @@ internal fun BriefingReader(state: Live, profile: String, wide: Boolean, amber: 
                     }
                 }
             }
+            if (current.phase != null && state.online && current.profile != null) item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(when {
+                        !current.subscribed -> "Подключите брифинги Dot на сервере."
+                        requested || current.phase == "sending" -> "Отправляем запрос…"
+                        current.phase == "retry" -> "Повторяем доставку…"
+                        working -> "Dot готовит выпуск…"
+                        current.phase == "expired" -> "Dot не успел ответить. Попробуйте ещё раз."
+                        current.phase == "cancelled" -> "Запрос отменён"
+                        else -> "Брифинг профиля"
+                    }, Modifier.weight(1f), color = c.onSurfaceVariant)
+                    if (current.refresh != null) FilledTonalButton(enabled = !working, onClick = {
+                        requested = true
+                        current.refresh.invoke()
+                    }) { Text("Обновить") }
+                }
+            }
+            if (findings != null) {
+                item {
+                    OutlinedButton(onClick = { showFindings = !showFindings }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (showFindings) "Свернуть находки" else "Находки Dot · ${findings.length()}")
+                    }
+                }
+                if (showFindings) items(findings.length()) { index ->
+                    val row = findings.getJSONObject(index)
+                    Story(obj("title" to row.getString("title"), "category" to row.getString("source"),
+                        "text" to "Исследование Dot · ${date(row.getDouble("received"))}",
+                        "rich_response" to row.getJSONObject("response"), "observed" to row.getDouble("observed"),
+                        "provenance" to "Marvin Server"), now)
+                }
+            }
             if (cards == null) {
                 item {
                     Text(when {
                         !state.online -> "Нет связи с Marvin Server. Брифинг появится после подключения."
                         !current.supported -> "Для чтения брифинга обновите Marvin Server."
                         current.profile == null -> "Брифинг доступен на личных устройствах. Выберите профиль на странице владельца сервера."
+                        current.phase != null -> "Первый выпуск появится здесь на всех ваших устройствах."
                         else -> "В этом профиле пока нет выпуска. Когда ПК передаст брифинг, он появится здесь."
                     }, color = c.onSurfaceVariant)
                 }

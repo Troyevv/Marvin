@@ -334,6 +334,8 @@ class Requests(EventSubscription):
         if self.isolated:
             return
         paused = connected and not binding
+        if not connected or paused:
+            self.briefings.family_mode(False)
         if paused:
             # Even offline, revocation must never select the parked direct lease.
             binding = self.transport or "offline"

@@ -50,7 +50,7 @@ ColumnLayout {
             readonly property int deferred: stats.deferred_findings ?? (hub.snapshot.discoveries?.items || []).filter(f => f.state === "deferred").length
             property bool showHistory: false
             readonly property bool queueKnown: !panel.dotReadFailed && decisions.pending != null
-            readonly property int attentionCount: pending + (shell.initiativePendingOnly ? 0 : fresh)
+            readonly property int attentionCount: pending + (shell.initiativePendingOnly ? 0 : fresh + (hub.snapshot.personal || []).length)
             Card {
                 Layout.fillWidth: true; pad: 16; spacing: 12
                 GridLayout {
@@ -127,6 +127,43 @@ ColumnLayout {
                     glyph: "media-games"
                     variant: "link"
                     onClicked: shell.go("modules","steam",5)
+                }
+                Repeater {
+                    model: shell.initiativePendingOnly ? [] : (hub.snapshot.personal || [])
+                    ColumnLayout {
+                        id: personal
+                        required property var modelData
+                        property bool expanded: false
+                        Layout.fillWidth: true
+                        ProposalRow {
+                            Layout.fillWidth: true
+                            glyph: "stack"
+                            title: "Мои устройства"
+                            summary: personal.modelData.title
+                            source: "Исследование Dot"
+                            timestamp: personal.modelData.received
+                            stateCode: "new"
+                            status: "Находка"
+                            actions: [
+                                MarvinButton {
+                                    text: personal.expanded ? "Свернуть" : "Подробнее"
+                                    variant: "link"
+                                    onClicked: personal.expanded = !personal.expanded
+                                }
+                            ]
+                        }
+                        Loader {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: item ? item.naturalHeight : 0
+                            visible: active
+                            active: personal.expanded
+                            sourceComponent: RichBody {
+                                rich: personal.modelData.response
+                                allowLinks: false
+                                interactive: false
+                            }
+                        }
+                    }
                 }
                 DotDiscoveries { visible: !shell.initiativePendingOnly; objectName: "discoveryQueue"; Layout.fillWidth: true; initiative: hub.snapshot; group: "new" }
                 SectionTitle { visible: !shell.initiativePendingOnly && proposals.deferred > 0; glyph: "archive"; Layout.fillWidth: true; title: "Отложенные"; count: proposals.deferred }

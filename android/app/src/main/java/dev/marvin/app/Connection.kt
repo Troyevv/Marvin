@@ -19,7 +19,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 internal data class ReaderState(val supported: Boolean = false, val profile: String? = null,
-                                val revision: String? = null, val edition: org.json.JSONObject? = null)
+                                val revision: String? = null, val edition: org.json.JSONObject? = null,
+                                val phase: String? = null, val subscribed: Boolean = false,
+                                val refresh: (() -> Unit)? = null, val findings: org.json.JSONArray? = null,
+                                val findingsRevision: String? = null)
 
 internal data class ExchangeTime(val wall: Long = System.currentTimeMillis(),
                                  val elapsed: Long = android.os.SystemClock.elapsedRealtime())

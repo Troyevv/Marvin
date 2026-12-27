@@ -31,6 +31,7 @@ internal class Channel(private val context: Context) {
     @Volatile private var session = ""
     private var revision = ""
     private var briefing = ReaderState()
+    private val refreshRequest = java.util.concurrent.atomic.AtomicReference<Triple<String, Long, String>?>()
     private var supportsTasks = false
     private var measurements = false
     private var generation = 0L
@@ -117,6 +118,10 @@ internal class Channel(private val context: Context) {
         if (action == "poll" && briefing.supported) {
             frame.put("briefing_reader", true)
             briefing.revision?.let { frame.put("known_briefing", it) }
+            briefing.findingsRevision?.let { frame.put("known_findings", it) }
+            refreshRequest.get()?.takeIf { it.first == briefing.profile && it.second == generation }?.let {
+                frame.put("briefing_profile", it.first).put("briefing_refresh", it.third)
+            }
         }
         if (action == "poll" && measurements) {
             frame.put("measurement_generation", generation)
@@ -306,7 +311,22 @@ internal class Channel(private val context: Context) {
                 val revision = info?.takeUnless { it.isNull("revision") }?.getString("revision")
                 val edition = if (profile == null || revision == null) null else info.optJSONObject("edition")
                     ?: briefing.edition?.takeIf { profile == briefing.profile && revision == briefing.revision }
-                briefing = ReaderState(true, profile, if (edition == null) null else revision, edition)
+                val dot = reply.optJSONObject("family_dot")?.takeIf { profile != null && profile == mine }
+                val currentGeneration = generation
+                val request = refreshRequest.get()
+                if (request != null && (dot == null || request.first != profile || request.second != generation ||
+                        dot.optString("received") == request.third)) refreshRequest.compareAndSet(request, null)
+                val phase = if (refreshRequest.get() != null) "sending" else dot?.optString("state")
+                val subscribed = dot?.optBoolean("subscribed") == true
+                val findingsRevision = dot?.optString("findings_revision")?.takeIf { it.isNotBlank() }
+                val findings = dot?.optJSONArray("findings") ?: briefing.findings?.takeIf {
+                    findingsRevision != null && briefing.findingsRevision == findingsRevision && profile == briefing.profile
+                }
+                briefing = ReaderState(true, profile, if (edition == null) null else revision, edition, phase,
+                    subscribed, if (profile == null || !subscribed) null else ({
+                        refreshRequest.compareAndSet(null, Triple(profile, currentGeneration, id()))
+                        Unit
+                    }), findings, findingsRevision)
             }
             known.keys().asSequence().toList().forEach { known.remove(it) }
             val peers = (0 until rows.length()).map {

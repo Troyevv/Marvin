@@ -18,6 +18,7 @@ ColumnLayout {
     readonly property string serializedCards: JSON.stringify(report.cards || [])
     readonly property var cards: JSON.parse(serializedCards)
     readonly property var shown: {
+        if (report.family) return cards.map(c => c.category);
         const choices = (snapshot.preferences?.categories || Object.keys(Categories.labels)).slice();
         if (snapshot.preferences?.server_briefing)
             choices.splice(choices.includes("system") ? choices.indexOf("system") + 1 : choices.length, 0, "server");

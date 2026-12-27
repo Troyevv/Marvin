@@ -68,6 +68,32 @@ class DotTests(unittest.IsolatedAsyncioTestCase):
         self.access.configure({"dot_read", "dot_publish", "dot_events", "dot_notify"})
         self.dot.configure({"allowed": ["system"], "quiet_start": 0, "quiet_end": 0})
 
+    async def test_profile_dot_refresh_does_not_send_a_second_desktop_event(self):
+        from marvin.core.link import Edition, ReaderCard
+        self.access.configure({"dot_events", "dot_read", "dot_briefing_read"})
+        self.dot.configure({"allowed": ["system"]})
+        channel = self.requests.briefings
+        channel.family_mode(True)
+        channel.family_profile = "profile"
+        channel.family_status = {"subscribed": True, "state": "running"}
+        refresh = channel.request(True)
+        self.assertTrue(refresh)
+        self.assertEqual(refresh, channel.request(True))
+        self.assertFalse(channel.snapshot())
+        self.assertTrue(channel.boot_checked)
+        stamp = time.time()
+        channel.family_edition = Edition(briefing_id="one", generated=stamp, valid_until=stamp+60,
+            cards=[ReaderCard(category=key,title="Title",text="Text",provenance="Source",severity="info",
+                              availability="available") for key in ("devices", "steam", "system")])
+        data = dict(self.dot.local_snapshot(), enabled=True)
+        channel.project_family(data, None)
+        self.assertEqual(data["report"]["briefing_id"], "one")
+        self.assertEqual([c["category"] for c in data["report"]["cards"]], ["devices", "system"])
+        self.assertEqual(data["generation"]["state"],"waiting")
+        channel.family_mode(False)
+        self.assertIsNone(channel.family_edition)
+        self.assertIsNone(channel.family_request)
+
     async def test_server_and_steam_share_context_and_edition(self):
         from marvin.core.server_watch import EditionFacts, Facts
         from marvin.mcp.dependencies import delivery_checks, verify_delivery

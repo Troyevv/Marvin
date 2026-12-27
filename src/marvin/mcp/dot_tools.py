@@ -103,6 +103,27 @@ def register(mcp, service, requests, probe):
         check()
         return edition
 
+    async def share_dot():
+        from marvin.dot.service import prefs
+        check = guard("dot_briefing_read", "dot_read")
+
+        def read(db):
+            check()
+            settings = prefs(db)
+            if not settings.monitoring or not settings.briefing:
+                return None
+            categories = sorted(set(settings.allowed).intersection(settings.categories))
+            if settings.server_briefing:
+                categories.append("server")
+            if service.steam_revision(db):
+                categories.append("steam")
+            return dict(categories=categories, frequency=settings.frequency)
+
+        value = await asyncio.to_thread(service.store.run, read)
+        check()
+        return value
+
+    mcp.share_dot = share_dot
     mcp.share_edition = share_edition
     engine = requests.proactive
 

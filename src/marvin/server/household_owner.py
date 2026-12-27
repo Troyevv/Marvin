@@ -5,7 +5,7 @@ import secrets
 
 from starlette.responses import RedirectResponse
 
-from . import enrollment, household
+from . import enrollment, household, personal_findings
 
 
 def panel(owner, token, fields, path):
@@ -44,6 +44,13 @@ def panel(owner, token, fields, path):
                 devices.watch.closed(target, True)
             else:
                 devices.store.run(household.change, family.generation, credentials, action, target, value)
+                if action == "assign":
+                    personal_findings.forget(devices.watch, target)
+                if action == "remove" and target in devices.watch.briefings.profiles:
+                    from . import editions
+                    devices.store.run(editions.withdraw, target)
+                    devices.watch.briefings.profiles.pop(target)
+                    devices.watch.save()
                 if link and action == "remove" and ticket and ticket.group == target:
                     link.ticket = None
         except ValueError as exc:
