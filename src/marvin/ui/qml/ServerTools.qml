@@ -175,6 +175,20 @@ GridLayout {
             size: 14
         }
         MarvinButton {
+            objectName: "server-portal"
+            visible: !!tools.view.portal && tools.connected
+            enabled: !bridge.working
+            text: tools.view.action === "portal" ? "Открываем портал…" : "Портал Marvin ↗"
+            glyph: "stack"
+            onClicked: bridge.request("server_portal")
+        }
+        Txt {
+            visible: tools.view.problem === "portal"
+            Layout.fillWidth: true
+            color: Theme.amber
+            text: "Не удалось открыть портал. Проверьте подключение и браузер."
+        }
+        MarvinButton {
             text: "Разрешения"
             glyph: "shield-check"
             variant: "link"

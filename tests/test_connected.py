@@ -58,6 +58,20 @@ class Connected(unittest.IsolatedAsyncioTestCase):
         client.inspect("192.168.1.1", invitation.model_dump_json())
         return invitation
 
+    async def test_portal_opens_only_the_issued_ticket_on_the_enrolled_route(self):
+        host, nonce = "home-42.example.ts.net", str(uuid4())
+        ticket = {"request": nonce, "ticket": "1" * 64}
+        self.assertEqual(enroll.portal_url(host, nonce, ticket), f"https://{host}:8443/start#" + "1" * 64)
+        for bad in ("example.org", "localhost", host + "/extra", host + "@example.org", host + ".example.org"):
+            with self.assertRaises(ValueError):
+                enroll.portal_url(bad, nonce, ticket)
+        for bad in (None, {}, dict(ticket, request=str(uuid4())), dict(ticket, ticket="https://elsewhere/")):
+            with self.assertRaises(ValueError):
+                enroll.portal_url(host, nonce, bad)
+        client = self.manager.catalogue
+        with self.assertRaises(ValueError):
+            await client.command(SimpleNamespace(op="server_portal"))
+
     async def test_private_invitation_rejects_external_hosts_and_unverified_discovery(self):
         client = self.manager.catalogue
         client.bind(self.store, self.gateway, self.manager.switch_mode)

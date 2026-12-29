@@ -29,6 +29,8 @@ class Link:
         # A local generation per authenticated connection, never supplied by a caller.
         self.command_generation = "server:" + token_hex(16)
         self.file_sequence = 0
+        self.portal_request = None
+        self.remote = None
         self.files = False
         self.share_profile = None
         self.supports_briefings = False
@@ -57,7 +59,11 @@ class Link:
             raise ValueError("size_limit")
         headers = {"Host": self.host, "Accept-Encoding": "identity",
                    "X-Marvin-Proof": self.key.sign(body).hex(), "X-Marvin-Link": proof(self.digest, body)}
-        async with self.http.stream("POST", PATH, content=body, headers=headers, timeout=12) as response:
+        extra = {}
+        if self.remote:
+            headers.update({"Content-Type": "application/json", "X-Marvin-Device": self.device})
+            extra["extensions"] = {"trace": self.remote.verify_leaf}
+        async with self.http.stream("POST", PATH, content=body, headers=headers, timeout=12, **extra) as response:
             if response.status_code == 403:
                 raise Mismatch("access")
             response.raise_for_status()
@@ -204,6 +210,8 @@ class Link:
                     metrics["task_lines"] = await self.gateway.share_tasks()
                 except (ValueError, OSError):
                     pass
+        if self.portal_request and action == "poll":
+            metrics["portal_request"] = self.portal_request
         if self.phone and action == "poll":
             metrics["pc_review"] = await asyncio.to_thread(self.phone.exchange, self)
         if self.family_dot and action == "poll":

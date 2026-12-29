@@ -30,7 +30,8 @@ internal data class ExchangeTime(val wall: Long = System.currentTimeMillis(),
 internal data class Live(val status: String, val peers: List<Peer> = emptyList(), val online: Boolean = false,
                          val files: Transfers? = null, val serverMetrics: org.json.JSONObject? = null,
                          val briefing: ReaderState = ReaderState(), val inboxKey: String = "",
-                         val inboxSupported: Boolean = false, val cue: Cue? = null, val exchange: ExchangeTime? = null)
+                         val inboxSupported: Boolean = false, val cue: Cue? = null, val exchange: ExchangeTime? = null,
+                         val away: Boolean = false, val portal: PortalAccess? = null)
 internal val live = MutableStateFlow(Live("Связь остановлена"))
 
 internal fun Context.resumeLink() {
@@ -125,8 +126,9 @@ class Connection : Service() {
                                 transfers?.close()
                                 transfers = null
                             }
-                            publish(Live("Сервер на связи", peers, true, transfers, serverMetrics, briefing, inbox, supported,
-                                exchange = confirmed))
+                            val status = if (channel.away) "Сервер на связи · интернет" else "Сервер на связи"
+                            publish(Live(status, peers, true, transfers, serverMetrics, briefing, inbox, supported,
+                                exchange = confirmed, away = channel.away, portal = channel.portal))
                         }
                     } finally {
                         PhoneAccess.clear(this)

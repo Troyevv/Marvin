@@ -45,6 +45,7 @@ class Snapshot(Model):
     device: Device
     items: list[dict]
     etag: str
+    funnel: str = ""
     devices: list[dict] = []
     profiles: dict[str, str] = {}
     server_watch: ServerWatch | None = None
@@ -238,6 +239,7 @@ class Catalogue:
         self.joining = self.offer = None
         self.join_error = ""
         self.last_phone_panel = None
+        self.portal = False
 
     def bind(self, core, gateway, switch):
         from .phone_review import Phone
@@ -289,6 +291,7 @@ class Catalogue:
                     server_watch=(self.snapshot.server_watch.model_dump(mode="json", exclude={"findings"}) if self.connected_mode
                                   and self.snapshot and self.snapshot.server_watch else None),
                     connected_mode=self.connected_mode, action=self.action, problem=self.problem,
+                    portal=self.portal and self.connected_mode and self.state == "connected",
                     link=bool(getattr(invite, "link_token", None)), isolated=self.isolated,
                     joining=bool(self.joining), join_error=self.join_error,
                     offer_pin=self.offer.pin if self.offer else "", offer_host=self.offer.host if self.offer else "",
@@ -310,6 +313,12 @@ class Catalogue:
         try:
             if self.joining and cmd.op not in ("server_catalogue", "server_refresh"):
                 raise ValueError
+            if cmd.op == "server_portal":
+                if self.action or not self.portal or not self.connected_mode or self.state != "connected":
+                    raise ValueError
+                self.action, self.problem = "portal", ""
+                self.generation += 1
+                return self.view()
             if cmd.op == "server_phone" and self.phone:
                 await asyncio.to_thread(self.phone.trust,cmd.pin,cmd.enable)
                 return self.view()
@@ -560,8 +569,20 @@ class Catalogue:
     async def private_session(self, invite):
         url = f"https://{self.connection.address}:{enroll.PORT}"
         async with httpx.AsyncClient(base_url=url, verify=invite.context(), trust_env=False, timeout=5) as http:
-            async with asyncio.timeout(25):
-                snapshot = await fetch(http, invite, self.key, self.snapshot)
+            try:
+                async with asyncio.timeout(25):
+                    snapshot = await fetch(http, invite, self.key, self.snapshot)
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, TimeoutError):
+                host = getattr(self.snapshot, "funnel", "")
+                if not self.connected_mode or not enroll.FUNNEL.fullmatch(host):
+                    raise
+                # Never send catalogue credentials or replay an operation over the public route.
+                async with httpx.AsyncClient(base_url="https://" + host, verify=invite.remote_context(
+                        self.connection.address), trust_env=False, timeout=8) as external:
+                    link = Link(external, invite, self.key, self.instance, self.gateway)
+                    link.remote = invite
+                    await self.link_session(link, None, None)
+                    return
             self.save_snapshot(snapshot)
             if self.action or self.connected_mode:
                 await self.link_session(Link(http, invite, self.key, self.instance, self.gateway), None, http)
@@ -641,6 +662,7 @@ class Catalogue:
             snapshot.devices = self.snapshot.devices
             snapshot.profiles = getattr(self.snapshot, "profiles", {})
             snapshot.server_watch = self.snapshot.server_watch
+            snapshot.funnel = getattr(self.snapshot, 'funnel', '')
         self.seal("snapshot", snapshot)
         self.snapshot = snapshot
 
@@ -659,6 +681,16 @@ class Catalogue:
     async def link_session(self, link, child, http):
         self.refresh.clear()
         hello = await link.exchange("open")
+        self.portal = False
+        if self.snapshot and isinstance(self.connection.invitation, enroll.PrivateInvitation):
+            if http is not None:
+                host = hello.get("device_funnel") or ""
+                if not isinstance(host, str) or host and not enroll.FUNNEL.fullmatch(host):
+                    raise ValueError
+                if self.snapshot.funnel != host:
+                    self.snapshot.funnel = host
+                    self.seal("snapshot", self.snapshot)
+            self.portal = bool(self.snapshot.funnel and hello.get("portal") == 1 and not self.isolated)
         self.roster(hello)
         if self.action == "revoke":
             await link.exchange("revoke")
@@ -708,11 +740,25 @@ class Catalogue:
                     break
                 if self.refresh.is_set() and not self.action:
                     self.refresh.clear()
-                    if reading is None:
+                    if reading is None and not getattr(link, "remote", None):
                         # One UI request, scoped to this session. Keep the receiver
                         # available even while metadata pages are still arriving.
                         reading = asyncio.create_task(self.refresh_snapshot(http))
+                opening = self.action == "portal" and self.portal
+                if opening:
+                    link.portal_request = str(uuid4())
                 reply = await link.announce("poll")
+                if opening:
+                    try:
+                        url = enroll.portal_url(self.snapshot.funnel, link.portal_request, reply.get("portal_ticket"))
+                        if allowed() and self.action == "portal":
+                            await asyncio.to_thread(os.startfile, url)
+                    except (ValueError, OSError):
+                        self.problem = "portal"
+                    finally:
+                        link.portal_request = None
+                        self.action = ""
+                        self.generation += 1
                 if reading and reading.done():
                     reading.result()
                     reading = None
@@ -726,6 +772,9 @@ class Catalogue:
             intentional = True
             raise
         finally:
+            self.portal = False
+            if self.action == "portal":
+                self.action, self.problem = "", "portal"
             self.metrics = {}
             await self.transfers.disconnect()
             if commands and commands.server_link and commands.server_link[0] == link.command_generation:

@@ -1,6 +1,7 @@
 """Small, root-only operations shared by the installer and systemd timers."""
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -103,6 +104,10 @@ def administration(*, admin=False, workflows=False):
         if address := read("mobile-network"):
             lines.append("MARVIN_MOBILE_ADDRESS=" + address.split("/")[0])
             lines.append("MARVIN_DEVICE_NETWORK=" + address)
+            if host := read("device-funnel"):
+                label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+                require(re.fullmatch(rf"{label}\.{label}\.ts\.net", host), "Некорректный адрес Funnel")
+                lines.append("MARVIN_DEVICE_FUNNEL=" + host)
     if workflows or read("provisioned"):
         lines.append(f"MARVIN_WORKFLOWS_DIRECTORY={DATA}/workflow-settings")
     managed(CONFIG / "administration.env", "".join(line + "\n" for line in lines))

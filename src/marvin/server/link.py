@@ -525,7 +525,7 @@ class Devices:
                         entry["task_ttl_ms"] = int((15 - age) * 1000)
                         entry["task_lines"] = [line.model_dump(exclude_none=True) for line in lines]
 
-    async def respond(self, scope, receive, private_host=None):
+    async def respond(self, scope, receive, private_host=None, remote=None):
         headers = Headers(scope=scope)
         if ((not private_host and scope["client"][0] != "127.0.0.1") or scope["method"] != "POST"
                 or scope["raw_path"] != PATH.encode() or scope["query_string"]
@@ -533,6 +533,16 @@ class Devices:
                 or any(k in {"forwarded", "origin", "x-real-ip"} or k.startswith(("x-forwarded-", "x-marvin-transport",
                                                                                   "x-marvin-origin")) for k in headers)):
             raise PermissionError
+        mac, = headers.getlist("x-marvin-link")
+        signature, = headers.getlist("x-marvin-proof")
+        if remote:
+            if len(mac) != 64 or not 128 <= len(signature) <= 144:
+                raise PermissionError
+            length, = headers.getlist("content-length")
+            if ("transfer-encoding" in headers or not length.isdecimal() or not 1 <= int(length) <= LIMIT
+                    or headers.getlist("content-type") != ["application/json"] or "cookie" in headers):
+                raise PermissionError
+            device, = headers.getlist("x-marvin-device")
         raw = bytearray()
         async with asyncio.timeout(6):
             while True:
@@ -544,34 +554,56 @@ class Devices:
                     raise ValueError
                 if not message.get("more_body"):
                     break
-        frame = Frame.model_validate_json(raw)
+        # On the public listener, authenticate the exact bytes before decoding any JSON.
+        if remote:
+            if remote is not self.private_link or len(raw) != int(length):
+                raise PermissionError
+        else:
+            frame = Frame.model_validate_json(raw)
+            device = frame.device
         rows = self.enrolled() if private_host else self.legacy()
-        row = next((r for r in rows if r.device_id == frame.device), None)
+        row = next((r for r in rows if r.device_id == device), None)
+        if remote and not isinstance(row, enrollment.Paired):
+            raise PermissionError
         if private_host and row and (not self.private_link or row not in self.clients()):
             raise PermissionError
-        mac, = headers.getlist("x-marvin-link")
-        signature, = headers.getlist("x-marvin-proof")
-        if (not row or row.version != 2 or not row.link_digest or frame.server != self.server
+        if (not row or row.version != 2 or not row.link_digest
                 or not secrets.compare_digest(mac, proof(row.link_digest, raw))):
             raise PermissionError
         enrollment.verify(row.key, bytes.fromhex(signature), bytes(raw))
+        if remote:
+            frame = Frame.model_validate_json(raw)
+        if frame.server != self.server or frame.device != device or remote and frame.version != 2:
+            raise PermissionError
         self.store.run(record, row)
         result = await self.accept(frame, row)
         if not result:
             return Response(status_code=409)
+        link = self.private_link
+        if private_host and link and isinstance(row, enrollment.Paired):
+            if frame.action == "open":
+                if not remote:
+                    result["device_funnel"] = link.funnel
+                if link.portal and row.kind != "tv":
+                    result["portal"] = 1
+            if (link.portal and row.kind != "tv" and frame.action == "poll" and frame.portal_request
+                    and (not remote or remote is link) and self.valid(row)):
+                result["portal_ticket"] = link.portal.issue(row, frame.portal_request)
         data = encode(result)
         return Response(data, media_type="application/json", headers={"X-Marvin-Link": proof(row.link_digest, data, raw)})
 
-    async def __call__(self, scope, receive, send, *, private_host=None):
+    async def __call__(self, scope, receive, send, *, private_host=None, remote=None):
         token = admin_session.set(None)
         try:
-            response = await self.respond(scope, receive, private_host)
+            response = await self.respond(scope, receive, private_host, remote)
         except (InvalidSignature, PermissionError, FileNotFoundError):
             response = Response(status_code=403)
         except (TypeError, ValueError, KeyError, TimeoutError, RecursionError):
             response = Response(status_code=400)
         finally:
             admin_session.reset(token)
+        if remote and response.status_code == 400:
+            response = Response(status_code=403)
         response.headers["Cache-Control"] = "private, no-store"
         await response(scope, receive, send)
 

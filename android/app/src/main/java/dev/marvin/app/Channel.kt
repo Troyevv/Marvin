@@ -25,6 +25,11 @@ internal class Channel(private val context: Context) {
     private val target = Target(field("host"), field("server"), field("pin"))
     private val device = field("device")
     private val instance = id()
+    private val routeKey = "funnel.$device"
+    private var funnel: String? = null
+    val away get() = funnel != null
+    var portal: PortalAccess? = null
+        private set
     private val secret = Keys.linkKey(device)
     private var sequence = 0
     private var fileSequence = 0
@@ -116,6 +121,8 @@ internal class Channel(private val context: Context) {
         if (action == "check" || changed) frame.put("tools", tools).put("revision", revision)
         if (action == "poll") frame.put("revision", revision).put("known_catalogues", known)
         if (action == "poll" && supportsTasks && (taskScreenOpen || watchesTasks())) frame.put("task_reader", true)
+        val login = if (action == "poll") portal?.pending?.get() else null
+        if (login != null) frame.put("portal_request", login.id)
         if (action == "poll" && approvals) PhoneAccess.attach(context, frame)
         if (action == "poll" && briefing.supported) {
             frame.put("briefing_reader", true)
@@ -143,12 +150,13 @@ internal class Channel(private val context: Context) {
         if (result != null) frame.put("result", result)
         val raw = frame.toString().toByteArray()
         val (body, mac) = target.post("link", raw, mapOf("X-Marvin-Proof" to Keys.sign(device, raw),
-            "X-Marvin-Link" to proof(raw)))
+            "X-Marvin-Link" to proof(raw), "X-Marvin-Device" to device), funnel)
         require(mac != null && MessageDigest.isEqual(proof(body, raw).toByteArray(), mac.toByteArray()))
         val reply = JSONObject(String(body, Charsets.UTF_8))
         require(reply.getString("server") == target.server && reply.getString("device") == device)
         if (action == "open") session = reply.getString("session")
         require(session.isNotEmpty() && reply.getString("session") == session)
+        if (login != null) portal?.receive(login, reply.optJSONObject("portal_ticket"))
         if (action != "files") sequence++
         return reply
     }
@@ -263,9 +271,25 @@ internal class Channel(private val context: Context) {
     }
 
     fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState, String, Boolean, ExchangeTime) -> Unit) {
-        val hello = exchange("open")
+        val saved = prefs.getString(routeKey, null)?.takeIf(::validFunnel)
+        val network = context.getSystemService(ConnectivityManager::class.java)
+        val cellular = network.getNetworkCapabilities(network.activeNetwork)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        if (cellular) funnel = saved
+        // Only a new open may try the alternate route. No replay of polls, files or decisions.
+        val hello = try {
+            exchange("open")
+        } catch (error: java.io.IOException) {
+            if (saved == null || !active()) throw error
+            funnel = if (funnel == null) saved else null
+            exchange("open")
+        }
         check(hello.getBoolean("addressed"))
+        val host = funnel ?: hello.optString("device_funnel").takeIf(::validFunnel)
+        if (!away && saved != host && active() && prefs.getString("device", null) == device)
+            prefs.edit().putString(routeKey, host).apply()
         val personal = !context.television
+        if (personal && host != null && hello.optInt("portal") == 1) portal = PortalAccess(host)
         briefing = ReaderState(supported = personal && hello.optInt("profile_briefing") == 1)
         supportsInbox = personal && hello.optInt("profile_inbox") == 1
         approvals = personal && prefs.getString("kind",null) == "phone" && hello.optInt("phone_access") == 1

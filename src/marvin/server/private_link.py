@@ -1,9 +1,12 @@
 """Private TLS ingress. Only enrolled devices can reach the addressed transport."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from ipaddress import IPv4Address, IPv4Interface
+import logging
+import os
+import re
 import socket
 
 from cryptography import x509
@@ -63,6 +66,8 @@ def identity(directory, address):
 class PrivateLink:
     def __init__(self, devices, address, fingerprint, port):
         self.devices = devices
+        self.funnel = ""
+        self.portal = None
         self.address, self.pin = address, fingerprint
         self.host = f"{address.ip}:{port}"
         self.ticket = None
@@ -141,14 +146,60 @@ class PrivateLink:
         await result(scope, receive, send)
 
 
+class DeviceIngress:
+    def __init__(self, link, host):
+        self.link, self.host = link, host
+
+    async def __call__(self, scope, receive, send):
+        if (scope["scheme"] == "https" and scope["client"][0] == "127.0.0.1"
+                and self.link.devices.private_link is self.link and self.link.funnel == self.host
+                and scope["path"] == PATH):
+            return await self.link.devices(scope, receive, send, private_host=self.host, remote=self.link)
+        await Response(status_code=403, headers={"Cache-Control": "no-store"})(scope, receive, send)
+
+
 @asynccontextmanager
-async def listener(devices, address, directory, port=PORT):
+async def away(link, file, host, ports):
+    from .portal import Portal
+
+    async with AsyncExitStack() as stack:
+        if host:
+            try:
+                label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+                if not re.fullmatch(rf"{label}\.{label}\.ts\.net", host):
+                    raise ValueError
+                app = DeviceIngress(link, host)
+                portal = Portal(link, host, file.parent / "portal.token")
+                for port, endpoint, options in ((ports[0], app, {"ssl_certfile": str(file)}),
+                                                (ports[1], portal, {})):
+                    sock = stack.enter_context(socket.socket())
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    sock.bind(("127.0.0.1", port))
+                    await stack.enter_async_context(serve(endpoint, sock, **options))
+                    if endpoint is app:
+                        link.funnel = host
+                        link.remote_port = sock.getsockname()[1]
+                    else:
+                        link.portal = portal
+                        link.portal_port = sock.getsockname()[1]
+            except (ValueError, OSError):
+                logging.getLogger(__name__).warning("External device route unavailable")
+        try:
+            yield
+        finally:
+            link.funnel = ""
+            link.portal = None
+
+
+@asynccontextmanager
+async def listener(devices, address, directory, port=PORT, *, funnel="", ports=(18769, 18770)):
     file, pin = await asyncio.to_thread(identity, directory, address.ip)
     with socket.socket() as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((str(address.ip), port))
         app = PrivateLink(devices, address, pin, sock.getsockname()[1])
-        async with serve(app, sock, limit_concurrency=LINK_CONCURRENCY, ssl_certfile=str(file)):
+        async with (serve(app, sock, limit_concurrency=LINK_CONCURRENCY, ssl_certfile=str(file)),
+                    away(app, file, funnel, ports)):
             if devices.private_network is None or devices.private_network.enabled:
                 devices.private_link = app
             try:
@@ -198,7 +249,8 @@ class Network:
                 await self.changed.wait()
                 continue
             try:
-                async with listener(self.devices, self.address, self.directory):
+                async with listener(self.devices, self.address, self.directory,
+                                    funnel=os.environ.get("MARVIN_DEVICE_FUNNEL", "")):
                     self.failed = False
                     await self.changed.wait()
             except (OSError, ValueError):

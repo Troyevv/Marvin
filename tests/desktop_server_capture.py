@@ -63,6 +63,7 @@ def capture(output):
                 for i, (name, title, description) in enumerate(items)])
             catalogue.update("connected")
         if op in ("server_mode", "server_pair_confirm"):
+            catalogue.portal = True
             catalogue.connected_mode = op == "server_pair_confirm" or fields["mode"] == "server"
             catalogue.snapshot.profiles = {client.device_id: "Дом"}
             catalogue.snapshot.devices = [
@@ -177,6 +178,7 @@ def capture(output):
             for theme in ("marvin", "covas"):
                 panel.preference("assistant", theme)
                 shot(theme + "-connected")
+                assert item("portal").isVisible() and item("portal").isEnabled()
                 panel.server_files = dict(enabled=True, peers=[
                     dict(id="1", kind="phone", label="Galaxy S25 Ultra", owner="Александр"),
                     dict(id="2", kind="tablet", label="Galaxy Tab S11", owner="Анна")])
