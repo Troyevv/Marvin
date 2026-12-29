@@ -155,7 +155,7 @@ class Portal:
         timeout = 160 if path == "/api/models" and data is not None else 9
         async with asyncio.timeout(timeout), httpx.AsyncClient(trust_env=False, timeout=timeout) as client:
             async with client.stream("GET" if data is None else "POST", url, headers=headers, json=data) as upstream:
-                if upstream.status_code not in (200, 400, 403, 409, 503):
+                if upstream.status_code not in (200, 202, 400, 403, 404, 409, 503):
                     raise PermissionError
                 if "content-encoding" in upstream.headers:
                     raise PermissionError

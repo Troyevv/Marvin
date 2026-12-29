@@ -41,6 +41,28 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(command("/api/models", dict(action="load", name="example", source="other")))
         self.assertFalse(command("/control/rpg", dict(enabled=True, port=8000)))
 
+    async def test_game_control_preserves_accepted_without_retry(self):
+        from marvin.server.portal import Portal
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        link = SimpleNamespace(address=IPv4Interface("127.0.0.1/8"))
+        portal = Portal(link, "home.example.ts.net", root / "portal.token")
+        requests = []
+
+        def accept(request):
+            requests.append((str(request.url), request.method, request.headers["origin"], request.content))
+            self.assertNotIn("x-marvin-portal", request.headers)
+            return httpx.Response(202, stream=httpx.ByteStream(b'{"enabled":true}'))
+
+        client = httpx.AsyncClient
+        with patch("marvin.server.portal.httpx.AsyncClient",
+                   side_effect=lambda **kw: client(**kw, transport=httpx.MockTransport(accept))):
+            for path in ("/control/rpg", "/control/wow", "/control/spt"):
+                result = await portal.forward(path, {"enabled": True})
+                self.assertEqual(result.status_code, 202)
+                self.assertEqual(result.body, b'{"enabled":true}')
+        self.assertEqual(requests, [(f"http://127.0.0.1:{port}/control", "POST", "http://marvin.local",
+                                     b'{"enabled":true}') for port in (8001, 8002, 8003)])
+
     async def test_network_opt_in(self):
         devices = self.app.gateway.devices
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
