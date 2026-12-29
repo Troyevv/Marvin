@@ -7,6 +7,34 @@ def once(text, old, new):
     return text.replace(old, new)
 
 
+def overview(text):
+    """Adapt the optional home service. Keep the four-second cache free of game data."""
+    game = '''        try:
+            data["wow"]=json.loads(Path("/app/wow-stats.json").read_text())
+        except (OSError,ValueError):
+            data["wow"]=None
+'''
+    text = once(text, game, "")
+    text = once(text, "def collect():", '''def full_status():
+    data = collect().copy()
+    try:
+        data["wow"] = json.loads(Path("/app/wow-stats.json").read_text())
+    except (OSError, ValueError):
+        data["wow"] = None
+    return data
+
+def collect():''')
+    text = once(text, '''        elif self.path=="/api/status":
+            try: body=json.dumps(collect(),ensure_ascii=False).encode();''', '''        elif self.path in ("/api/status", "/api/overview"):
+            if self.path == "/api/overview" and self.client_address[0] != HOST:
+                self.send_error(403); return
+            get_data = collect if self.path == "/api/overview" else full_status
+            try: body=json.dumps(get_data(),ensure_ascii=False).encode();''')
+    return once(text, '        self.send_header("Content-Type",content)', '''        if self.path == "/":
+            self.send_header("X-Marvin-Overview", "1")
+        self.send_header("Content-Type",content)''')
+
+
 def monitor(text):
     return once(
         text,

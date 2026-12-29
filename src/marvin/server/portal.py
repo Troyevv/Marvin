@@ -40,7 +40,7 @@ history.replaceState(null,"","/start");
 </script></html>"""
 
 
-def render(page, address):
+def render(page, address, *, overview=False):
     # The portal uses absolute LAN links even for its own controls.
     base = "http://" + address
     page = page.replace("http://marvin.local:8080/resources", "/resources")
@@ -52,7 +52,7 @@ def render(page, address):
     # for the game view, and leave other versions of the home portal untouched.
     home, marker, game = page.partition('<div id="wow-view" hidden>')
     fetch = 'fetch("/api/status",'
-    if (marker and home.count(fetch) == 1 and 'new CustomEvent("telemetry"' in home
+    if (overview and marker and home.count(fetch) == 1 and 'new CustomEvent("telemetry"' in home
             and fetch in game and "s.wow?.detail" in game):
         page = home.replace(fetch, 'fetch("/api/overview",') + marker + game
     # Keep service status elements and ids for the dashboard's JS, disable outbound links.
@@ -155,8 +155,7 @@ class Portal:
     async def forward(self, path, data):
         ip = str(self.link.address.ip)
         port = GAMES.get(path, 8080)
-        target = "/api/status" if path == "/api/overview" else path
-        url = f"http://{ip}:{port}" + ("/control" if path in GAMES else target)
+        url = f"http://{ip}:{port}" + ("/control" if path in GAMES else path)
         headers = {"Accept-Encoding": "identity"}
         if data is not None:
             headers["Origin"] = "http://marvin.local"
@@ -178,19 +177,20 @@ class Portal:
                     raise PermissionError
                 if "content-encoding" in upstream.headers:
                     raise PermissionError
+                limit = 64 * 1024 if path == "/api/overview" else 8 * 1024 * 1024
                 buf = bytearray()
                 async for chunk in upstream.aiter_raw():
                     buf.extend(chunk)
-                    if len(buf) > 8 * 1024 * 1024:
+                    if len(buf) > limit:
                         raise ValueError
                 if path in PAGES:
                     if upstream.status_code != 200:
                         raise PermissionError
-                    return HTMLResponse(render(buf.decode(), ip))
+                    overview = path == "/" and upstream.headers.get("X-Marvin-Overview") == "1"
+                    return HTMLResponse(render(buf.decode(), ip, overview=overview))
                 value = json.loads(buf)
-                if path == "/api/overview" and isinstance(value, dict):
-                    value.pop("wow", None)
-                    buf = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+                if path == "/api/overview" and (not isinstance(value, dict) or "wow" in value):
+                    raise PermissionError
                 return Response(bytes(buf), status_code=upstream.status_code, media_type="application/json")
 
     async def __call__(self, scope, receive, send):

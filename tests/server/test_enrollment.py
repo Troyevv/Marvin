@@ -64,6 +64,60 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(requests, [(f"http://127.0.0.1:{port}/control", "POST", "http://marvin.local",
                                      b'{"enabled":true}') for port in (8001, 8002, 8003)])
 
+    def test_home_service_does_not_read_game_data_for_overview(self):
+        import runpy
+        from unittest.mock import Mock
+
+        adapter = Path(__file__).resolve().parents[2] / "packaging/server/deploy/kit/adapt_portal.py"
+        overview = runpy.run_path(str(adapter))["overview"]
+        source = '''def collect():
+    if True:
+        data = CACHE
+        try:
+            data["wow"]=json.loads(Path("/app/wow-stats.json").read_text())
+        except (OSError,ValueError):
+            data["wow"]=None
+        return data
+
+class Handler:
+    def get(self):
+        if self.path == "/":
+            body = b"home"; content = "text/html"
+        elif self.path=="/api/status":
+            try: body=json.dumps(collect(),ensure_ascii=False).encode(); content="application/json"
+            except Exception:
+                self.send_error(503); return
+        self.send_header("Content-Type",content)
+        return body
+'''
+        file = Mock()
+        namespace = dict(CACHE={"cpu": 7}, Path=file, json=json, HOST="127.0.0.1")
+        changed = overview(source)
+        with self.assertRaises(ValueError):
+            overview(changed)
+        exec(compile(changed, "test_home_service", "exec"), namespace)
+        handler = namespace["Handler"]()
+        handler.send_header, handler.send_error = Mock(), Mock()
+        handler.path, handler.client_address = "/", ("127.0.0.1", 8080)
+        handler.get()
+        handler.send_header.assert_any_call("X-Marvin-Overview", "1")
+        handler.path = "/api/overview"
+        file.return_value.read_text.side_effect = OSError("no game")
+        self.assertEqual(json.loads(handler.get()), {"cpu": 7})
+        file.assert_not_called()
+        handler.path = "/api/status"
+        self.assertIsNone(json.loads(handler.get())["wow"])
+        file.return_value.read_text.side_effect = None
+        file.return_value.read_text.return_value = '{"detail":"' + "w" * (9 * 1024 * 1024) + '"}'
+        self.assertGreater(len(handler.get()), 8 * 1024 * 1024)
+        handler.path = "/api/overview"
+        file.reset_mock()
+        self.assertEqual(json.loads(handler.get()), {"cpu": 7})
+        file.assert_not_called()
+        handler.client_address = ("192.0.2.1", 9000)
+        handler.get()
+        handler.send_error.assert_called_once_with(403)
+
     async def test_portal_overview_and_compression(self):
         from marvin.server.portal import Portal, render, COOKIE
 
@@ -73,8 +127,9 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
         page = home + marker + fetch + ';s.wow?.detail;' + " " * 2048
         self.assertEqual(render(fetch, "127.0.0.1"), fetch)
         for unknown in (fetch + page, page.replace("s.wow?.detail", "other"), page.replace(marker, "")):
-            self.assertEqual(render(unknown, "127.0.0.1"), unknown)
-        self.assertEqual(render(page, "127.0.0.1"),
+            self.assertEqual(render(unknown, "127.0.0.1", overview=True), unknown)
+        self.assertEqual(render(page, "127.0.0.1"), page)
+        self.assertEqual(render(page, "127.0.0.1", overview=True),
                          page.replace("/api/status", "/api/overview", 1))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         link = SimpleNamespace(address=IPv4Interface("127.0.0.1/8"))
@@ -89,7 +144,10 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request.method, "GET")
             self.assertEqual(request.headers["accept-encoding"], "identity")
             if request.url.path == "/":
-                return httpx.Response(200, stream=httpx.ByteStream(page.encode()))
+                return httpx.Response(200, headers={"X-Marvin-Overview": "1"}, stream=httpx.ByteStream(page.encode()))
+            if request.url.path == "/api/overview":
+                return httpx.Response(200, stream=httpx.ByteStream(summary))
+            self.assertTrue(full_allowed, "home must not read the full upstream status")
             self.assertEqual(str(request.url), "http://127.0.0.1:8080/api/status")
             return httpx.Response(200, stream=httpx.ByteStream(json.dumps(status).encode()))
 
@@ -102,9 +160,14 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await browser.get("/api/overview")).status_code, 403)
             browser.cookies.set(COOKIE, "test")
             self.assertEqual((await browser.post("/api/overview", headers={"Origin": origin}, json={})).status_code, 403)
+            full_allowed = False
+            summary = b'{"cpu":7,"services":{"wow":true}}'
             overview = await browser.get("/api/overview")
             self.assertEqual(overview.json(), {"cpu": 7, "services": {"wow": True}})
             self.assertNotIn("content-encoding", overview.headers)
+            for summary in (b'{"wow":null}', b'{"cpu":7}' + b' ' * 65536):
+                self.assertEqual((await browser.get("/api/overview")).status_code, 403)
+            full_allowed = True
             full = await browser.get("/api/status", headers={"Accept-Encoding": "br, gzip"})
             self.assertEqual(full.json(), status)
             self.assertEqual(full.headers["content-encoding"], "gzip")
@@ -113,7 +176,7 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
             self.assertIn("no-store", full.headers["cache-control"])
             html = await browser.get("/", headers={"Accept-Encoding": "GZIP"})
             self.assertEqual(html.headers["content-encoding"], "gzip")
-            self.assertEqual(html.text, render(page, "127.0.0.1"))
+            self.assertEqual(html.text, render(page, "127.0.0.1", overview=True))
             for enc in ("identity", "gzip;q=0, br", "x-gzip-test"):
                 raw = await browser.get("/api/status", headers={"Accept-Encoding": enc})
                 self.assertNotIn("content-encoding", raw.headers)
