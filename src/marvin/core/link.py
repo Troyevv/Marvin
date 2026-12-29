@@ -108,6 +108,7 @@ class Frame(Model):
     action: Literal["open", "check", "poll", "reply", "rename", "revoke", "close", "heartbeat", "files"]
     label: Label | None = None
     revision: Digest | None = None
+    portal_request: DeviceID | None = None
     phone_point: str | None = Field(default=None, pattern=r"^04[a-f0-9]{128}$")
     phone_decision: Decision | None = None
     pc_review: dict | None = None

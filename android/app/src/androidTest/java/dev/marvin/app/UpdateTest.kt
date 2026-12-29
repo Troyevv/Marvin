@@ -39,6 +39,7 @@ class UpdateTest : Instrumentation() {
         check(runCatching { ReviewCard("PC",false,card.put("choices",obj("root" to message))) }.isFailure)
         checkPetPacks(targetContext.assets)
         checkWidgets()
+        checkPortal()
         checkAlerts()
         checkControls()
         checkPersonalTools()

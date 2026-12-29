@@ -95,6 +95,7 @@ class Home : ComponentActivity() {
                             }
                             var pet by remember { mutableStateOf(Residents.resolve(prefs().getString(PET_KEY, null))) }
                             val settings = @Composable {
+                                PortalButton(state)
                                 Heading("Оформление")
                                 OutlinedButton(onClick = toggle) {
                                     Text(if (amber) "Сменить на MARVIN" else "Сменить на COVAS")

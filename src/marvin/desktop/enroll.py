@@ -11,6 +11,7 @@ import ssl
 from typing import Literal
 
 import httpx
+from cryptography import x509
 from pydantic import Field
 
 from marvin.core.config import Model
@@ -18,6 +19,16 @@ from marvin.core.link import encode
 from marvin.core.metadata import DeviceID, Digest, Request
 
 PORT = 8769
+LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+FUNNEL = re.compile(rf"{LABEL}\.{LABEL}\.ts\.net")
+
+
+def portal_url(host, request, ticket):
+    if (not FUNNEL.fullmatch(host) or not request or not isinstance(ticket, dict)
+            or ticket.get("request") != request or not isinstance(ticket.get("ticket"), str)
+            or not re.fullmatch("[0-9a-f]{64}", ticket["ticket"])):
+        raise ValueError("invalid portal response")
+    return f"https://{host}:8443/start#" + ticket["ticket"]
 
 
 class PrivateInvitation(Model):
@@ -29,6 +40,24 @@ class PrivateInvitation(Model):
 
     def context(self):
         return ssl.create_default_context(cadata=self.certificate)
+
+    def remote_context(self, address):
+        # The private, self-signed leaf is the only trust anchor. The DNS name
+        # selects the raw TLS route, while identity remains the enrolled IP.
+        cert = x509.load_pem_x509_certificate(self.certificate.encode())
+        names = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        if IPv4Address(address) not in names.get_values_for_type(x509.IPAddress):
+            raise ValueError("certificate")
+        context = self.context()
+        context.check_hostname = False
+        return context
+
+    async def verify_leaf(self, event, info):
+        if event == "connection.start_tls.complete":
+            tls = info["return_value"].get_extra_info("ssl_object")
+            if not tls or not secrets.compare_digest(tls.getpeercert(binary_form=True),
+                                                     ssl.PEM_cert_to_DER_cert(self.certificate)):
+                raise httpx.ConnectError("Unexpected device certificate")
 
 
 class Offer(Model):

@@ -9,13 +9,14 @@ import re
 from types import SimpleNamespace
 import tempfile
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 import httpx
 
-from marvin.core.link import PATH, Frame, proof, encode
+from marvin.core.link import PATH, STATUS, Frame, proof, encode, revision
 from marvin.core.metadata import public_key
 from marvin.server import enrollment, household, private_link
 import test_link
@@ -24,6 +25,21 @@ import test_link
 class Enrollment(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = test_link.Devices.asyncSetUp
     route = test_link.Devices.route
+
+    def test_portal_projects_only_home_functions(self):
+        from marvin.server.portal import command, render
+        html = render('<a href="https://private.example/login">Owner</a><a href="#wow">WoW</a>'
+                      '<a href="http://marvin.local:8080/resources">Monitor</a>'
+                      'fetch("http://10.2.3.4:8001/control")', "10.2.3.4")
+        self.assertNotIn("private.example", html)
+        self.assertIn('href="/resources"', html)
+        self.assertIn('href="#wow"', html)
+        self.assertIn('fetch("/control/rpg")', html)
+        self.assertTrue(command("/api/director", dict(action="pause", revision=3)))
+        self.assertFalse(command("/api/director", dict(action="delete", revision=3)))
+        self.assertTrue(command("/api/models", dict(action="load", name="example", source="wow")))
+        self.assertFalse(command("/api/models", dict(action="load", name="example", source="other")))
+        self.assertFalse(command("/control/rpg", dict(enabled=True, port=8000)))
 
     async def test_network_opt_in(self):
         devices = self.app.gateway.devices
@@ -44,12 +60,23 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(private_link.network("192.168.9.9/24").network.prefixlen, 24)
         devices = self.app.gateway.devices
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        link = await self.enterAsyncContext(private_link.listener(devices, IPv4Interface("127.0.0.1/8"), root, port=0))
+        host = "home-42.example.ts.net"
+        link = await self.enterAsyncContext(private_link.listener(
+            devices, IPv4Interface("127.0.0.1/8"), root, port=0, funnel=host, ports=(0, 0)))
         cert = (root / "device.pem").read_text().split("-----BEGIN PRIVATE KEY-----")[0]
         self.assertEqual(sha256(ssl.PEM_cert_to_DER_cert(cert)).hexdigest(), link.pin)
         tls = ssl.create_default_context(cadata=cert)
         http = await self.enterAsyncContext(httpx.AsyncClient(base_url="https://" + link.host, trust_env=False, verify=tls))
         self.assertEqual((await http.get("/mcp")).status_code, 403)
+        remote = await self.enterAsyncContext(httpx.AsyncClient(
+            base_url=f"https://127.0.0.1:{link.remote_port}", headers={"Host": host}, verify=tls, trust_env=False))
+        for path in ("/", "/mcp", "/v1/enroll", "/v1/tools", "/v1/device", "/v1/owner/shell", PATH):
+            self.assertEqual((await remote.post(path, json={})).status_code, 403)
+        origin = "https://" + host + ":8443"
+        browser = await self.enterAsyncContext(httpx.AsyncClient(
+            base_url=origin, transport=httpx.ASGITransport(app=link.portal)))
+        self.assertEqual((await browser.get("/")).status_code, 403)
+        self.assertEqual((await browser.get("/start")).status_code, 200)
         devices.store.run(household.change, 0, {}, "create", "", "Первый")
         group, = devices.store.run(household.read).profiles
         from marvin.server.household_owner import panel
@@ -137,13 +164,68 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
                        "X-Marvin-Proof": sign(metadata_proof(devices.server, device, token, "/v1/device", stamp))}
             self.assertEqual((await http.get("/v1/device", headers=headers)).json()["device_id"], devices.server)
             first = str(uuid4())
-            session = (await post("open", first)).json()["session"]
+            hello = (await post("open", first)).json()
+            session = hello["session"]
+            self.assertEqual(hello["device_funnel"], host)
+            self.assertEqual(hello["portal"], 1)
             self.assertEqual((await post("close", first, session)).status_code, 200)
-            self.assertNotEqual((await post("open", str(uuid4()))).json()["session"], session)
+            metadata_headers = headers
+            frame = Frame(server=devices.server, device=device, action="open", sequence=0, instance=str(uuid4()))
+            raw = frame.model_dump_json(exclude_none=True).encode()
+            headers = {"X-Marvin-Proof": sign(raw), "X-Marvin-Link": proof(secret, raw),
+                       "X-Marvin-Device": device, "Content-Type": "application/json"}
+            for invalid in ({"Host": "localhost"}, {"Origin": origin}, {"X-Forwarded-For": "127.0.0.1"},
+                            {"X-Marvin-Device": str(uuid4())}, {"X-Marvin-Link": "0"*64},
+                            {"X-Marvin-Proof": "00"*64}, {"Cookie": "bad"}):
+                self.assertEqual((await remote.post(PATH, content=raw, headers=headers | invalid)).status_code, 403)
+            opened = await remote.post(PATH, content=raw, headers=headers)
+            self.assertEqual(opened.status_code, 200)
+            self.assertNotIn("device_funnel", opened.json())
+            self.assertNotEqual(opened.json()["session"], session)
+            self.assertEqual(opened.headers["X-Marvin-Link"], proof(secret, opened.content, raw))
+            self.assertEqual((await remote.post(PATH, content=raw, headers=headers)).status_code, 409)
+            remote_session = opened.json()["session"]
+
+            async def exchange(action, sequence, **fields):
+                packet = Frame(server=devices.server, device=device, action=action, sequence=sequence,
+                               instance=frame.instance, session=remote_session, **fields)
+                body = packet.model_dump_json(exclude_none=True).encode()
+                reply = await remote.post(PATH, content=body, headers=headers | {
+                    "X-Marvin-Proof": sign(body), "X-Marvin-Link": proof(secret, body)})
+                self.assertEqual(reply.status_code, 200)
+                self.assertEqual(reply.headers["X-Marvin-Link"], proof(secret, reply.content, body))
+                return reply.json()
+
+            tools = [dict(name=STATUS, read=True, grant="read", description="Status", schema={})]
+            rev = revision(tools, remote_session)
+            probe = await exchange("check", 1, tools=tools, revision=rev)
+            await exchange("reply", 2, result={"request_id": probe["call"]["request_id"], "ok": True})
+            request = str(uuid4())
+            login = (await exchange("poll", 3, revision=rev, portal_request=request))["portal_ticket"]
+            self.assertEqual(login["request"], request)
+            token = {"ticket": login["ticket"]}
+            self.assertEqual((await browser.post("/enter", json=token)).status_code, 403)
+            same = {"Origin": origin}
+            reply = await browser.post("/enter", json=token, headers=same)
+            self.assertEqual(reply.status_code, 204)
+            self.assertIn("HttpOnly", reply.headers["set-cookie"])
+            self.assertEqual((await browser.post("/enter", json=token, headers=same)).status_code, 403)
+            with patch.object(link.portal, "forward", return_value=private_link.Response(status_code=200)) as send:
+                for path in ("/v1/device", "/v1/owner/shell", "/v1/enroll", "/mcp", "/api/status?url=other",
+                             "/control/other", "/api/%73tatus"):
+                    self.assertEqual((await browser.get(path)).status_code, 403)
+                for obj, meta in (({}, same), ({"enabled": 1}, same), ({"enabled": True}, {"Origin": "https://bad"})):
+                    self.assertEqual((await browser.post("/control/wow", json=obj, headers=meta)).status_code, 403)
+                send.assert_not_awaited()
+                self.assertEqual((await browser.get("/")).status_code, 200)
+                self.assertEqual((await browser.post("/control/wow", json={"enabled": True}, headers=same)).status_code, 200)
+                send.assert_awaited_with("/control/wow", {"enabled": True})
             forgotten = submit("forget", target=device)
+            self.assertEqual((await browser.get("/")).status_code, 403)
+            self.assertEqual((await remote.post(PATH, content=raw, headers=headers)).status_code, 403)
             self.assertNotIn(qr[1], forgotten)
             self.assertNotIn('class="qr"', forgotten)
             self.assertNotIn("marvin://pair/", forgotten)
             self.assertNotIn(grant.invitation, forgotten)
-            self.assertEqual((await http.get("/v1/device", headers=headers)).status_code, 403)
+            self.assertEqual((await http.get("/v1/device", headers=metadata_headers)).status_code, 403)
             self.assertEqual((await post("open", str(uuid4()))).status_code, 403)

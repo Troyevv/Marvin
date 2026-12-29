@@ -120,10 +120,21 @@ internal class Target(val host: String, val server: String, val pin: String) {
         SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
     }
 
-    fun post(path: String, bytes: ByteArray, headers: Map<String, String> = emptyMap()): Pair<ByteArray, String?> {
-        val http = URL("https://$host/v1/$path").openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+    fun post(path: String, bytes: ByteArray, headers: Map<String, String> = emptyMap(),
+             funnel: String? = null): Pair<ByteArray, String?> {
+        require(funnel == null || path == "link" && validFunnel(funnel))
+        val http = URL("https://${funnel ?: host}/v1/$path").openConnection(Proxy.NO_PROXY) as HttpsURLConnection
         try {
             http.sslSocketFactory = tls
+            if (funnel != null) {
+                // Raw TCP uses the public DNS name for SNI. Verify the original LAN IP SAN
+                // and pinned leaf before transmitting even a signed frame.
+                val verify = HttpsURLConnection.getDefaultHostnameVerifier()
+                http.hostnameVerifier = javax.net.ssl.HostnameVerifier { requested, session ->
+                    requested == funnel && verify.verify(host.substringBefore(':'), session) &&
+                        session.peerCertificates.first().encoded.digest().hex() == pin
+                }
+            }
             http.instanceFollowRedirects = false
             http.connectTimeout = 5000
             http.readTimeout = 10000
