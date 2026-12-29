@@ -1,6 +1,7 @@
 """Browser access to the home portal only. No user-controlled upstream address or forwarding headers."""
 
 import asyncio
+import gzip
 import json
 import re
 import secrets
@@ -15,7 +16,7 @@ from .n8n.history import read_file
 COOKIE = "__Host-marvin-portal"
 GAMES = {"/control/rpg": 8001, "/control/wow": 8002, "/control/spt": 8003}
 PAGES = {"/", "/resources"}
-DATA = {"/api/status", "/api/resources", "/api/disk-report", "/api/models", "/api/director"}
+DATA = {"/api/overview", "/api/status", "/api/resources", "/api/disk-report", "/api/models", "/api/director"}
 ACTIONS = {"/api/models": "X-Marvin-Models", "/api/director": "X-Living-Director"}
 CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -47,6 +48,13 @@ def render(page, address):
     page = page.replace(base + ":8080/api/models", "/api/models")
     for path, port in GAMES.items():
         page = page.replace(f"{base}:{port}/control", path)
+    # Only the home chart needs a light snapshot. Preserve the full contract
+    # for the game view, and leave other versions of the home portal untouched.
+    home, marker, game = page.partition('<div id="wow-view" hidden>')
+    fetch = 'fetch("/api/status",'
+    if (marker and home.count(fetch) == 1 and 'new CustomEvent("telemetry"' in home
+            and fetch in game and "s.wow?.detail" in game):
+        page = home.replace(fetch, 'fetch("/api/overview",') + marker + game
     # Keep service status elements and ids for the dashboard's JS, disable outbound links.
     return re.sub(r'href=["\'](?:https?:)?//[^"\']*["\']',
                   'aria-disabled="true" title="Только в домашней сети"', page, flags=re.I)
@@ -132,12 +140,23 @@ class Portal:
         row, deadline = self.sessions[request.cookies[COOKIE]]
         if time.monotonic() >= deadline or not self.live(row):
             raise PermissionError
-        return await self.forward(path, data)
+        response = await self.forward(path, data)
+        if method == "GET" and response.status_code == 200 and len(response.body) >= 1024:
+            response.headers.add_vary_header("Accept-Encoding")
+            encodings = ",".join(headers.getlist("accept-encoding")).lower().split(",")
+            if any(item.strip() == "gzip" for item in encodings):
+                packed = await asyncio.to_thread(gzip.compress, response.body, compresslevel=3, mtime=0)
+                if len(packed) < len(response.body):
+                    response.body = packed
+                    response.headers["content-encoding"] = "gzip"
+                    response.headers["content-length"] = str(len(packed))
+        return response
 
     async def forward(self, path, data):
         ip = str(self.link.address.ip)
         port = GAMES.get(path, 8080)
-        url = f"http://{ip}:{port}" + ("/control" if path in GAMES else path)
+        target = "/api/status" if path == "/api/overview" else path
+        url = f"http://{ip}:{port}" + ("/control" if path in GAMES else target)
         headers = {"Accept-Encoding": "identity"}
         if data is not None:
             headers["Origin"] = "http://marvin.local"
@@ -168,7 +187,10 @@ class Portal:
                     if upstream.status_code != 200:
                         raise PermissionError
                     return HTMLResponse(render(buf.decode(), ip))
-                json.loads(buf)
+                value = json.loads(buf)
+                if path == "/api/overview" and isinstance(value, dict):
+                    value.pop("wow", None)
+                    buf = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
                 return Response(bytes(buf), status_code=upstream.status_code, media_type="application/json")
 
     async def __call__(self, scope, receive, send):

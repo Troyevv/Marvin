@@ -4,6 +4,7 @@ from base64 import b64encode
 from hashlib import sha256
 from ipaddress import IPv4Interface
 from pathlib import Path
+import json
 import ssl
 import re
 from types import SimpleNamespace
@@ -62,6 +63,61 @@ class Enrollment(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.body, b'{"enabled":true}')
         self.assertEqual(requests, [(f"http://127.0.0.1:{port}/control", "POST", "http://marvin.local",
                                      b'{"enabled":true}') for port in (8001, 8002, 8003)])
+
+    async def test_portal_overview_and_compression(self):
+        from marvin.server.portal import Portal, render, COOKIE
+
+        fetch = 'fetch("/api/status",{cache:"no-store"})'
+        marker = '<div id="wow-view" hidden></div>'
+        home = fetch + ';window.dispatchEvent(new CustomEvent("telemetry",{detail:d}));'
+        page = home + marker + fetch + ';s.wow?.detail;' + " " * 2048
+        self.assertEqual(render(fetch, "127.0.0.1"), fetch)
+        for unknown in (fetch + page, page.replace("s.wow?.detail", "other"), page.replace(marker, "")):
+            self.assertEqual(render(unknown, "127.0.0.1"), unknown)
+        self.assertEqual(render(page, "127.0.0.1"),
+                         page.replace("/api/status", "/api/overview", 1))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        link = SimpleNamespace(address=IPv4Interface("127.0.0.1/8"))
+        portal = Portal(link, "home.example.ts.net", root / "portal.token")
+        device = SimpleNamespace(device_id="test")
+        link.portal = portal
+        link.devices = SimpleNamespace(private_link=link)
+        portal.put(portal.sessions, device, "test", 60)
+        status = {"cpu": 7, "services": {"wow": True}, "wow": {"detail": "data" * 10000}}
+
+        def upstream(request):
+            self.assertEqual(request.method, "GET")
+            self.assertEqual(request.headers["accept-encoding"], "identity")
+            if request.url.path == "/":
+                return httpx.Response(200, stream=httpx.ByteStream(page.encode()))
+            self.assertEqual(str(request.url), "http://127.0.0.1:8080/api/status")
+            return httpx.Response(200, stream=httpx.ByteStream(json.dumps(status).encode()))
+
+        client = httpx.AsyncClient
+        origin = "https://" + portal.host
+        browser = await self.enterAsyncContext(client(
+            base_url=origin, transport=httpx.ASGITransport(app=portal)))
+        with patch.object(portal, "live", return_value=True), patch("marvin.server.portal.httpx.AsyncClient",
+                side_effect=lambda **kw: client(**kw, transport=httpx.MockTransport(upstream))):
+            self.assertEqual((await browser.get("/api/overview")).status_code, 403)
+            browser.cookies.set(COOKIE, "test")
+            self.assertEqual((await browser.post("/api/overview", headers={"Origin": origin}, json={})).status_code, 403)
+            overview = await browser.get("/api/overview")
+            self.assertEqual(overview.json(), {"cpu": 7, "services": {"wow": True}})
+            self.assertNotIn("content-encoding", overview.headers)
+            full = await browser.get("/api/status", headers={"Accept-Encoding": "br, gzip"})
+            self.assertEqual(full.json(), status)
+            self.assertEqual(full.headers["content-encoding"], "gzip")
+            self.assertLess(int(full.headers["content-length"]), len(full.content) // 5)
+            self.assertIn("Accept-Encoding", full.headers["vary"])
+            self.assertIn("no-store", full.headers["cache-control"])
+            html = await browser.get("/", headers={"Accept-Encoding": "GZIP"})
+            self.assertEqual(html.headers["content-encoding"], "gzip")
+            self.assertEqual(html.text, render(page, "127.0.0.1"))
+            for enc in ("identity", "gzip;q=0, br", "x-gzip-test"):
+                raw = await browser.get("/api/status", headers={"Accept-Encoding": enc})
+                self.assertNotIn("content-encoding", raw.headers)
+                self.assertEqual(raw.json(), status)
 
     async def test_network_opt_in(self):
         devices = self.app.gateway.devices
