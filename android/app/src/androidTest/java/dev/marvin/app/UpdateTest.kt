@@ -40,6 +40,7 @@ class UpdateTest : Instrumentation() {
         checkPetPacks(targetContext.assets)
         checkWidgets()
         checkPortal()
+        checkLinkRoutes()
         checkAlerts()
         checkControls()
         checkPersonalTools()
