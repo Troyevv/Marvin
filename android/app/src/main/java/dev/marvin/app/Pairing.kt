@@ -84,9 +84,6 @@ internal object Keys {
     }
 }
 
-internal class Refused : Exception()
-internal class LinkConflict : Exception()
-
 internal class Target(val host: String, val server: String, val pin: String) {
     init {
         val parts = host.substringBefore(':').split('.').map { it.toInt() }
@@ -120,31 +117,46 @@ internal class Target(val host: String, val server: String, val pin: String) {
         SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
     }
 
+    // Android can reuse a TLS connection when its verifier also stays the same.
+    // Scope it to the paired target and exact remote hostname.
+    private var remote: Pair<String, javax.net.ssl.HostnameVerifier>? = null
+
+    @Synchronized
+    private fun verifier(funnel: String): javax.net.ssl.HostnameVerifier {
+        remote?.takeIf { it.first == funnel }?.let { return it.second }
+        val verify = HttpsURLConnection.getDefaultHostnameVerifier()
+        return javax.net.ssl.HostnameVerifier { requested, session ->
+            requested == funnel && verify.verify(host.substringBefore(':'), session) &&
+                session.peerCertificates.first().encoded.digest().hex() == pin
+        }.also { remote = funnel to it }
+    }
+
     fun post(path: String, bytes: ByteArray, headers: Map<String, String> = emptyMap(),
-             funnel: String? = null): Pair<ByteArray, String?> {
+             funnel: String? = null, quickLocal: Boolean = false): Pair<ByteArray, String?> {
         require(funnel == null || path == "link" && validFunnel(funnel))
         val http = URL("https://${funnel ?: host}/v1/$path").openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+        var stage = LinkStage.CONNECT
         try {
             http.sslSocketFactory = tls
             if (funnel != null) {
                 // Raw TCP uses the public DNS name for SNI. Verify the original LAN IP SAN
                 // and pinned leaf before transmitting even a signed frame.
-                val verify = HttpsURLConnection.getDefaultHostnameVerifier()
-                http.hostnameVerifier = javax.net.ssl.HostnameVerifier { requested, session ->
-                    requested == funnel && verify.verify(host.substringBefore(':'), session) &&
-                        session.peerCertificates.first().encoded.digest().hex() == pin
-                }
+                http.hostnameVerifier = verifier(funnel)
             }
             http.instanceFollowRedirects = false
-            http.connectTimeout = 5000
-            http.readTimeout = 10000
+            http.connectTimeout = if (quickLocal) 1500 else 5000
+            http.readTimeout = if (quickLocal) 4000 else 10000
             http.requestMethod = "POST"
             http.doOutput = true
             http.setFixedLengthStreamingMode(bytes.size)
             http.setRequestProperty("Content-Type", "application/json")
             http.setRequestProperty("Accept-Encoding", "identity")
             for ((key, value) in headers) http.setRequestProperty(key, value)
-            http.outputStream.use { it.write(bytes) }
+            http.outputStream.use {
+                stage = LinkStage.SEND
+                it.write(bytes)
+            }
+            stage = LinkStage.RESPONSE
             val status = http.responseCode
             if (status == 403) throw Refused()
             if (status == 409 && path == "link") throw LinkConflict()
@@ -155,6 +167,9 @@ internal class Target(val host: String, val server: String, val pin: String) {
             val result = ByteArray(length)
             java.io.DataInputStream(http.inputStream).use { it.readFully(result) }
             return result to http.getHeaderField("X-Marvin-Link")
+        } catch (error: java.io.IOException) {
+            if (path != "link") throw error
+            throw LinkFailure(funnel != null, stage, error)
         } finally {
             http.disconnect()
         }

@@ -26,7 +26,7 @@ internal class Channel(private val context: Context) {
     private val device = field("device")
     private val instance = id()
     private val routeKey = "funnel.$device"
-    private var funnel: String? = null
+    @Volatile private var funnel: String? = null
     val away get() = funnel != null
     var portal: PortalAccess? = null
         private set
@@ -114,7 +114,8 @@ internal class Channel(private val context: Context) {
 
     private fun watchesTasks() = HomeAlerts.readsJobs(binding) || Widgets.readsTasks || watchingPet
 
-    private fun exchange(action: String, result: JSONObject? = null, changed: Boolean = false): JSONObject {
+    private fun exchange(action: String, result: JSONObject? = null, changed: Boolean = false,
+                         quickLocal: Boolean = false): JSONObject {
         val frame = obj("action" to action, "version" to 2, "server" to target.server, "device" to device,
             "instance" to instance, "sequence" to (if (action == "files") ++fileSequence else sequence), "nonce" to id())
         if (session.isNotEmpty()) frame.put("session", session)
@@ -150,7 +151,7 @@ internal class Channel(private val context: Context) {
         if (result != null) frame.put("result", result)
         val raw = frame.toString().toByteArray()
         val (body, mac) = target.post("link", raw, mapOf("X-Marvin-Proof" to Keys.sign(device, raw),
-            "X-Marvin-Link" to proof(raw), "X-Marvin-Device" to device), funnel)
+            "X-Marvin-Link" to proof(raw), "X-Marvin-Device" to device), funnel, quickLocal)
         require(mac != null && MessageDigest.isEqual(proof(body, raw).toByteArray(), mac.toByteArray()))
         val reply = JSONObject(String(body, Charsets.UTF_8))
         require(reply.getString("server") == target.server && reply.getString("device") == device)
@@ -270,19 +271,14 @@ internal class Channel(private val context: Context) {
         return exchange("files", data).getJSONObject("transfer")
     }
 
-    fun run(active: () -> Boolean, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState, String, Boolean, ExchangeTime) -> Unit) {
+    fun run(active: () -> Boolean, verified: () -> Unit, update: (List<Peer>, Boolean, JSONObject?, JSONObject?, ReaderState, String, Boolean, ExchangeTime) -> Unit) {
         val saved = prefs.getString(routeKey, null)?.takeIf(::validFunnel)
         val network = context.getSystemService(ConnectivityManager::class.java)
-        val cellular = network.getNetworkCapabilities(network.activeNetwork)
-            ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-        if (cellular) funnel = saved
-        // Only a new open may try the alternate route. No replay of polls, files or decisions.
-        val hello = try {
-            exchange("open")
-        } catch (error: java.io.IOException) {
-            if (saved == null || !active()) throw error
-            funnel = if (funnel == null) saved else null
-            exchange("open")
+        fun current() = network.getNetworkCapabilities(network.activeNetwork).linkNetwork()
+        var previous = current()
+        val hello = openLink(previous, saved, active) { route ->
+            funnel = route
+            exchange("open", quickLocal = route == null && saved != null)
         }
         check(hello.getBoolean("addressed"))
         val host = funnel ?: hello.optString("device_funnel").takeIf(::validFunnel)
@@ -299,7 +295,11 @@ internal class Channel(private val context: Context) {
         catalogue()
         val probe = exchange("check").getJSONObject("call")
         check(exchange("reply", respond(probe, true)).getBoolean("verified"))
+        if (active()) verified()
         while (active()) {
+            val now = current()
+            funnel = nextRoute(previous, now, funnel, host)
+            previous = now
             val files = supportsFiles && prefs.getBoolean(FILES, true)
             val reply = exchange("poll", if (files) obj("file_transfer" to 1) else null, catalogue())
             val confirmed = ExchangeTime()

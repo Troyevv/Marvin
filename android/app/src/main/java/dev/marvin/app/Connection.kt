@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +56,13 @@ class Boot : BroadcastReceiver() {
     }
 }
 
+internal fun NetworkCapabilities?.linkNetwork() = LinkNetwork(
+    local = this?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+        this?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true,
+    cellular = this?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true,
+    vpn = this?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+)
+
 class Connection : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -64,7 +72,17 @@ class Connection : Service() {
     // Only the existing worker opens a channel. Waking a retry never replaces an active session.
     private val wake = ArrayBlockingQueue<Unit>(1)
     private val network = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { wake.offer(Unit) }
+        private var lastNetwork: Network? = null
+        private var lastTransports: LinkNetwork? = null
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            // A VPN can keep its Network while switching its underlying transport.
+            val transports = caps.linkNetwork()
+            if (network != lastNetwork || transports != lastTransports) {
+                lastNetwork = network
+                lastTransports = transports
+                wake.offer(Unit)
+            }
+        }
     }
     private val clock = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = Widgets.changed(context)
@@ -116,7 +134,7 @@ class Connection : Service() {
                     val channel = Channel(this)
                     var transfers: Transfers? = null
                     try {
-                        channel.run(::active) { peers, files, offer, serverMetrics, briefing, inbox, supported, confirmed ->
+                        channel.run(::active, { publish(Live("Сервер ответил · загружаем устройства")) }) { peers, files, offer, serverMetrics, briefing, inbox, supported, confirmed ->
                             delay = 1L
                             conflicts = 0
                             if (files) {
@@ -153,11 +171,14 @@ class Connection : Service() {
                     val conflict = error is LinkConflict
                     conflicts = if (conflict) conflicts + 1 else 0
                     val settling = conflicts in 1..8
-                    val seconds = if (settling) 2L else delay
+                    val seconds = when {
+                        settling -> 2L
+                        Controls.visible -> delay.coerceAtMost(5L)
+                        else -> delay
+                    }
                     val reason = when {
                         conflict -> "Сервер завершает прошлое подключение"
-                        error is javax.net.ssl.SSLHandshakeException -> "Проверьте сертификат сервера"
-                        error is java.net.SocketTimeoutException -> "Сервер не ответил"
+                        error is LinkFailure -> error.reason()
                         else -> "Нет связи"
                     }
                     publish(Live("$reason · повтор через $seconds с"))
