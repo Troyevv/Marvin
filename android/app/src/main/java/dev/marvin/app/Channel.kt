@@ -39,6 +39,7 @@ internal class Channel(private val context: Context) {
     private val refreshRequest = java.util.concurrent.atomic.AtomicReference<Triple<String, Long, String>?>()
     private var supportsTasks = false
     private var approvals = false
+    private var agent = false
     private var measurements = false
     private var generation = 0L
     private var minute = -1L
@@ -125,6 +126,7 @@ internal class Channel(private val context: Context) {
         val login = if (action == "poll") portal?.pending?.get() else null
         if (login != null) frame.put("portal_request", login.id)
         if (action == "poll" && approvals) PhoneAccess.attach(context, frame)
+        if (action == "poll" && agent) AgentChat.attach(frame)
         if (action == "poll" && briefing.supported) {
             frame.put("briefing_reader", true)
             briefing.revision?.let { frame.put("known_briefing", it) }
@@ -288,6 +290,8 @@ internal class Channel(private val context: Context) {
         if (personal && host != null && hello.optInt("portal") == 1) portal = PortalAccess(host)
         briefing = ReaderState(supported = personal && hello.optInt("profile_briefing") == 1)
         supportsInbox = personal && hello.optInt("profile_inbox") == 1
+        agent = personal && field("kind") == "phone" && hello.optInt("agent_chat") == 1
+        if (!agent) AgentChat.clear(context, detached = true)
         approvals = personal && prefs.getString("kind",null) == "phone" && hello.optInt("phone_access") == 1
         supportsTasks = personal && hello.optInt("profile_tasks") == 1
         measurements = hello.optInt("measurements") == 1
@@ -314,6 +318,7 @@ internal class Channel(private val context: Context) {
                     supportsInbox = false
                 }
             }
+            if (agent) AgentChat.receive(context, reply.optJSONObject("agent_chat")?.takeIf { binding.isNotEmpty() })
             HomeAlerts.bind(context, binding)
             Controls.bind(context, binding)
             val call = reply.optJSONObject("call")

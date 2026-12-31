@@ -35,7 +35,8 @@ class DisplayLab : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.safeDrawingPadding()) {
                         val resident = Residents.resolve(intent.getStringExtra("resident"))
-                        if (intent.getBooleanExtra("widgets", false)) WidgetLab(amber, resident)
+                        if (intent.hasExtra("agent")) AgentLab(amber, intent.getStringExtra("agent").orEmpty())
+                        else if (intent.getBooleanExtra("widgets", false)) WidgetLab(amber, resident)
                         else CompositionLocalProvider(LocalPet provides resident) {
                             TelevisionHome(amber, state) { Text("Проверка настроек") }
                         }

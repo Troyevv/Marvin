@@ -27,6 +27,8 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/marvin-server
+RuntimeDirectory=marvin-portal-members
+RuntimeDirectoryMode=0755
 
 [Install]
 WantedBy=multi-user.target

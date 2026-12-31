@@ -8,7 +8,7 @@ import unicodedata
 from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .config import Model
 from .metadata import DeviceID, Digest, Label
@@ -97,6 +97,43 @@ class TaskLine(Model):
     total: int | None = Field(default=None, ge=1, le=2**63 - 1)
 
 
+class AgentRequest(Model):
+    """Only a view or one explicit action. Link supplies identity and assignment."""
+    action: Literal["sync", "list", "read", "send", "cancel", "approve", "deny"]
+    scope: Digest | None = None
+    known: Digest | None = None
+    thread: DeviceID | None = None
+    id: DeviceID | None = None
+    request: DeviceID | None = None
+    text: str | None = Field(default=None, min_length=1, max_length=6000)
+    model: str | None = Field(default=None, min_length=1, max_length=160)
+    ticket: Digest | None = None
+
+    @model_validator(mode="after")
+    def exact(self):
+        expected = {"action", "scope"}
+        if self.action == "sync" and self.scope is None:
+            expected.remove("scope")
+        if self.action not in ("list", "sync"):
+            expected.add("thread")
+        if self.action in ("sync", "list", "read"):
+            if self.known and self.scope:
+                expected.add("known")
+        else:
+            expected.add("request")
+            if self.action == "send":
+                expected.update(("text", "model"))
+                if not self.text or not self.text.strip() or len(self.text.encode("utf-16-le")) > 12000:
+                    raise ValueError("invalid_message")
+            else:
+                expected.add("id")
+                if self.action != "cancel":
+                    expected.add("ticket")
+        if set(self.model_dump(exclude_none=True)) != expected:
+            raise ValueError("invalid_action")
+        return self
+
+
 class Frame(Model):
     version: Literal[1, 2] = 2
     server: DeviceID
@@ -111,6 +148,7 @@ class Frame(Model):
     portal_request: DeviceID | None = None
     phone_point: str | None = Field(default=None, pattern=r"^04[a-f0-9]{128}$")
     phone_decision: Decision | None = None
+    agent: AgentRequest | None = None
     pc_review: dict | None = None
     task_reader: bool | None = None
     task_source: bool | None = None

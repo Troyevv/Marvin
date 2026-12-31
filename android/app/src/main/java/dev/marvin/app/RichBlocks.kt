@@ -170,7 +170,8 @@ internal fun BriefText(text: String) {
 }
 
 @Composable
-internal fun RichBlocks(response: JSONObject, summary: String, title: String) {
+internal fun RichBlocks(response: JSONObject, summary: String, title: String,
+                        chart: @Composable (JSONObject) -> Unit = { RichChart(it) }) {
     if (response.optInt("version") != 1) return
     val blocks = response.optJSONArray("blocks") ?: return
     val c = MaterialTheme.colorScheme
@@ -187,7 +188,7 @@ internal fun RichBlocks(response: JSONObject, summary: String, title: String) {
                 val rows = b.getJSONArray("rows")
                 DataTable(b.getJSONArray("columns").strings(), List(rows.length()) { rows.getJSONArray(it).strings() })
             }
-            "chart" -> RichChart(b)
+            "chart" -> chart(b)
             "progress" -> Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(b.getString("label"), Modifier.weight(1f))

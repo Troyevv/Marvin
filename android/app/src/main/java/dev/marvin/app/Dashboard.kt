@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 internal val brand = FontFamily(Font(R.font.manrope, weight = FontWeight.Bold,
     variationSettings = FontVariation.Settings(FontVariation.weight(680))))
 internal val mint = Color(0xff9ae5ac)
+private val LocalAgentEntry = staticCompositionLocalOf<(() -> Unit)?> { null }
 private val tabs = listOf("Обзор" to R.drawable.ic_house, "Модули" to R.drawable.ic_stack,
     "Задачи" to R.drawable.ic_check_square, "Ответы" to R.drawable.ic_replies, "Настройки" to R.drawable.ic_gear_six)
 
@@ -163,6 +164,13 @@ internal fun Banner(amber: Boolean, state: Live, profile: String, alerts: () -> 
                 Text("Брифинг Dot")
                 Icon(painterResource(R.drawable.ic_caret_right), null, Modifier.padding(start = 4.dp).size(16.dp))
             }
+            LocalAgentEntry.current?.let { openChat ->
+                val agent by AgentChat.state.collectAsState()
+                if (agent.available && state.online && agent.scope.isNotEmpty()) {
+                    Spacer(Modifier.height(9.dp))
+                    AgentEntry(amber, agent, openChat)
+                }
+            }
         }
         if (!scene) Spacer(Modifier.align(Alignment.TopEnd).padding(top = 65.dp).width(width * .36f).height(109.dp)
             .semantics { contentDescription = "Dot" }
@@ -187,8 +195,26 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
     var alerts by rememberSaveable { mutableStateOf(false) }
     var serverRequest by remember { mutableStateOf(false) }
     var review by remember { mutableStateOf<String?>(null) }
+    val phone = prefs.getString("kind", null) == "phone"
+    var chatting by rememberSaveable { mutableStateOf(false) }
+    val openChat: (() -> Unit)? = if (!phone) null else ({
+        AgentChat.open()
+        chatting = true
+    })
     LaunchedEffect(destination) {
+        if (destination?.startsWith(OPEN_AGENT) == true) {
+            if (phone) {
+                apps = false
+                reading = false
+                alerts = false
+                page = 0
+                AgentChat.open(destination.removePrefix(OPEN_AGENT))
+                chatting = true
+            }
+            opened()
+        }
         if (destination?.startsWith(OPEN_APPROVAL) == true) {
+            chatting = false
             review = destination.removePrefix(OPEN_APPROVAL)
             apps = false
             reading = false
@@ -197,6 +223,7 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
             opened()
         }
         if (destination in setOf(OPEN_ALERTS, OPEN_REPLIES, WIDGET_HOME, WIDGET_SERVER, WIDGET_BRIEF, WIDGET_TASKS)) {
+            chatting = false
             serverRequest = destination == WIDGET_SERVER
             alerts = destination == OPEN_ALERTS
             apps = false
@@ -216,6 +243,16 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
     val preview = commands.pending?.takeIf { it.plan.tool in personalTools }
     key(preview ?: generation) { ControlDialogs(state.inboxKey, control, amber) { control = false } }
     if (alerts) AlertPanel(state, generation) { alerts = false }
+    if (phone && chatting) {
+        val agent by AgentChat.state.collectAsState()
+        DisposableEffect(Unit) {
+            onDispose {
+                if ((context as? android.app.Activity)?.isChangingConfigurations != true) AgentChat.close()
+            }
+        }
+        AgentScreen(amber, if (state.online) agent else AgentState()) { chatting = false }
+        return
+    }
     BackHandler(enabled = page != 0 || reading) {
         if (reading) reading = false else if (apps) apps = false else page = 0
     }
@@ -237,9 +274,11 @@ internal fun Dashboard(amber: Boolean, state: Live, generation: Int, destination
                 } else Crossfade(page, label = "navigation") { tab ->
                     holder.SaveableStateProvider(tab) {
                         if (tab == 0) {
-                            DevicesHome(amber, state, profile, if (wide) leftWidth else null,
-                                serverRequest, { serverRequest = false },
-                                { alerts = true }, { reading = true }, { page = 4 }) { selectedPc = it; page = 2 }
+                            CompositionLocalProvider(LocalAgentEntry provides openChat) {
+                                DevicesHome(amber, state, profile, if (wide) leftWidth else null,
+                                    serverRequest, { serverRequest = false },
+                                    { alerts = true }, { reading = true }, { page = 4 }) { selectedPc = it; page = 2 }
+                            }
                         } else if (tab == 3) key(state.inboxKey) {
                             ReplyScreen(state, inbox, amber, wide)
                         } else Column(Modifier.widthIn(max = 820.dp).fillMaxSize().verticalScroll(rememberScrollState())) {
