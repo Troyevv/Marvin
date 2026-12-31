@@ -16,7 +16,10 @@ function delivery(jobs) {
   // The queue already revisits pending entries, verifies the owner and TTL,
   // and drops them on decision. Never interrupt verification of a handoff.
   const gate = '    if(entry.controller||now()<entry.next)return';
-  const result = once(jobs, gate, gate + '\n    if(!entry.attempts&&lab.phoneChatOnline?.())return');
+  const paused = once(jobs, gate, gate + '\n    if(!entry.verifyOnly&&lab.phoneChatOnline?.())return');
+  // A native answer before any attempt has no legacy receipt to record.
+  const remove = '    mobile.delete(j.id)\n    entry.controller?.abort()';
+  const result = once(paused, remove, remove + '\n    if(!entry.attempts)return');
   // Newer v27 queues defer signed decisions if another job is running.
   const hidden = 'if(approvedQueue.has(j.id))delete row.approval;';
   const queued = "if(approvedQueue.has(j.id)){delete row.approval;if(peer?.startsWith('member-')&&owner(peer))row.status='queued';}";

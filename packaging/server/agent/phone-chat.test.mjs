@@ -267,13 +267,19 @@ export function dispatch(lab,deliver){
     const phone=lab?.phone?.()
     if(lab?.phoneChatOnline?.())return
     if(!phone)return
-    const entry={attempts:0,next:0},now=()=>0;
+    const entry={attempts:0,next:0,verifyOnly:false},now=()=>0;
+    function drop(j,mobile){
+    mobile.delete(j.id)
+    entry.controller?.abort()
+    j.unconfirmed=true;
+    }
     const tick=()=>{
     if(entry.controller||now()<entry.next)return
-    deliver(phone,entry.attempts++ ? 'verify' : 'notify');
+    entry.attempts++;
+    entry.verifyOnly=deliver(phone,entry.verifyOnly ? 'verify' : 'notify');
     };
     tick();
-    return tick;
+    return {tick,drop};
 }`;
 
 test('old chat upgrades retain the first pending delivery across disconnect', async () => {
@@ -290,8 +296,16 @@ test('old chat upgrades retain the first pending delivery across disconnect', as
     Date.now = () => now;
     const sync = () => chat({...main, action: 'sync'});
     await sync();
-    const tick = dispatch(lab, (p, action) => sent.push([p.device_id, action]));
-    assert.equal(typeof tick, 'function');
+    const early = dispatch(lab, () => assert.fail('unexpected delivery'));
+    const job = {id: 'early'};
+    const mobile = new Map([[job.id, {}]]);
+    early.drop(job, mobile);
+    assert.equal(mobile.size, 0);
+    assert.equal(job.unconfirmed, undefined);
+    const {tick} = dispatch(lab, (p, action) => {
+      sent.push([p.device_id, action]);
+      return sent.length > 1; // First preflight offline, then uncertain handoff.
+    });
     now += 50000;
     await sync();
     now += 59999;
@@ -300,10 +314,16 @@ test('old chat upgrades retain the first pending delivery across disconnect', as
     now++;
     tick();
     assert.deepEqual(sent, [[main.device, 'notify']]);
+    // No new handoff if the native link returns after an offline preflight.
+    await sync();
+    tick();
+    assert.equal(sent.length, 1);
+    now += 60000;
+    tick();
     // A status check after an uncertain handoff must not be suppressed.
     await sync();
     tick();
-    assert.deepEqual(sent, [[main.device, 'notify'], [main.device, 'verify']]);
+    assert.deepEqual(sent, [[main.device, 'notify'], [main.device, 'notify'], [main.device, 'verify']]);
   } finally {
     Date.now = original;
   }
