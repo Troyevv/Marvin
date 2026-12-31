@@ -149,7 +149,7 @@ def update(network, device, progress):
         from common import STATE, atomic, read, run, save
         from releases import metadata
         info = metadata(ROOT, ROOT / "marvin.pgp", complete=False)
-        check(info["version"] == "0.1.12" and info["digest"] == plan["digest"])
+        check(info["version"] == "0.1.13" and info["digest"] == plan["digest"])
         progress.step("installed")
         record = read("installed")
         check(record["digest"] == ORIGINAL and record["version"] == "0.1.3"
@@ -169,6 +169,8 @@ def update(network, device, progress):
         files += [STATE / "admin-update", BASE / "admin-update-014.json"]
         check(all(not p.is_symlink() and (not p.exists() or p.stat().st_uid == 0) for p in files))
         before = {p: (p.read_bytes(), stat.S_IMODE(p.stat().st_mode)) if p.exists() else None for p in files}
+        previous_units = core.unit_pair()
+        candidate_units = [(tree / name).read_bytes() for name in (core.SERVER, core.TUNNEL)]
         updated = admin.upgrade(record, info, staged=tree, progress=progress)
         granted = False
         try:
@@ -225,8 +227,7 @@ with closing(sql.connect("file:/var/lib/marvin-server/state/core.sqlite?mode=ro"
                     policy("revoke", "server_admin")
             core.ctl("stop", core.TUNNEL)
             core.ctl("stop", core.SERVER)
-            units = core.unit_pair()
-            core.publish(BASE / ORIGINAL, BASE / ".next", False, units, units)
+            core.publish(BASE / ORIGINAL, BASE / ".next", False, candidate_units, previous_units)
             for path, data in before.items():
                 if data:
                     atomic(path, *data)

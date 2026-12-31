@@ -41,6 +41,7 @@ class UpdateTest : Instrumentation() {
         checkWidgets()
         checkPortal()
         checkLinkRoutes()
+        checkAgentChat(targetContext)
         checkAlerts()
         checkControls()
         checkPersonalTools()

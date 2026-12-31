@@ -309,6 +309,7 @@ class Handler:
             session = hello["session"]
             self.assertEqual(hello["device_funnel"], host)
             self.assertEqual(hello["portal"], 1)
+            self.assertEqual(hello.get("agent_chat"), 1 if kind == "phone" else None)
             self.assertEqual((await post("close", first, session)).status_code, 200)
             metadata_headers = headers
             frame = Frame(server=devices.server, device=device, action="open", sequence=0, instance=str(uuid4()))
@@ -342,7 +343,18 @@ class Handler:
             probe = await exchange("check", 1, tools=tools, revision=rev)
             await exchange("reply", 2, result={"request_id": probe["call"]["request_id"], "ok": True})
             request = str(uuid4())
-            login = (await exchange("poll", 3, revision=rev, portal_request=request))["portal_ticket"]
+            with patch("marvin.server.agent_chat.exchange", return_value=dict(
+                    version=1, owner=False, notices=[])) as bridge:
+                packet = await exchange("poll", 3, revision=rev, portal_request=request, agent={"action": "sync"})
+                login = packet["portal_ticket"]
+                if kind == "phone":
+                    bridge.assert_awaited_once()
+                    self.assertEqual(bridge.await_args.args[0]["device"], device)
+                    self.assertEqual(bridge.await_args.args[0]["profile"], group)
+                    self.assertEqual(packet["agent_chat"]["scope"], bridge.await_args.args[0]["assignment"])
+                else:
+                    bridge.assert_not_awaited()
+                    self.assertIsNone(packet.get("agent_chat"))
             self.assertEqual(login["request"], request)
             token = {"ticket": login["ticket"]}
             self.assertEqual((await browser.post("/enter", json=token)).status_code, 403)

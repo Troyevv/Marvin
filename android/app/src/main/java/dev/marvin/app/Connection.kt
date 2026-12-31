@@ -150,6 +150,7 @@ class Connection : Service() {
                         }
                     } finally {
                         PhoneAccess.clear(this)
+                        AgentChat.clear(this)
                         Controls.bind(this, "")
                         HomeAlerts.bind(this, "")
                         transfers?.close()

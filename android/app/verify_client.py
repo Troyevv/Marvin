@@ -42,6 +42,47 @@ def landscape(height):
 
 
 class AdaptiveDisplay(unittest.TestCase):
+    def test_agent_views(self):
+        def capture(name):
+            Path("agent-" + name + ".png").write_bytes(subprocess.check_output(
+                ["adb", "-s", "emulator-5582", "exec-out", "screencap", "-p"], timeout=20))
+
+        def scene(name, *expected):
+            adb("shell", "am", "start", "-S", "-W", "-n", APP + "/dev.marvin.app.DisplayLab",
+                "--es", "agent", name, "--ez", "amber", "true" if name in ("done", "waiting") else "false")
+            for title in expected:
+                find("text", title, package=APP)
+            if name != "waiting":
+                capture(name)
+
+        def reveal_bottom():
+            # Keep the swipe entirely inside the message list, above the pinned composer.
+            adb("shell", "input", "swipe", "540", "1740", "540", "680", "400")
+            time.sleep(.6)
+
+        try:
+            scene("history", "Чаты с Марвином", "Марвин ответил")
+            scene("new", "Чем помочь?")
+            tap(find("text", "Авто", package=APP, exact=True))
+            find("text", "Резервная модель", package=APP)
+            find("text", "Недоступна", package=APP)
+            capture("models")
+            scene("running", "Готовлю сводку", "Свернуть чат", "Остановить проверку")
+            scene("done", "Загрузка процессора")
+            tap(find("text", "Выполнено 2 этапа", package=APP))
+            find("text", "Проверил доступность", package=APP)
+            reveal_bottom()
+            tap(find("text", "Все значения", package=APP))
+            reveal_bottom()
+            find("text", "Скрыть значения", package=APP)
+            find("text", "09:12", package=APP)
+            capture("values")
+            scene("waiting", "Нужно решение", "Разрешить один раз", "Отклонить")
+            scene("failed", "Служба не ответила")
+            scene("offline", "Нет связи с сервером")
+        finally:
+            adb("shell", "am", "force-stop", APP)
+
     def widget_report(self, predicate):
         # View.post reads actual RemoteViews labels. adb uiautomator dump waits for an idle
         # accessibility tree which cannot be assumed while the launcher's clock ticks.

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'android/**'
+      - 'packaging/server/agent/**'
       - 'src/marvin/ui/pets/assets/**'
       - '.github/workflows/android-lab.yml'
 permissions:
@@ -19,6 +20,8 @@ jobs:
         with:
           version: '0.13.9'
           enable-cache: false
+      - name: Check phone chat privacy and single-use decisions
+        run: node --test packaging/server/agent/phone-chat.test.mjs
       - name: Install checked Gradle distribution and lab dependencies
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
@@ -87,6 +90,7 @@ jobs:
         with:
           name: android-screens
           path: |
+            agent-*.png
             qr-marvin.png
             qr-covas.png
             qr-invite.png

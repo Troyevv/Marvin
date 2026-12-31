@@ -15,7 +15,7 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 
 from marvin.core.event_schema import BRIEFING, EVENTS, SIGNIFICANT_NAME
-from . import briefing_tools, personal_findings, phone_review
+from . import agent_chat, briefing_tools, personal_findings, phone_review
 from marvin.core.phone_access import Tickets
 from .watch import Watch
 from .file_relay import Relay
@@ -359,6 +359,8 @@ class Devices:
             response["server_briefing"] = self.watch.briefings.taken(family.group(row)["profile_id"])
             response["profile_tasks"] = 1
             response["phone_access"] = 1
+            if isinstance(row, enrollment.Paired) and row.kind == "phone":
+                response["agent_chat"] = 1
             if getattr(row, "kind", None) in ("phone", "tablet"):
                 response["profile_inbox"] = 1
         if frame.action == "check":
@@ -404,7 +406,13 @@ class Devices:
             live.receiver = asyncio.get_running_loop().create_future()
             live.poll_open.set()
             try:
-                response["call"] = await asyncio.wait_for(live.receiver, 3)
+                delay = 3
+                if live.active and frame.agent and getattr(row, "kind", None) == "phone":
+                    if frame.agent.request:
+                        delay = 0.05
+                    elif frame.agent.action == "read":
+                        delay = 1.25
+                response["call"] = await asyncio.wait_for(live.receiver, delay)
                 self.app.core.registry.check("server_read")
             except TimeoutError:
                 pass
@@ -428,6 +436,12 @@ class Devices:
             return response
         if self.sessions.get(frame.device) is not live or not self.valid(row):
             raise PermissionError
+        if live.active and frame.action == "poll" and frame.agent:
+            self.app.core.registry.check("server_read")
+            response["agent_chat"] = await agent_chat.poll(self.store, row, frame.agent)
+            if self.sessions.get(frame.device) is not live or not self.valid(row):
+                raise PermissionError
+            self.app.core.registry.check("server_read")
         family = self.store.run(household.read)
         response["devices"] = self.roster(family)
         if live.active and frame.action == "poll" and getattr(row, "kind", None) in ("phone", "tablet"):
@@ -581,6 +595,9 @@ class Devices:
             return Response(status_code=409)
         link = self.private_link
         if private_host and link and isinstance(row, enrollment.Paired):
+            if not remote and frame.action in ("open", "poll"):
+                profile = self.store.run(household.read).group(row)["profile_id"]
+                agent_chat.mark_presence(self.sessions[frame.device], row, profile, scope["client"][0])
             if frame.action == "open":
                 if not remote:
                     result["device_funnel"] = link.funnel

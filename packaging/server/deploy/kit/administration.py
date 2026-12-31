@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 import connections
 import install as core
 import private_https as tls
-from common import (administration, approved, managed, read, require, run, save, verify_managed)
+from common import (administration, approved, atomic, managed, read, require, run, save, verify_managed)
 from marvin.server.n8n.owner import derive
 
 OWNER = "https://admin.marvin.localhost:18445"
@@ -82,7 +82,7 @@ def shell_slots(previous, release):
 
 
 def upgrade(record, info, *, staged=None, progress=None):
-    """Same schema and units only. Keep the profile, pairing and tunnel enablement."""
+    """Keep the profile, pairing and tunnel. Only the presence directory may be added."""
     import lifecycle
     checkpoint = progress.step if progress else lambda stage: None
     if record["digest"] == info["digest"]:
@@ -93,10 +93,17 @@ def upgrade(record, info, *, staged=None, progress=None):
         core.validate(tree)
         require((tree / "REVISION").read_text().strip() == info["revision"], "Неверная ревизия")
         release = core.stage(tree, info["digest"])
-    units = core.unit_pair()
-    require(units == [(release / name).read_bytes() for name in (core.SERVER, core.TUNNEL)],
-            "Для изменения unit-файлов нужен мастер полного обновления")
     previous = core.BASE / record["digest"]
+    names = (core.SERVER, core.TUNNEL)
+    units = core.unit_pair()
+    candidate = [(release / name).read_bytes() for name in names]
+    if candidate != units:
+        marker = b"ReadWritePaths=/var/lib/marvin-server\n"
+        added = b"RuntimeDirectory=marvin-portal-members\nRuntimeDirectoryMode=0755\n"
+        require(units == [(previous / name).read_bytes() for name in names]
+                and units[0].count(marker) == 1 and b"RuntimeDirectory" not in units[0]
+                and candidate == [units[0].replace(marker, marker + added), units[1]],
+                "Для изменения unit-файлов нужен мастер полного обновления")
     pending = core.BASE / ".next"
     require(not os.path.lexists(pending), "Проверьте незавершённое обновление")
     credentials = running_tunnel()
@@ -110,7 +117,9 @@ def upgrade(record, info, *, staged=None, progress=None):
         checkpoint("backup")
         lifecycle.backup()
         checkpoint("publish")
-        core.publish(release, pending, False, units, units)
+        core.publish(release, pending, False, units, candidate)
+        if units != candidate:
+            core.ctl("daemon-reload")
         shell_slots(previous, release)
         checkpoint("start_core")
         core.ctl("start", core.SERVER)
@@ -133,10 +142,21 @@ def upgrade(record, info, *, staged=None, progress=None):
             progress.fail(exc)
         if os.readlink(core.CURRENT) == release.name:
             core.ctl("stop", core.SERVER)
-            core.publish(previous, pending, False, units, units)
+            core.publish(previous, pending, False, candidate, units)
+            if units != candidate:
+                core.ctl("daemon-reload")
             if read("admin-local") and (core.UNITS / "marvin-shell.socket").read_bytes() == (
                     release / "admin" / "marvin-shell.socket").read_bytes():
                 shell_slots(release, previous)
+        elif units != candidate and pending.is_symlink() and os.readlink(pending) == release.name:
+            # publish may have replaced the service just before the final current rename failed.
+            current_units = core.unit_pair()
+            require(os.readlink(core.CURRENT) == previous.name and current_units in (units, candidate),
+                    "Службы изменились во время обновления")
+            if current_units == candidate:
+                atomic(core.UNITS / core.SERVER, units[0], 0o644)
+                core.ctl("daemon-reload")
+            pending.unlink()
         core.ctl("start", core.SERVER)
         resume_tunnel(credentials)
         if restart_review:
