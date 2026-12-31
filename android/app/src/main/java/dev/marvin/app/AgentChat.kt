@@ -31,7 +31,9 @@ internal object AgentChat {
     private var known = ""
     private var currentScope = ""
     private var resumeThread = ""
-    private var lostReceipt = false
+    private var lastRole: Boolean? = null
+    private var unreadBeforeDisconnect = emptySet<String>()
+    private var interruption = ""
     private val notices = AgentNotices()
 
     @Synchronized fun open(thread: String = "") {
@@ -129,11 +131,17 @@ internal object AgentChat {
     }
 
     @Synchronized fun clear(context: Context, detached: Boolean = false) {
-        lostReceipt = !detached && (lostReceipt || sent?.has("request") == true || pending != null)
+        if (sent?.optString("action") == "send" && sent?.optString("thread") == draft) draft = ""
+        if (state.value.scope == currentScope) unreadBeforeDisconnect = state.value.unread
+        if (sent?.has("request") == true) interruption = "Связь прервалась. Проверьте историю перед повтором."
+        if (pending != null) interruption = "Связь прервалась. Запрос не отправлен."
         pending = null
         sent = null
         known = ""
         if (detached) {
+            interruption = ""
+            lastRole = null
+            unreadBeforeDisconnect = emptySet()
             currentScope = ""
             resumeThread = ""
             draft = ""
@@ -152,12 +160,15 @@ internal object AgentChat {
         currentScope = scope
         val s = state.value.let {
             if (it.scope.isEmpty()) it.copy(available = true, scope = scope, thread = resumeThread,
+                unread = unreadBeforeDisconnect,
                 loading = opened && (resumeThread.isEmpty() || resumeThread != draft)) else it
         }
         val mutation = query.has("request")
         if (data.has("error")) {
             known = ""
-            val reason = when (data.optString("error")) {
+            val beforeSend = pending != null
+            if (beforeSend) interruption = "Запрос не отправлен. Проверьте соединение."
+            val reason = if (beforeSend) interruption else when (data.optString("error")) {
                 "forbidden" -> "Нет доступа к этому чату."
                 "stale" -> "Запрос изменился или истёк. Обновите чат."
                 "busy" -> "Марвин занят. Попробуйте ещё раз."
@@ -168,9 +179,14 @@ internal object AgentChat {
             val offline = data.optString("error") == "unavailable"
             val retain = data.optString("error") in setOf("busy", "invalid")
             pending = null
+            if (data.optString("error") == "forbidden") {
+                unreadBeforeDisconnect = emptySet()
+                notices.reset(context)
+            }
             state.value = if (retain) s.copy(busy = false, loading = false, error = reason)
             else s.copy(online = !offline, busy = false, loading = false, error = reason,
-                jobs = emptyList(), threads = emptyList(), owner = false, decisions = emptySet())
+                jobs = emptyList(), threads = emptyList(), owner = false, decisions = emptySet(),
+                unread = if (data.optString("error") == "forbidden") emptySet() else s.unread)
             if (mutation && data.optString("error") == "unknown") draft = ""
             return
         }
@@ -182,8 +198,11 @@ internal object AgentChat {
             return
         }
         val owner = data.optBoolean("owner")
-        val changed = s.online && owner != s.owner
+        val changed = lastRole != null && owner != lastRole
+        lastRole = owner
         if (changed) {
+            unreadBeforeDisconnect = emptySet()
+            interruption = ""
             pending = null
             draft = ""
             resumeThread = ""
@@ -199,11 +218,11 @@ internal object AgentChat {
             (opened && (base.thread.isEmpty() || base.thread == draft) && query.optString("action") == "list"))
             data.optString("known") else ""
         val problem = when {
-            lostReceipt -> "Связь прервалась. Проверьте историю перед повтором."
+            interruption.isNotEmpty() -> interruption
             mutation || !base.online -> ""
             else -> base.error
         }
-        lostReceipt = false
+        interruption = ""
         state.value = base.copy(online = true, owner = owner, unread = unseen, error = problem,
             decisions = rows.filter { it.optString("type") == "approval" }.map { it.getString("thread") }.toSet(),
             loading = base.loading && !showThread && !(base.thread.isEmpty() && data.has("threads")),
