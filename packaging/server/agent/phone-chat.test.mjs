@@ -4,7 +4,7 @@ import {EventEmitter} from 'node:events';
 import test from 'node:test';
 import {acceptPhoneRequest, createPhoneChat, phoneJobAllowed} from './phone-chat.mjs';
 import {richResponse} from './phone-rich.mjs';
-import {transform} from './integrate.mjs';
+import {transform, upgrade, withChatContext} from './integrate.mjs';
 
 const hash = s => createHash('sha256').update(s).digest('hex');
 const phone = () => ({version: 1, device: randomUUID(), profile: randomUUID(), since: 0, assignment: hash(randomUUID())});
@@ -248,4 +248,82 @@ test('staging refuses unknown portal revisions and duplicate entry points', () =
   assert.throws(() => transform(start + start, ''));
   assert.throws(() => transform(start, ''));
   assert.throws(() => transform("import './phone-chat.mjs';", ''), /already/);
+});
+
+// Compile only these synthetic source fragments. Exercise the actual edits
+// the operator stages, including the upgrade from the first phone release.
+const loadFixture = source => import('data:text/javascript,' + encodeURIComponent(source));
+const assistantFixture = `
+export function options(state,tools){
+  return {...(state.project?{num_ctx:state.projectContext}:{}),num_predict:800};
+}
+export async function check(response,path='chat'){
+  const fail=(code,text)=>Error(text);
+  if(!response.ok){await response.body?.cancel();throw fail(502,'Ollama не смогла выполнить запрос. Попробуйте другую модель.')}
+  return response;
+}`;
+const previousJobs = `import {phoneJobAllowed} from './phone-chat.mjs';
+export function dispatch(lab,deliver){
+    const phone=lab?.phone?.()
+    if(lab?.phoneChatOnline?.())return
+    if(!phone)return
+    const entry={attempts:0,next:0},now=()=>0;
+    const tick=()=>{
+    if(entry.controller||now()<entry.next)return
+    deliver(phone,entry.attempts++ ? 'verify' : 'notify');
+    };
+    tick();
+    return tick;
+}`;
+
+test('old chat upgrades retain the first pending delivery across disconnect', async () => {
+  const staged = upgrade(previousJobs, assistantFixture);
+  assert.throws(() => upgrade(staged.jobs, staged.assistant));
+  assert.throws(() => upgrade(previousJobs.repeat(2), assistantFixture));
+  assert.throws(() => upgrade(previousJobs, 'unexpected source'));
+  const {dispatch} = await loadFixture(staged.jobs.slice(staged.jobs.indexOf('\n')));
+  const {main, chat, lab} = fixture();
+  const sent = [];
+  let now = 70000;
+  const original = Date.now;
+  try {
+    Date.now = () => now;
+    const sync = () => chat({...main, action: 'sync'});
+    await sync();
+    const tick = dispatch(lab, (p, action) => sent.push([p.device_id, action]));
+    assert.equal(typeof tick, 'function');
+    now += 50000;
+    await sync();
+    now += 59999;
+    tick();
+    assert.deepEqual(sent, []);
+    now++;
+    tick();
+    assert.deepEqual(sent, [[main.device, 'notify']]);
+    // A status check after an uncertain handoff must not be suppressed.
+    await sync();
+    tick();
+    assert.deepEqual(sent, [[main.device, 'notify'], [main.device, 'verify']]);
+  } finally {
+    Date.now = original;
+  }
+});
+
+test('tool turns have room for the v27 catalogue, other budgets survive', async () => {
+  const {options, check} = await loadFixture(withChatContext(assistantFixture));
+  const catalogue = Array(38).fill({});
+  assert.deepEqual(options({}, catalogue), {num_ctx: 16384, num_predict: 800});
+  assert.deepEqual(options({}, []), {num_predict: 800});
+  for (const projectContext of [4096, 8192]) {
+    assert.equal(options({project:true, projectContext}, catalogue).num_ctx, projectContext);
+  }
+  const context = 'request (8571 tokens) exceeds the available context size (8192 tokens)';
+  const response = (status, error) => Response.json({error}, {status});
+  await assert.rejects(check(response(400, context)), /контекст модели/);
+  await assert.rejects(check(response(400, 'other')), /Ollama/);
+  await assert.rejects(check(new Response('bad body', {status: 400})), /Ollama/);
+  await assert.rejects(check(response(400, context), 'show'), /Ollama/);
+  await assert.rejects(check(response(500, context)), /Ollama/);
+  const stream = new Response('stream');
+  assert.equal(await (await check(stream)).text(), 'stream');
 });
