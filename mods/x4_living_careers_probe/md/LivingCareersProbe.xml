@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mdscript name="LivingCareersProbe" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+  <!-- Opt-in, disposable save only. No job ship may be loaned, moved, ordered or destroyed. -->
+  <cues>
+    <cue name="LoanTrial" namespace="this">
+      <delay exact="10s"/>
+      <actions>
+        <set_value name="$Origin" exact="@player.controlled"/>
+        <set_value name="$Representative" exact="@md.$FactionData.{faction.argon}.$Representative"/>
+        <do_if value="@$Origin.isplayerowned and @$Origin.isclass.ship and not $Origin.dock
+          and not $Origin.commander and @$Representative.exists and not @md.LivingCareers.Service.$Active">
+          <signal_cue_instantly cue="md.LivingCareers.Toggle" param="$Representative"/>
+          <do_if value="@md.LivingCareers.Service.$Active and @md.LivingCareers.Service.$Employer == faction.argon">
+            <set_value name="$TestContract" exact="md.LivingCareers.Service.$Contract"/>
+            <signal_cue cue="Issue"/>
+          </do_if>
+        </do_if>
+        <debug_text text="'LC110 origin=%1 active=%2'.[@$Origin.idcode, @md.LivingCareers.Service.$Active]"/>
+      </actions>
+      <cues>
+        <cue name="Issue">
+          <conditions><event_cue_signalled/></conditions>
+          <delay exact="15s"/>
+          <actions>
+            <set_value name="$Lead" exact="@md.LivingCareers.Service.$Commander"/>
+            <do_if value="@$Lead.isoperational and $Lead.trueowner == faction.argon and player.controlled == $Origin">
+              <create_ship name="$Loan" macro="ship_arg_s_fighter_04_a_macro" sector="$Origin.sector">
+                <owner exact="faction.argon"/>
+                <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>
+                <loadout><level exact="0.8"/></loadout>
+                <safepos object="$Origin" exact="2km"/>
+              </create_ship>
+              <set_value name="$Pilot" exact="@$Loan.assignedpilot"/>
+              <debug_text text="'LC110 created ship=%1 owner=%2 pilot=%3 job=%4 operational=%5'.[@$Loan.idcode, @$Loan.trueowner.id, @$Pilot.exists, @$Loan.job, @$Loan.isoperational]"/>
+              <do_if value="@$Loan.isoperational and (not @$Loan.job or @$Loan.job == '') and $Loan.trueowner == faction.argon">
+                <set_owner object="$Loan" faction="faction.player" overridenpc="true"/>
+                <do_if value="$Loan.isplayerowned">
+                  <set_object_sellable object="$Loan" sellable="false"/>
+                  <set_object_commander object="$Loan" commander="$Lead" assignment="assignment.defence" informfleetmanager="false"/>
+                  <debug_text text="'LC110 grant owner=%1 commander=%2 expected=%3 reverse=%4 pilot=%5'.[$Loan.trueowner.id, @$Loan.commander.idcode, $Lead.idcode, @$Lead.subordinates.indexof.{$Loan}, @$Loan.assignedpilot == $Pilot]"/>
+                  <signal_cue cue="Board"/>
+                  <signal_cue cue="TrackLoss"/>
+                </do_if>
+              </do_if>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="Board">
+          <conditions><event_cue_signalled/></conditions>
+          <delay exact="12s"/>
+          <actions>
+            <do_if value="@$Loan.isplayerowned and player.controlled == $Origin">
+              <teleport_player object="$Loan" control="true" instant="true" force="true"/>
+              <set_value name="$Issued" exact="true"/>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="Sample" instantiate="true" checkinterval="10s">
+          <conditions><check_value value="@$Issued and @$Loan.isoperational"/></conditions>
+          <actions>
+            <debug_text text="'LC110 ship=%1 pilot=%2 controls=%3 seat=%4 v=%5 commander=%6 reverse=%7 wingOrder=%8 leadOrder=%9'.[$Loan.idcode, @$Loan.assignedpilot.exists, @player.controlled.idcode, @player.occupiedship.idcode, $Loan.speed, @$Loan.commander.idcode, @$Lead.subordinates.indexof.{$Loan}, @$Loan.order.id, @$Lead.order.id]"/>
+            <debug_text text="'LC110 ap=%1 duty=%2 wages=%3 mission=%4 target=%5 range=%6'.[@player.autopilottarget.idcode, @md.LivingCareers.Service.$DutyOpen, @md.LivingCareers.Service.$Wages, md.LivingCareers.Service.hasmission, @md.LivingCareers.Service.$SeenTarget.idcode, @$Loan.distanceto.{$Lead}]"/>
+          </actions>
+        </cue>
+        <cue name="AfterLoad">
+          <conditions>
+            <event_universe_generated/>
+            <check_value value="@$Issued and @$Loan.isoperational"/>
+          </conditions>
+          <actions>
+            <debug_text text="'LC110 restored ship=%1 pilot=%2 lead=%3 controls=%4'.[$Loan.idcode, @$Loan.assignedpilot.exists, @$Loan.commander.idcode, @player.controlled.idcode]"/>
+            <signal_cue cue="LeaveSeat"/>
+          </actions>
+        </cue>
+        <cue name="LeaveSeat">
+          <conditions><event_cue_signalled/></conditions>
+          <delay exact="90s"/>
+          <actions>
+            <do_if value="@$Loan.isplayerowned and @$Origin.isoperational and $Origin.isplayerowned">
+              <do_if value="$Loan.commander == $Lead">
+                <remove_object_commander object="$Loan"/>
+              </do_if>
+              <do_if value="player.ship == $Loan">
+                <teleport_player object="$Origin" control="true" instant="true" force="true"/>
+              </do_if>
+              <signal_cue cue="ReturnLoan"/>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="ReturnLoan">
+          <conditions><event_cue_signalled/></conditions>
+          <delay exact="15s"/>
+          <actions>
+            <do_if value="@$Loan.isplayerowned and (not @$Loan.job or @$Loan.job == '') and not $Loan.commander
+              and player.ship == $Origin and player.controlled != $Loan and player.occupiedship != $Loan
+              and @$Representative.exists and @md.LivingCareers.Service.$Active and @md.LivingCareers.Service.$Employer == faction.argon">
+              <signal_cue_instantly cue="md.LivingCareers.Personnel" param="[$Representative,$TestContract,'leave']"/>
+              <do_if value="not @md.LivingCareers.Service.$Active">
+                <set_value name="$Issued" exact="false"/>
+                <set_object_sellable object="$Loan" sellable="true"/>
+                <set_owner object="$Loan" faction="faction.argon" overridenpc="true"/>
+                <debug_text text="'LC110 return ship=%1 owner=%2 pilot=%3 control=%4 active=%5'.[$Loan.idcode, $Loan.trueowner.id, @$Loan.assignedpilot.exists, @player.controlled.idcode, @md.LivingCareers.Service.$Active]"/>
+                <do_if value="$Loan.trueowner == faction.argon and (not @$Loan.job or @$Loan.job == '') and not $Loan.commander and not $Origin.commander">
+                  <set_object_commander object="$Loan" commander="$Origin" assignment="assignment.defence" informfleetmanager="false"/>
+                  <debug_text text="'LC110 inverse commander=%1 expected=%2 owner=%3'.[@$Loan.commander.idcode, $Origin.idcode, $Loan.trueowner.id]"/>
+                  <signal_cue cue="Detach"/>
+                </do_if>
+              </do_if>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="Detach">
+          <conditions><event_cue_signalled/></conditions>
+          <delay exact="20s"/>
+          <actions>
+            <debug_text text="'LC110 inverse later commander=%1 reverse=%2 order=%3'.[@$Loan.commander.idcode, @$Origin.subordinates.indexof.{$Loan}, @$Loan.order.id]"/>
+            <do_if value="@$Loan.isoperational and $Loan.commander == $Origin">
+              <remove_object_commander object="$Loan"/>
+            </do_if>
+          </actions>
+        </cue>
+        <cue name="TrackLoss">
+          <conditions><event_cue_signalled/></conditions>
+          <cues>
+            <cue name="Lost">
+              <conditions><event_object_destroyed object="$Loan"/></conditions>
+              <actions>
+                <debug_text text="'LC110 destroyed issued=%1 active=%2'.[@$Issued, @md.LivingCareers.Service.$Active]"/>
+                <set_value name="$Issued" exact="false"/>
+              </actions>
+            </cue>
+          </cues>
+        </cue>
+      </cues>
+    </cue>
+  </cues>
+</mdscript>
