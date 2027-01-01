@@ -10,8 +10,8 @@ from .install import BUNDLE, build_id, BUILD
 LABELS = {"fleet":"Флот", "stations":"Станции", "economy":"Экономика", "control":"Управление"}
 CAUSES = {"resources":"Не хватает ресурсов", "storage":"Нет места", "damaged":"Повреждение",
           "manual":"Ручная пауза", "hacked":"Взлом"}
-ORDERS = {"DockAndWait":"Стыковка", "MoveToObject":"Перелёт", "MoveWait":"Ожидание",
-          "Trade":"Торговля", "AssignCommander":"Подчинение"}
+ORDERS = {"Undock":"Взлёт", "DockAndWait":"Стыковка", "MoveToObject":"Перелёт", "MoveWait":"Ожидание",
+          "Trade":"Торговля", "TradePerform":"Обмен", "AssignCommander":"Подчинение"}
 
 
 def recent(service, source):
@@ -31,7 +31,7 @@ def recent(service, source):
             except ValueError:
                 continue
             step = op.plan.steps[0]
-            results.append(dict(title=step.caption or EFFECTS.get(step.effect, (None,"Игровой приказ"))[1],
+            results.append(dict(effect=step.effect, title=step.caption or EFFECTS.get(step.effect, (None,"Игровой приказ"))[1],
                                 detail=step.summary, state=op.state, error=op.error, created=created,
                                 denied=bool(db.execute("SELECT 1 FROM audit WHERE event='operation.denied' AND object_id=?",
                                                        (oid,)).fetchone())))
@@ -39,7 +39,41 @@ def recent(service, source):
     return ops.core.run(read)
 
 
-def compact(rows):
+def supply(rows, ships, destination, ware, deficit):
+    # Estimate one leg only. A compatible pair does not imply a trade reservation.
+    stations = {r["station_id"]:r for r in rows if r["schema_id"] == "x4.station.v1" and r.get("owned")}
+    for quote in rows:
+        if (quote["schema_id"] != "x4.trade_offer.v1" or not quote["exchange"] or
+                quote["ware_id"] != ware or not quote["available"] or not quote["volume_m3"]):
+            continue
+        key, station = quote["ship_id"], quote["station_id"]
+        ship = ships.get(key)
+        if not ship or not ship["pilot"] or ship.get("occupied") or not ship.get("owned"):
+            continue
+        docks = {c["station_id"] for c in ship.get("docking", []) if c.get("possible")}
+        if not {station, destination} <= docks or not {station, destination} <= stations.keys():
+            continue
+        loading = quote["side"] == "buy"
+        if loading == (station == destination):
+            continue
+        source, receiver = (station, ship) if loading else (key, stations[destination])
+        stock = next((v for v in rows if v.get("container_id") == source and v["ware_id"] == ware), None)
+        if not stock or stock.get("reserved") is None:
+            continue
+        capacity = max((h["free_m3"] for h in receiver.get("storage", [])
+                        if h["transport"] == quote["transport"]), default=0)
+        count = min(deficit, quote["quantity"], stock["quantity"] - stock["reserved"],
+                    capacity // quote["volume_m3"])
+        if count > 0:
+            vessel = ship.get("code") or ship["name"]
+            if loading:
+                donor = stations[station]
+                return f"Погрузка до {count} · {donor.get('code') or donor['name']} → {vessel}. После погрузки проверьте выгрузку."
+            return f"Выгрузка с {vessel} до {count} · оценка без резерва."
+    return "Плечо снабжения не подтверждено. Выберите товар, станции и перевозчика первым."
+
+
+def compact(rows, controls=None, assess=False):
     ships, stations, offers, issues, balance = [], [], [], [], None
     for d in rows:
         kind = d["schema_id"]
@@ -50,6 +84,18 @@ def compact(rows):
             key = d.get("ship_id") or d["station_id"]
             notes = []
             if ship:
+                check = (controls or {}).get(key, {})
+                if check.get("occupied"):
+                    notes.append("Вы на борту · дистанционные приказы закрыты")
+                for pair in check.get("docking", []):
+                    target = next((s for s in rows if s["schema_id"] == "x4.station.v1"
+                                   and s["station_id"] == pair["station_id"]), None)
+                    if target:
+                        status = {True:"возможна, без резерва", False:"X4 не разрешает · причина неизвестна"}.get(
+                            pair.get("possible"), "нет данных о совместимости")
+                        notes.append(f"Стыковка · {target['name']} {target.get('code') or ''} — {status}")
+                if check.get("dock_selectable") is False:
+                    notes.append("Приказ стыковки сейчас недоступен")
                 if d.get("fleet_name"):
                     notes.append(d["fleet_name"])
                 if not d["pilot"]:
@@ -58,7 +104,8 @@ def compact(rows):
                     notes.append("Пристыкован")
                 orders = sorted((o for o in rows if o.get("order_id") and o["ship_id"] == key),
                                 key=lambda o: o["index"])
-                notes.append(" → ".join(ORDERS.get(o["order"], o["order"]) for o in orders[:3])
+                notes.append(" → ".join(ORDERS.get(o["order"], o["order"]) +
+                              (" · Marvin" if o.get("marvin") else "") for o in orders[:3])
                              if orders else "В выборке нет приказов")
                 if len(orders) > 3:
                     notes.append(f"Ещё {len(orders)-3} в очереди")
@@ -85,7 +132,10 @@ def compact(rows):
                             if available is None:
                                 missing.append(f"{name} · нужно {part['quantity']}, остаток неизвестен")
                             elif available < part["quantity"]:
-                                missing.append(f"{name} · не хватает {part['quantity']-available} из {part['quantity']}")
+                                deficit = part["quantity"] - available
+                                missing.append(f"{name} · не хватает {deficit} из {part['quantity']}")
+                                if assess:
+                                    missing.append(supply(rows, controls, key, part["ware_id"], deficit))
                         if not missing:
                             missing.append("Игра не уточнила дефицит. Проверьте требования в X4.")
                         if m.get("truncated"):
@@ -93,7 +143,7 @@ def compact(rows):
                     issues.append(dict(title=title, detail=" · ".join(filter(None,[d["name"],d.get("code"),reason])),
                                        note="\n".join(missing)[:480]))
             (ships if ship else stations).append(dict(key=key, kind="ships" if ship else "stations", title=d["name"],
-                detail=" · ".join(filter(None, [d.get("code"),d.get("sector"),"Ваш корабль" if ship else "Ваша станция"])),
+                detail=" · ".join(filter(None, [d.get("code"),d.get("ship_class"),d.get("sector"),"Ваш корабль" if ship else "Ваша станция"])),
                 note="\n".join(notes)[:900]))
         if kind == "x4.trade_offer.v1":
             price = d.get("unit_price")
@@ -126,15 +176,22 @@ def overview(manager, state, cmd):
             sources.append(dict(name=name, label=LABELS[name], rights=i.permit.public(), status=status,
                                 stale=stale, revision=point.revision if point else None, gap=bool(point and point.gap)))
         session = max(points.values(), key=lambda p:p.stream_epoch, default=None)
+        checks = {}
         for i in items:
             point = points.get(i.target.stream)
-            if (not point or i.target.stream == "control" or point.world() != session.world()
+            if (not point or point.world() != session.world()
                     or point.stream_epoch != session.stream_epoch):
+                continue
+            if i.target.stream == "control":
+                if point.complete:
+                    checks = {row[0]:json.loads(row[1])["data"] for row in db.execute(
+                        "SELECT subject,body FROM live_state WHERE source=? AND "
+                        "json_extract(body,'$.data.schema_id')='x4.ship.v1' LIMIT 4", (i.id,))}
                 continue
             records.extend(json.loads(row[0])["data"] for row in db.execute(
                 "SELECT body FROM live_state WHERE source=? ORDER BY subject LIMIT 128", (i.id,)))
-        return session, records, sources, points
-    session, rows, sources, points = service.store.run(read)
+        return session, records, sources, points, checks
+    session, rows, sources, points, checks = service.store.run(read)
     active = state.get("enabled") and manager.child and manager.child.poll() is None
     live = bool(active and session and session.session == meta.get("session") and
                 session.stream_epoch == meta.get("epoch") and link.get("ticking") and link.get("connected") and
@@ -146,6 +203,9 @@ def overview(manager, state, cmd):
     version = json.loads((BUNDLE/"manifest.json").read_text("utf8"))["version"]
     update = bool(state and state["version"] != version)
     hint = ""
+    existing = [] if state else [folder for folder in manager.paths if any(
+        (Path(folder)/f).exists() for f in ("extensions/marvin_x4","MarvinX4.dll"))]
+    recoverable = existing if not manager.testing and not items else []
     if manager.deploy.tx.exists():
         hint = "Закройте X4 и восстановите прерванное обновление."
     elif state and build_id(Path(state["root"])) != BUILD:
@@ -154,9 +214,9 @@ def overview(manager, state, cmd):
         hint = "Закройте игру и обновите мод для поиска и новых проверок приказов."
     elif not state and len(manager.paths) == 1 and build_id(Path(manager.paths[0])) != BUILD:
         hint = "Нужна Steam X4 9.00 Hotfix 1. Проверьте версию и папку игры или откройте сохранения."
-    elif not state and len(manager.paths) == 1 and any((Path(manager.paths[0])/f).exists()
-            for f in ("extensions/marvin_x4","MarvinX4.dll")):
-        hint = "Найден мод вне текущего профиля. Удалите его в прежнем профиле или используйте чистую установку."
+    elif len(manager.paths) == 1 and existing:
+        hint = ("Найден мод вне профиля. Закройте X4. Можно проверить комплект и заново связать его с Marvin."
+                if recoverable else "Найден мод вне профиля. Используйте отдельную чистую установку для приёмки.")
     elif not state:
         hint = "Закройте игру перед установкой. Для приёмки используйте отдельную установку и копию сохранения."
     elif not state["enabled"]:
@@ -214,10 +274,14 @@ def overview(manager, state, cmd):
         status = "Ожидаем данные"
     else:
         status = "Требуется установка"
-    return dict(**compact(rows), live=live, headline=status, selected=selected, filters=filters, hint=hint, rights=rights, sources=sources,
+    fresh = {s["name"] for s in sources if live and not s["stale"] and s["name"] in points
+             and points[s["name"]].world() == session.world() and points[s["name"]].stream_epoch == session.stream_epoch}
+    if not {"control", "fleet", "stations"} <= fresh:
+        checks = {}
+    return dict(**compact(rows, checks, bool(checks and "economy" in fresh)), live=live, headline=status, selected=selected, filters=filters, hint=hint, rights=rights, sources=sources,
                 observed=session.observed if session else None, directory=directory, history=history,
                 changes=meta.get("changes", [])[-4:] if control and control.permit.local and live else [],
-                versionAvailable=version, update=update, link=link if readable else {},
+                versionAvailable=version, recoverable=recoverable, update=update, link=link if readable else {},
                 source=control.source if control else "",
                 permissions=[dict(key=k, name=EFFECTS[k][1], enabled=bool(control and control.permit.allows(k)),
                                   ready=bool(live and control and control.permit.external and k in available))

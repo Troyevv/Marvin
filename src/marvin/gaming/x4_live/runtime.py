@@ -16,6 +16,7 @@ from .. import discovery
 from ..protocol.stream import current
 from ..protocol.x4 import STREAMS, EFFECTS
 from .directory import Directory, KINDS
+from . import inspection
 from .install import Deployment, BUNDLE, BUILD, build_id, write_json
 
 URL = "http://127.0.0.1:48766"
@@ -73,15 +74,36 @@ def focus(fields):
 class Manager:
     def __init__(self, service):
         self.service = service
-        self.deploy = Deployment(service.repo.directory)
-        self.testing = is_test_profile(self.deploy.profile)
+        self.testing = is_test_profile(service.repo.directory)
+        self.deploy = Deployment(service.repo.directory, testing=self.testing)
+        if self.testing:
+            # The launcher clones the database and sidecars, not the game files.
+            # Before the supervisor starts, expose only this test install's bindings.
+            # Leave copied Stable rows untouched, including their grants and history.
+            source = self.deploy.read().get("test_source")
+            for item in self.bindings():
+                if item.source != source:
+                    service.connections.items.pop(item.id)
         self.child = self.secret = self.pid = None
         self.checked = self.retry = 0
         self.status = ""
         self.scopes = {}
+        self.probes = {}
         self.directory = Directory()
         self.paths = []
         self.root = None
+
+    def check_world(self, item, anchor=None):
+        reg = self.service.connections
+        point = reg.x4_points.get(item.id)
+        if not point or not all(point.world()) or reg.freshness(item, point)[1]:
+            raise ValueError("source_unavailable")
+        if anchor and (point.world() != anchor.world() or point.stream_epoch != anchor.stream_epoch):
+            raise ValueError("x4_world")
+        return point
+
+    def query(self, item, query, generation, anchor):
+        return inspection.query(self, item, query, generation, anchor)
 
     def bindings(self):
         return [i for i in tuple(self.service.connections.items.values()) if i.adapter == "x4_live"]
@@ -136,7 +158,7 @@ class Manager:
                     self.status = "Несовместимая или неизвестная сборка Steam. Доступны сохранения."
                     return
                 self.root = root
-                current_pid = self.match(root)
+                current_pid, _ = self.match(root)
                 if self.pid != current_pid and self.child:
                     self.close()
                     self.retry = 0
@@ -154,7 +176,8 @@ class Manager:
                 kinds = [kind for kind, stream in KINDS.items() if any(
                     i.target.stream == stream and i.permit.collect and i.permit.local for i in items)]
                 config = dict(root=str(root), pair=pair, secret=self.secret.hex(), diagnostics=True, directory=kinds,
-                              journal=str(self.deploy.profile/"x4-receipts.json"), focus=state["focus"],
+                              journal=str(self.deploy.profile/("x4-test-receipts.json" if self.testing else "x4-receipts.json")),
+                              focus=state["focus"],
                               allowed=self.allowed() if state["version"] == json.loads(
                                   (BUNDLE/"manifest.json").read_text("utf8"))["version"] else [])
                 self.child = subprocess.Popen([sys.executable, "-I", "-m", "marvin.gaming.x4_live.producer"],
@@ -176,17 +199,49 @@ class Manager:
     @staticmethod
     def match(root):
         found = []
+        other = ""
         for proc in psutil.process_iter(["name"]):
             if (proc.info["name"] or "").casefold() == "x4.exe":
                 try:
-                    if (root/"X4.exe").samefile(proc.exe()):
+                    path = Path(proc.exe())
+                    if path.parent.samefile(root) and (root/"X4.exe").samefile(path):
                         found.append(proc.pid)
-                except (psutil.Error, OSError):
+                    else:
+                        other = str(path)
+                except psutil.NoSuchProcess:
                     continue
-        return found[0] if len(found) == 1 else None
+                except (psutil.Error, OSError):
+                    other = "?"
+        if len(found) == 1:
+            return found[0], ""
+        return None, "?" if found else other
 
     def panel(self, cmd=None):
         state = self.deploy.read()
+        # The panel is also used with collection disabled. A saved path is a
+        # binding, not evidence that the game still sees a working installation.
+        problem = other = ""
+        missing = False
+        repair = self.deploy.tx.exists()
+        if repair:
+            problem = "Замена прервана. Закройте X4 и восстановите комплект."
+        elif state:
+            try:
+                self.deploy.check(state)
+                _, other = self.match(Path(state["root"]))
+                if other == "?":
+                    problem = "Не удалось однозначно определить запущенную X4. Закройте игру и запустите выбранную копию."
+                elif other:
+                    problem = "Закройте игру и запустите X4.exe из папки мода. Ярлык Steam может открывать другую копию."
+            except FileNotFoundError:
+                problem = "Не найден файл игры, мода или DLL. Проверьте папку и восстановите недостающие файлы."
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                missing = str(exc) == "x4_missing"
+                problem = ("Мод и DLL отсутствуют. Закройте X4 и установите мод заново." if missing else
+                           "Не удалось проверить папку, версию или контрольные суммы. Проверьте доступ и файлы мода.")
+        if problem and self.child:
+            self.close()
+        verified = bool(state and not problem)
         status = self.status
         if not state:
             status = "Расширение не установлено"
@@ -214,13 +269,16 @@ class Manager:
                                     elif not point.complete:
                                         status += " · неполные данные, приказы закрыты"
                                 break
-        if self.deploy.tx.exists():
-            status = "Замена прервана. Закройте X4 и восстановите комплект."
         from .overview import overview
         info = overview(self, state, cmd) if cmd else {}
+        if problem:
+            status = "Запущена другая копия X4" if other and other != "?" else "Установка не подтверждена"
+            info.update(live=False, headline=status, hint=problem, observed=None)
         return dict(**info, status=status, testing=self.testing, paths=self.paths, root=state.get("root", ""),
-                    version=state.get("version", ""), enabled=bool(state.get("enabled") and self.bindings()),
-                    rollback=bool(state.get("previous")), repair=self.deploy.tx.exists(),
+                    verified=verified, missing=missing, otherGame=other if other != "?" else "",
+                    version=state.get("version", "") if verified else "",
+                    enabled=bool(state.get("enabled") and self.bindings()),
+                    rollback=bool(state.get("previous")), repair=repair,
                     focus=state.get("focus", {}), supported=self.allowed())
 
     def command(self, cmd):
@@ -246,6 +304,10 @@ class Manager:
             if not repair and (not cmd.folder or cmd.folder not in (
                     [state["root"]] if state else choices(self.service.manual))):
                 raise ValueError("stale_target")
+            if verb == "install" and cmd.condition and cmd.condition.get("recover") is True:
+                if self.testing or state or self.bindings():
+                    raise ValueError("x4_conflict")
+                verb = "recover"
             self.close()
             self.deploy.change(cmd.folder, verb, authorize)
             state = self.deploy.read()
@@ -265,8 +327,11 @@ class Manager:
             raise ValueError("invalid_argument")
         reg = self.service.connections
         if state and state["enabled"] and not self.bindings():
-            reg.configure(cmd.model_copy(update=dict(action="connect", game_id="x4", adapter="x4_live",
+            binding = reg.configure(cmd.model_copy(update=dict(action="connect", game_id="x4", adapter="x4_live",
                 folder=URL, producer="marvin_x4", streams=list(STREAMS))))
+            if self.testing:
+                state["test_source"] = binding["source_id"]
+                write_json(self.deploy.path, state)
         if not state and self.bindings():
             reg.configure(cmd.model_copy(update=dict(action="disconnect", source_id=self.bindings()[0].source)))
         self.checked = self.retry = 0
