@@ -45,8 +45,8 @@ Get-ChildItem "$stage\Src","$stage\Config" -Recurse -File | Where-Object {
 }
 Copy-Item "$stage\Src\*" "$dev\Development\Src\" -Recurse -Force
 Set-Content -Encoding ASCII "$stage\$mod.XComMod" -Value @(
-    '[mod]','publishedFileId=0','Title=Marvin Global Resistance',
-    'Description=Global Resistance WotC test','RequiresXPACK=true'
+    '[mod]','publishedFileId=0','Title=Global Resistance - Stage 2',
+    'Description=Global regional war for WotC','RequiresXPACK=true'
 )
 
 Push-Location "$dev\Binaries\Win64"

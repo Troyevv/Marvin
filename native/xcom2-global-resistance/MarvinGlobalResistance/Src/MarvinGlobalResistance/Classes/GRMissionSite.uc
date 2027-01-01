@@ -4,6 +4,8 @@ var int ConflictId;
 var int ResistanceCount;
 var int AdventCount;
 var bool bMagnetic;
+var bool MilitiaAttacks;
+var int WeaponLevel, ArmorLevel, EnemyLevel;
 
 static function SyncSites(XComGameState Pending, GRWarState War)
 {
@@ -14,8 +16,19 @@ static function SyncSites(XComGameState Pending, GRWarState War)
     local array<XComGameState_Reward> EmptyRewards;
     local GRMissionSite Site;
     local GRWarState.GRRegion Front;
-    local int i;
+    local int i, Visible;
+    local bool Allowed, Blocked;
 
+    Blocked=class'GRFronts'.static.Locked();
+
+    // Reserve capacity for live map markers before adding new ones.
+    for(i=0;i<War.Regions.Length;++i)
+    {
+        Front=War.Regions[i];
+        if(Front.Site.ObjectID==0) continue;
+        Site=GRMissionSite(`XCOMHISTORY.GetGameStateForObjectID(Front.Site.ObjectID));
+        if(Site!=none && Site.ConflictId==Front.ConflictId && Front.ConflictId>0) ++Visible;
+    }
     Manager = class'X2StrategyElementTemplateManager'.static.GetStrategyElementTemplateManager();
     MissionSource = X2MissionSourceTemplate(Manager.FindStrategyElementTemplate('GRIntervention'));
     Reward = X2RewardTemplate(Manager.FindStrategyElementTemplate('Reward_None'));
@@ -23,7 +36,10 @@ static function SyncSites(XComGameState Pending, GRWarState War)
     {
         Front = War.Regions[i];
         Site = GRMissionSite(`XCOMHISTORY.GetGameStateForObjectID(Front.Site.ObjectID));
-        if (Site != none && Site.ConflictId != Front.ConflictId)
+        Allowed=!Blocked && War.Contact(i) && Front.ConflictId>0 &&
+            Front.LastIntervention!=Front.ConflictId && War.Ready(Front.Resistance.Id)>0 &&
+            War.Ready(Front.Advent.Id)>0;
+        if (Site != none && (Site.ConflictId != Front.ConflictId || !Allowed))
         {
             Site = GRMissionSite(Pending.ModifyStateObject(class'GRMissionSite', Site.ObjectID));
             // Flight completion dereferences SelectedDestination. Keep the
@@ -39,8 +55,8 @@ static function SyncSites(XComGameState Pending, GRWarState War)
         if (Site == none)
         {
             War.Regions[i].Site.ObjectID = 0;
-            if (Front.ConflictId == 0 || Front.LastIntervention == Front.ConflictId)
-                continue;
+            if (!Allowed || Visible>=War.Rules.MaxSites) continue;
+            ++Visible;
             World = XComGameState_WorldRegion(`XCOMHISTORY.GetGameStateForObjectID(Front.WorldRegion.ObjectID));
             EmptyRewards.Length = 0;
             EmptyRewards.AddItem(Reward.CreateInstanceFromTemplate(Pending));
@@ -56,15 +72,20 @@ static function SyncSites(XComGameState Pending, GRWarState War)
         }
         else
             Site = GRMissionSite(Pending.ModifyStateObject(class'GRMissionSite', Site.ObjectID));
-        Site.Refresh(Front);
+        Site.Available=true;
+        Site.Refresh(Front,War);
     }
 }
 
-function Refresh(GRWarState.GRRegion Front)
+function Refresh(GRWarState.GRRegion Front, GRWarState War)
 {
-    ResistanceCount = Front.Resistance.Strength;
-    AdventCount = Front.Advent.Strength;
-    bMagnetic = class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.MagneticResearch() != none;
+    MilitiaAttacks = Front.bResistanceInitiated;
+    ResistanceCount = War.Ready(Front.Resistance.Id);
+    AdventCount = War.Ready(Front.Advent.Id);
+    WeaponLevel = class'GRFronts'.static.WeaponTier();
+    ArmorLevel = class'GRFronts'.static.ArmorTier();
+    EnemyLevel = class'GRFronts'.static.EnemyTier();
+    bMagnetic = WeaponLevel>0;
     SelectedMissionData.SelectedMissionScheduleName = '';
     UpdateSelectedMissionData();
 }
@@ -97,11 +118,16 @@ function bool CacheSelectedMissionData(int ForceLevel, int AlertLevel)
             SelectedMissionData.SelectedEncounters.Remove(i, 1);
             continue;
         }
+        // Keep the three lanes and the stock spawn search. Bring the attacker
+        // towards the defender's line, without moving the XCOM insertion.
+        if (bAlly == MilitiaAttacks)
+            Entry.EncounterSpawnInfo.EncounterZoneOffsetAlongLOP += bAlly ? -1.0 : 1.0;
         Entry.EncounterSpawnInfo.MaxGroupSize = Count;
         Entry.EncounterSpawnInfo.SelectedCharacterTemplateNames.Length = Count;
         for (j = 0; j < Count; ++j)
             Entry.EncounterSpawnInfo.SelectedCharacterTemplateNames[j] =
-                bAlly ? (bMagnetic ? 'CivilianMilitiaM2' : 'CivilianMilitia') : 'AdvTrooperM1';
+                bAlly ? class'GRCombat'.static.Fighter(WeaponLevel) :
+                (EnemyLevel==2 ? 'AdvTrooperM3' : (EnemyLevel==1 ? 'AdvTrooperM2' : 'AdvTrooperM1'));
         SelectedMissionData.SelectedEncounters[i] = Entry;
     }
     return true;
@@ -113,10 +139,11 @@ function bool IsLive()
     local int i;
 
     War = class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
-    if (War == none || !Available || ConflictId == 0)
+    if (War == none || bRemoved || !Available || ConflictId == 0)
         return false;
     i = War.Regions.Find('ConflictId', ConflictId);
-    return i != INDEX_NONE && War.Regions[i].Site.ObjectID == ObjectID &&
+    return i != INDEX_NONE && War.SchemaVersion==2 && War.Contact(i) && !class'GRFronts'.static.Locked() &&
+        War.Ready(War.Regions[i].Resistance.Id)>0 && War.Ready(War.Regions[i].Advent.Id)>0 && War.Regions[i].Site.ObjectID == ObjectID &&
         War.Regions[i].LastIntervention != ConflictId;
 }
 
@@ -125,10 +152,11 @@ function string GetMissionTypeString()
     return GetMissionSource().MissionPinLabel;
 }
 
+// Direct map interactions come through DisplaySelectionPrompt. The Highlander
+// listener also covers HQ shortcuts that call OnMissionSelected themselves.
 function MissionSelected()
 {
-    if (IsLive())
-        ConfirmSelection();
+    class'UIMission_GRIntervention'.static.Present(self);
 }
 
 function DestinationReached()
@@ -157,7 +185,39 @@ function ConfirmMission()
     War = class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
     Pending = class'XComGameStateContext_ChangeContainer'.static.CreateChangeState("GR: arrival roster");
     Current = GRMissionSite(Pending.ModifyStateObject(class'GRMissionSite', ObjectID));
-    Current.Refresh(War.Regions[War.Regions.Find('ConflictId', ConflictId)]);
+    Current.Refresh(War.Regions[War.Regions.Find('ConflictId', ConflictId)],War);
     `GAMERULES.SubmitGameState(Pending);
     super.ConfirmMission();
+}
+
+// The mission strip and controller tooltips distinguish both directions
+// even when the rotating globe has hidden a region label.
+simulated function int FrontDirection()
+{
+    local GRWarState War;
+    local int I;
+    War=class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.FindWar();
+    if(War==none || ConflictId<=0) return 0;
+    I=War.Regions.Find('ConflictId',ConflictId);
+    if(I<0 || !War.Contact(I)) return 0;
+    return War.Regions[I].bResistanceInitiated ? 1 : -1;
+}
+
+function string GetUIButtonIcon()
+{
+    local int DirectionGR;
+    local string PathGR;
+    DirectionGR=FrontDirection();
+    if(DirectionGR==0) return super.GetUIButtonIcon();
+    PathGR=DirectionGR>0 ? class'UIUtilities_Image'.const.MissionIcon_GOPS : "img:///UILibrary_StrategyImages.X2StrategyMap.MissionIcon_Retaliation";
+    TriggerOverrideMissionSiteIconImage(PathGR);
+    return PathGR;
+}
+
+simulated function string GetUIButtonTooltipTitle()
+{
+    local int DirectionGR;
+    DirectionGR=FrontDirection();
+    if(DirectionGR==0) return super.GetUIButtonTooltipTitle();
+    return DirectionGR>0 ? class'UIMission_GRIntervention'.default.Offensive : class'UIMission_GRIntervention'.default.Defensive;
 }

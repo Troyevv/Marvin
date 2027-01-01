@@ -14,7 +14,10 @@ static function array<X2DataTemplate> CreateTemplates()
 
     `CREATE_X2TEMPLATE(class'CHEventListenerTemplate', Tactical, 'GRDeploymentListener');
     Tactical.RegisterInTactical = true;
+    Tactical.AddCHEvent('PostMissionObjectivesSpawned', AlignInterventionMap, ELD_Immediate);
     Tactical.AddCHEvent('PostAliensSpawned', BindDeployment, ELD_Immediate);
+    Tactical.AddCHEvent('OnTacticalBeginPlay', class'GRCombat'.static.Engage, ELD_Immediate);
+    Tactical.AddCHEvent('OverrideEnemyFactionsAlertsOutsideVision', class'GRCombat'.static.AllowContact, ELD_Immediate);
     Tactical.AddCHEvent('OnDistributeTacticalGameEndXp', SettleDeployment, ELD_Immediate);
     Templates.AddItem(Tactical);
 
@@ -39,7 +42,8 @@ static function EventListenerReturn OnResearchCompleted(Object EventData, Object
     local XComGameState_Tech Tech;
 
     Tech = XComGameState_Tech(EventData);
-    if (Tech != none && Tech.GetMyTemplateName() == 'MagnetizedWeapons')
+    if (Tech != none && (Tech.GetMyTemplateName()=='MagnetizedWeapons' || Tech.GetMyTemplateName()=='PlasmaRifle' ||
+        Tech.GetMyTemplateName()=='PlatedArmor' || Tech.GetMyTemplateName()=='PoweredArmor'))
         class'X2DownloadableContentInfo_MarvinGlobalResistance'.static.Publish();
 
     return ELR_NoInterrupt;
@@ -66,13 +70,57 @@ static function EventListenerReturn TraceFixture(Object EventData, Object EventS
     return ELR_NoInterrupt;
 }
 
+// Seamless travel can leave the parcel manager pointing at a different
+// instance of the same BattleData. Phase 4 calls ChooseSoldierSpawn just
+// after this event. Its two line-of-play anchors must reach the start
+// state that SpawnAllAliens and subsequent tactical saves will read.
+static function EventListenerReturn AlignInterventionMap(Object EventData, Object EventSource,
+    XComGameState GameState, Name EventID, Object CallbackData)
+{
+    local XComGameState StartState;
+    local GRDeployment Deployment;
+    local XComParcelManager Parcels;
+    local XComGameState_BattleData Generated, Current;
+
+    StartState = `XCOMHISTORY.GetStartState();
+    if (StartState == none)
+        return ELR_NoInterrupt;
+    foreach StartState.IterateByClassType(class'GRDeployment', Deployment)
+        break;
+    if (Deployment == none || Deployment.bBound || Deployment.SiteId <= 0)
+        return ELR_NoInterrupt;
+
+    Parcels = `PARCELMGR;
+    if (Parcels == none)
+        return ELR_NoInterrupt;
+    Generated = Parcels.BattleDataState;
+    if (!Deployment.OwnsBattle(Generated))
+        return ELR_NoInterrupt;
+    Current = XComGameState_BattleData(StartState.GetGameStateForObjectID(Generated.ObjectID));
+    if (Current == none || Current == Generated || Current.m_iMissionID != Deployment.SiteId ||
+        Current.iLevelSeed != Generated.iLevelSeed || Current.MapData.PlotMapName != Generated.MapData.PlotMapName)
+        return ELR_NoInterrupt;
+
+    // Layer selection runs after the transition. Preserve it for reload
+    // without replacing the mission, objectives or the selected schedule.
+    Current.MapData.ActiveLayers = Generated.MapData.ActiveLayers;
+    Parcels.BattleDataState = Current;
+    CHReleaseLog("MARVIN_GR_PARCEL " $ Deployment.ConflictId @ Deployment.SiteId @ Current.iLevelSeed, 'MarvinGlobalResistance');
+    return ELR_NoInterrupt;
+}
+
 static function EventListenerReturn BindDeployment(Object EventData, Object EventSource,
     XComGameState StartState, Name EventID, Object CallbackData)
 {
     local GRDeployment Deployment;
 
+    if (StartState == none) return ELR_NoInterrupt;
     foreach StartState.IterateByClassType(class'GRDeployment', Deployment)
+    {
         Deployment.Bind(StartState);
+        return ELR_NoInterrupt;
+    }
+    class'GRTrip'.static.StartChannels(StartState);
     return ELR_NoInterrupt;
 }
 
@@ -80,7 +128,7 @@ static function EventListenerReturn SelectSite(Object EventData, Object EventSou
     XComGameState GameState, Name EventID, Object CallbackData)
 {
     if (GRMissionSite(EventSource) != none)
-        GRMissionSite(EventSource).MissionSelected();
+        class'UIMission_GRIntervention'.static.Present(GRMissionSite(EventSource));
     return ELR_NoInterrupt;
 }
 

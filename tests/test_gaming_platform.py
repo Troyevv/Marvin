@@ -201,7 +201,138 @@ def xcom_frame(step, *, campaign="10000000-0000-0000-0000-000000000001",
     return data, "[0123.12] MarvinGlobalResistance: MARVIN_GR_V1 " + json.dumps(data) + "\n"
 
 
+class ResistancePackage(unittest.TestCase):
+    """Packaging and wire contracts only. WotC runs GRTestRules in the SDK profile."""
+
+    root = Path(__file__).parents[1] / "native/xcom2-global-resistance/MarvinGlobalResistance"
+
+    def test_project_includes_all_sources_and_both_locales(self):
+        import configparser
+        import xml.etree.ElementTree as ET
+
+        project = ET.parse(self.root / "MarvinGlobalResistance.x2proj")
+        included = [node.get("Include").replace("\\", "/") for node in project.findall(".//{*}Content")]
+        expected = {p.relative_to(self.root).as_posix() for directory in ("Src", "Config", "Localization")
+                    for p in (self.root / directory).rglob("*") if p.is_file()}
+        self.assertCountEqual(included, expected)
+
+        def keys(lang):
+            strings = configparser.ConfigParser(interpolation=None)
+            strings.optionxform = str
+            strings.read(self.root / f"Localization/MarvinGlobalResistance.{lang}", encoding="utf-8")
+            return {(section, key) for section in strings for key, value in strings[section].items()
+                    if value.strip('" ')}
+
+        self.assertIn(("GRCommand", "MusterLimitGR"), keys("rus"))
+        self.assertEqual(keys("int"), keys("rus"))
+
+    def test_campaign_rules_and_native_labels(self):
+        import configparser
+        import re
+
+        config = configparser.ConfigParser()
+        config.read(self.root / "Config/XComMarvinGlobalResistance.ini", encoding="utf-8")
+        options = config["MarvinGlobalResistance.GRInfluence"]
+        for key, low, high in (("ContactPct", 20, 35), ("IntelSharePct", 30, 60),
+                               ("FacilityHoldPct", 25, 30), ("SabotageHoldPct", 15, 25),
+                               ("SignalReliefPct", 0, 50), ("FailureSteps", 16, 28)):
+            self.assertIn(options.getint(key), range(low, high + 1))
+        self.assertGreaterEqual(options.getint("IntelLocalSteps"), 14 * 4)
+        self.assertGreaterEqual(options.getint("IntelGlobalSteps"), 7 * 4)
+        self.assertLessEqual(options.getint("EvacPct"), options.getint("FailurePct"))
+        self.assertLessEqual(options.getint("EvacSteps"), options.getint("FailureSteps"))
+        self.assertTrue(options.getboolean("bLocalChannels"))
+
+        script = self.root / "Src/MarvinGlobalResistance/Classes/GRCommand.uc"
+        fields = {key.strip() for declaration in re.findall(
+            r"var localized string ([^;]+);", script.read_text(encoding="utf-8")
+        ) for key in declaration.split(",")}
+        for lang in ("rus", "int"):
+            strings = configparser.ConfigParser(interpolation=None)
+            strings.optionxform = str
+            strings.read(self.root / f"Localization/MarvinGlobalResistance.{lang}", encoding="utf-8")
+            self.assertFalse(fields - set(strings["GRCommand"]))
+
+    def test_start_profile_fits_full_world_and_fog_of_war(self):
+        import configparser
+        from marvin.gaming.protocol import xcom2
+
+        config = configparser.ConfigParser()
+        config.read(self.root / "Config/XComMarvinGlobalResistance.ini", encoding="utf-8")
+        options = config["MarvinGlobalResistance.X2DownloadableContentInfo_MarvinGlobalResistance"]
+        for key in ("bExportToGameLog", "bEnableExistingCampaign", "bTraceAcceptance"):
+            self.assertFalse(options.getboolean(key))
+        rules = config["MarvinGlobalResistance.GRFronts"].getint
+        cell, reserve, garrison = rules("CellStrength"), rules("UndergroundReserve"), rules("StartingStrength")
+        self.assertEqual((cell, reserve, garrison), (3, 1, 8))
+        self.assertLessEqual(rules("OccupationControl"), -25)
+        ids = xcom_frame(1)[0]
+        contacts = []
+        for i in range(16):
+            forces = [[4*i+j, count, count, 0] for j, count in enumerate((cell, reserve, garrison, garrison), 1)]
+            contacts.append(dict(region=f"WorldRegion_{i}", control=rules("OccupationControl"),
+                                 conflict=0, round=0, advantage=0, forces=forces))
+        frame = dict(version=2, campaign=ids["campaign"], session=ids["session"], revision=1, step=0,
+                     capacity=rules("FormationCapacity"), weapon=0, armor=0, force_level=1, supply_pct=0,
+                     regions=contacts)
+        raw = json.dumps(frame, separators=(",", ":"))
+        self.assertLess(len(raw), 4090)
+        war = xcom2.FrameV2.model_validate_json(raw)
+        self.assertEqual([sum(f[1] for r in war.regions for f in r.forces[start:start+2])
+                          for start in (0, 2)], [64, 256])
+        contacts[-1] = dict(region="WorldRegion_15", as_of=0, band=-1, resistance_min=0,
+                            advent_min=15, fighting=False)
+        estimate = xcom2.FrameV2.model_validate_json(json.dumps(frame)).regions[-1]
+        self.assertIsInstance(estimate, xcom2.Estimate)
+        self.assertNotIn("forces", estimate.model_dump())
+        contacts[-1]["forces"] = contacts[0]["forces"]
+        with self.assertRaises(ValueError):
+            xcom2.FrameV2.model_validate_json(json.dumps(frame))
+
+
 class XcomJournal(Profile):
+    def test_stage_two_reads_only_committed_player_visible_data(self):
+        from marvin.gaming.protocol import xcom2
+
+        path = self.root / "Launch.log"
+        path.touch()
+        result = self.registry.configure(command("connect", adapter="journal", producer="global_resistance",
+                                                game_id="steam:268500", folder=str(path)))
+        item = self.grant(self.registry.items[result["source_id"]])
+        generation = self.registry.authorize(item, "collect")
+        ids = xcom_frame(1)[0]
+        front = dict(region="WorldRegion_EastAF", control=100, conflict=15, round=1, advantage=6,
+                     forces=[[1, 12, 12, 9], [33, 8, 8, 0], [2, 3, 3, 34], [34, 8, 8, 0]])
+        report = dict(region="WorldRegion_NorthAF", as_of=56, band=0,
+                      resistance_min=20, advent_min=15, fighting=False)
+        frame = dict(version=2, campaign=ids["campaign"], session=ids["session"], revision=1, step=56,
+                     capacity=12, weapon=1, armor=0, force_level=2, supply_pct=0, regions=[front, report])
+
+        def emit():
+            with path.open("a") as out:
+                out.write("[0016.62] MarvinGlobalResistance: MARVIN_GR_V2 " + json.dumps(frame) + "\n")
+            return lines(self.registry, item, generation)
+
+        self.assertTrue(emit())
+        state = execute(self.registry, Query(source_id=item.id, schema_id="xcom2.global_resistance.war.v2"),
+                        delivery=False)
+        self.assertEqual(len(state.items), 1)
+        war = state.items[0].data
+        self.assertEqual(war.regions[0].forces[2], [2, 3, 3, 34])
+        self.assertNotIn("control", war.regions[1].model_dump())
+        with self.assertLogs("marvin.gaming.protocol", "WARNING"):
+            for invalid in [dict(report, control=25), dict(report, as_of=57), front]:
+                frame["regions"][1] = invalid
+                self.assertFalse(emit())
+        frame["regions"][1] = report
+        front["forces"][0][2] = 13
+        with self.assertRaises(ValueError):
+            xcom2.FrameV2.model_validate_json(json.dumps(frame))
+        self.assertEqual(current(self.registry, item).revision, 1)
+        docs = Path(__file__).parents[1] / "docs/integration/Marvin-Gaming"
+        self.assertEqual(json.loads((docs / "xcom2-frame-v2.json").read_text(encoding="utf-8")),
+                         xcom2.FrameV2.model_json_schema())
+
     def test_bad_prefix_and_failed_commit_are_retryable(self):
         path = self.root / "Launch.log"
         path.write_bytes(b"MARVIN_GR_V1 \xff\n")

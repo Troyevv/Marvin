@@ -16,7 +16,7 @@ def checkpoints(path):
                 raise ValueError("GRTestRules reported FAIL")
             passed |= b"MARVIN_GR_TEST_RULES PASS" in raw
             marker = MARKER.match(raw.removeprefix(b"\xef\xbb\xbf"))
-            if not marker or not raw.endswith(b"\n"):
+            if not marker or marker[1] != b"1" or not raw.endswith(b"\n"):
                 continue
             frame = Frame.model_validate_json(marker.string[marker.end():])
             if frame.session != session:
