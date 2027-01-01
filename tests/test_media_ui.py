@@ -212,46 +212,174 @@ class MediaUI(unittest.TestCase):
         host.output.received.emit(token,.12,False,True)
         self.assertFalse(osd.isVisible())
 
+    def test_rapid_tracks_replace_live_notification(self):
+        if __name__ != "__main__":
+            subprocess.run([sys.executable, __file__, "MediaUI.test_rapid_tracks_replace_live_notification"],
+                           check=True, env=dict(os.environ,QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software"))
+            return
+        from control_center_capture import visual_item
+        from PySide6.QtGui import QImage
+
+        app = QApplication.instance() or QApplication([])
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(RuntimePanel, "request"))
+        panel = RuntimePanel(Mock(),LocalAccess(),profile,Mock(),Mock(),"a"*64)
+        self.addCleanup(close_panel, panel)
+        panel.timer.stop()
+        panel.window.hide()
+        panel.preference("animations",True)
+        panel.preference("mediaMotion",True)
+        panel.preference("mediaSeconds",3)
+        host = panel.media
+        toast = host.toast
+        visible = []
+        toast.visibleChanged.connect(lambda *_: visible.append(toast.isVisible()))
+        show = self.enterContext(patch.object(host,"show",wraps=host.show))
+        schedule = self.enterContext(patch.object(panel,"schedule"))
+        stamp = round(time.time()*1000)
+        def track(title, revision, position=0, **extra):
+            host.accept(dict(source="Spotify", title=title, artist="Band", token=title,
+                             trackRevision=ord(title)-ord("A")+1,
+                             playing=True, status="PLAYING", duration=180000, position=position,
+                             stamp=stamp+revision, revision=revision, cover=title.lower()*64) | extra)
+
+        # Even if the animation coalesces C before its first frame, simulate
+        # an outstanding decode from another Media surface.
+        host.prepareCover("c"*64)
+        track("A",1,179800)
+        track("B",2)
+        self.assertTrue(QTest.qWaitForWindowExposed(toast))
+        surface = visual_item(toast,"mediaSurface")
+        QTest.qWait(90)
+        track("C",3)
+        QTest.qWait(65)
+        toast.dismiss()
+        track("D",4)
+        self.assertFalse(toast.property("closing"))
+        self.assertEqual(show.call_count,3)
+        track("D",5,album="late")
+        host.accept({"error":"transient"})
+        track("B",2)
+        track("C",3)
+        self.assertEqual(host.card["title"],"D")
+        track("D",6,album="late")
+        QTest.qWait(400)
+        self.assertEqual(visible,[True])
+        self.assertEqual(host.card["title"],"D")
+        self.assertEqual(visual_item(toast,"mediaTrackTitle").property("text"),"D")
+        self.assertIs(visual_item(toast,"mediaSurface"),surface)
+        self.assertEqual(surface.property("current").property("content")["title"],"D")
+        # Complete decoded artwork in reverse order after D has taken over.
+        callbacks = {c.args[0]:c.args[2] for c in schedule.call_args_list if c.args[0].startswith("media-cover-")}
+        for key in ("d","c","b"):
+            image = QImage(32,32,QImage.Format_RGB32)
+            image.fill(0xff00ff00 if key=="d" else 0xffff0000)
+            callbacks["media-cover-"+key*64](image)
+        QTest.qWait(250)
+        art = visual_item(toast,"mediaArtwork")
+        self.assertEqual(art.property("current"),"d"*64)
+        front = next(item for item in art.childItems() if item.property("key")=="d"*64)
+        self.assertEqual(front.property("paintedKey"),"d"*64)
+        self.assertEqual(show.call_count,3)
+        self.assertEqual(visible,[True])
+
+    def test_spotify_burst_through_coalesced_views(self):
+        if __name__ != "__main__":
+            subprocess.run([sys.executable, __file__, "MediaUI.test_spotify_burst_through_coalesced_views"],
+                           check=True, env=dict(os.environ,QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software"))
+            return
+        from control_center_capture import visual_item
+
+        app = QApplication.instance() or QApplication([])
+        profile = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(RuntimePanel,"request"))
+        panel = RuntimePanel(Mock(),LocalAccess(),profile,Mock(),Mock(),"a"*64)
+        self.addCleanup(close_panel,panel)
+        panel.timer.stop()
+        panel.window.hide()
+        panel.preference("mediaSeconds",3)
+        host = panel.media
+        show = self.enterContext(patch.object(host,"show",wraps=host.show))
+        stamp = round(time.time()*1000)
+        def view(rev,seq,title,pos,duration,**fields):
+            return dict(revision=rev,source="Spotify",token=title,title=title,artist="Band",
+                        trackRevision=seq,position=pos,duration=duration,stamp=stamp,
+                        status="PLAYING",playing=True) | fields
+
+        # Windows Spotify trace, three skips at 204/407/610 ms. The panel
+        # can receive a different subset of the intermediate revisions.
+        host.accept(view(1,1,"A",226667,233812))
+        host.accept(view(2,1,"A",0,215979))
+        host.accept(view(5,1,"A",214545,215979))
+        self.assertFalse(host.toast.isVisible())
+        # Two MediaPropertiesChanged at 657 ms, duration unavailable until 3829 ms.
+        host.accept(view(9,2,"D",0,None))
+        self.assertTrue(host.toast.isVisible())
+        host.accept(view(10,2,"D",0,None))
+        host.accept(view(19,2,"D",1994,245680))
+        host.accept(view(20,2,"D",2101,245680,artist="Corrected",token="mixer"))
+        self.assertEqual(show.call_count,1)
+        self.assertEqual(host.card["artist"],"Corrected")
+        # A transient playback status must not freeze the old open card.
+        host.accept(view(21,3,"E",None,None,status="CHANGING",playing=False))
+        self.assertEqual(host.card["title"],"E")
+        self.assertEqual(show.call_count,1)
+        host.accept(view(22,3,"E",None,None))
+        self.assertEqual(show.call_count,2)
+
+        # The panel learns about revisions 24 and 25 during an in-flight read.
+        # The response for 23 must not overwrite E, nor lose the request for 25.
+        callbacks = []
+        def request(op,fields,callback,key,**kwargs):
+            if key not in panel.pending:
+                panel.pending[key] = callback
+                callbacks.append(callback)
+        panel.request = request
+        host.sync(23)
+        host.sync(24)
+        host.sync(25)
+        self.assertEqual(len(callbacks),1)
+        panel.pending.pop("media-view")(view(23,4,"F",0,None))
+        self.assertEqual(host.card["title"],"E")
+        self.assertEqual(len(callbacks),2)
+        host.toast.dismiss()
+        panel.pending.pop("media-view")(view(25,6,"E",0,None))
+        self.assertFalse(host.toast.property("closing"))
+        self.assertEqual(show.call_count,3)  # E -> F -> ... -> E between reads
+        host.accept(view(24,5,"G",0,None))
+        host.accept(view(26,6,"E",0,None,cover="demo"))
+        QTest.qWait(450)
+        self.assertEqual(visual_item(host.toast,"mediaTrackTitle").property("text"),"E")
+        self.assertEqual(show.call_count,3)
+
     def test_external_track_event_order(self):
-        from marvin.ui.media import TrackChange
-
-        # A Windows player can update its timeline before MediaProperties,
-        # or vice versa. A new media title need not advance the timeline stamp.
-        def sample(title, position, duration=210000, stamp=1000, **extra):
-            return dict(title=title, artist="Band", duration=duration, position=position,
-                        stamp=stamp, playing=True) | extra
-
-        end = sample("A",209700)
-        reset = sample("A",0,230000,1300)
-        new = sample("B",0,230000,1300)
+        # The same notification must result from title-first, timeline-first,
+        # missing/invalid timing and a remote start part way through a song.
+        from marvin.ui.media import MediaHost
+        from types import SimpleNamespace
+        def snapshot(seq,position,duration=210000,**extra):
+            return dict(trackRevision=seq,source="Spotify",title=str(seq),artist="Band",
+                        playing=True,position=position,duration=duration) | extra
+        end = snapshot(1,209700)
+        new = snapshot(2,0,230000)
         for observations in (
-            [end, reset, new],
-            [end, sample("B",209700), new],
-            [end, new],
-            [end, sample("A",0), sample("B",0)],
-            [end, sample("A",0,230000,1300),sample("A",320,230000,1620),sample("B",320,230000,1620)],
-            [end, sample("B",45000,220000,1400)],  # switched remotely partway through
+            [end,snapshot(1,0,230000),new],
+            [end,snapshot(2,209700),new],
+            [end,new],
+            [end,snapshot(1,0),snapshot(2,0)],
+            [end,snapshot(1,0,230000),snapshot(1,320,230000),snapshot(2,320,230000)],
+            [end,snapshot(2,45000,220000)],
+            [end,snapshot(2,None,None),new],
         ):
-            detector = TrackChange()
-            events = [detector.observe(s,i*240,True) for i,s in enumerate(observations)]
-            self.assertEqual(events,[False]*(len(events)-1)+[True])
-            final = observations[-1]
-            for i, patch_data in enumerate(({}, {"cover":"late"}, {"volume":22}, {"token":"device"},
-                                            {"album":"remaster"}, {"artist":"Band (edited)"})):
-                self.assertFalse(detector.observe(final | patch_data,2000+i*70,True))
-
-        detector = TrackChange()
-        self.assertFalse(detector.observe(end,0,True))
-        self.assertFalse(detector.observe(reset,10,True))  # seek only
-        self.assertFalse(detector.observe(new,5000,True))  # stale boundary
-        self.assertFalse(detector.observe(new | {"title":"Correction"},5010,True))
-        self.assertFalse(detector.observe(new | {"duration":220000},5011,False))
-
-        detector = TrackChange()
-        detector.observe(end,0,True)
-        self.assertTrue(detector.observe(end | {"title":"B"},10,True,1))
-        self.assertFalse(detector.observe(new,20,True))
-        self.assertFalse(detector.observe(new | {"artist":"Updated"},30,True))
+            host = SimpleNamespace(confirmed=None,skip=None)
+            events = [MediaHost._notification(host,s,"PLAYING")[0] for s in observations]
+            changes = [i for i,event in enumerate(events) if event]
+            self.assertEqual(changes,[[s["trackRevision"] for s in observations].index(2)])
+            self.assertEqual(events[changes[0]],"track")
+            for patch_data in ({},{"cover":"late"},{"volume":22},{"token":"device"},
+                               {"album":"remaster"},{"artist":"Band (edited)"},{"title":"Correction"}):
+                result = MediaHost._notification(host,observations[-1] | patch_data,"PLAYING")
+                self.assertEqual(result,("",0))
 
     def test_settings_upgrade(self):
         prefs = Preferences.model_validate({"version":1,"assistant":"covas","screen":"Second"})
@@ -295,7 +423,10 @@ class MediaUI(unittest.TestCase):
         self.enterContext(patch.object(host, "show", wraps=host.show))
 
         def update(playing, title="A", position=37000, **kw):
+            old = host.confirmed or {}
+            seq = old.get("trackRevision",0) + (title != old.get("title"))
             host.accept(dict(source="player", title=title, token=title, artist="Artist", playing=playing,
+                             trackRevision=seq,
                              status="PLAYING" if playing else "PAUSED", revision=host.revision+1,
                              stamp=round(time.time()*1000), position=position, duration=100000) | kw)
             if host.show.call_count > len(events):
@@ -347,7 +478,8 @@ class MediaUI(unittest.TestCase):
             update(True, token="device", volume=32)
         update(False, status="CHANGING")
         host.accept(dict(error="transient", revision=host.revision+1))
-        update(True, "A edited", cover="demo")
+        update(True, "A edited", cover="demo", trackRevision=host.confirmed["trackRevision"])
+        self.assertEqual(host.card["title"],"A edited")
         self.assertEqual(events, ["pause", "resume", "pause", "resume"])
         toast.dismiss()
         QTest.qWait(80)
@@ -849,6 +981,15 @@ class MediaUI(unittest.TestCase):
                         self.assertTrue(started.wait(2))
                         panel.media.accept(dict(panel.media.data,cover=new))
                         self.assertFalse(panel.media.prepareCover(new))
+                        # Even a backlog of covers must leave room for the next view.
+                        delivered = []
+                        panel.schedule("media-view",lambda: "next",delivered.append,
+                                       operation="media",action="view")
+                        for _ in range(100):
+                            QTest.qWait(10)
+                            if delivered:
+                                break
+                        self.assertEqual(delivered,["next"])
                         self.assertEqual(len(calls),1)
                         self.assertNotEqual(calls[0][1],threading.get_ident())
                         art=find(player.contentItem(),"mediaArtwork")

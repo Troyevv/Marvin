@@ -287,6 +287,38 @@ class ListenerTests(unittest.IsolatedAsyncioTestCase):
                     sock.abort()
                     sock.deleteLater()
 
+    async def test_media_view_can_pass_cover_but_commands_stay_exclusive(self):
+        from marvin.runtime import Management
+        from types import SimpleNamespace
+        reading, release = asyncio.Event(), asyncio.Event()
+        order = []
+
+        async def dispatch(cmd):
+            order.append(cmd.action)
+            if cmd.action == "cover":
+                reading.set()
+                await release.wait()
+
+        manager = SimpleNamespace(probe_nonce=None, closing=False, maintenance=False,
+                                  active=asyncio.Lock(), readers=set(), dispatch=dispatch)
+        def run(action):
+            cmd = ipc.MediaRequest(op="media",action=action,panel_token="b"*64)
+            return asyncio.create_task(Management.handle(manager,cmd))
+
+        cover = run("cover")
+        try:
+            await asyncio.wait_for(reading.wait(),1)
+            await asyncio.wait_for(run("view"),1)
+            skip = run("next")
+            await asyncio.sleep(0)
+            self.assertEqual(order,["cover","view"])
+        finally:
+            release.set()
+            await cover
+        await skip
+        self.assertEqual(order,["cover","view","next"])
+        self.assertFalse(manager.readers)
+
     async def test_writer_barrier_and_admission_recheck(self):
         from marvin.runtime import Management
         from types import SimpleNamespace

@@ -77,11 +77,13 @@ def measure(tmp):
         if op == "panel_events":
             media.sync(state["revision"])
         if op == "media" and fields["action"] == "view":
-            callback(dict(state,revision=media.data.get("revision",0)+1))
+            callback(snapshot(state))
     panel.request = request
+    def snapshot(data):
+        seq = media.data.get("trackRevision",0) + (data["title"] != media.data.get("title"))
+        return dict(data, revision=media.data.get("revision",0)+1, trackRevision=seq)
     def publish(data):
-        media.accept(dict(data, revision=media.data.get("revision", 0)+1,
-                          stamp=round(time.time()*1000), duration=data["duration"]+data["revision"]))
+        media.accept(dict(snapshot(data), stamp=round(time.time()*1000), duration=data["duration"]+data["revision"]))
     publish(state)
 
     def sample(key, value):

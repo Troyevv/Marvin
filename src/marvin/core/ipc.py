@@ -31,7 +31,9 @@ READ_OPS = frozenset({"status", "audit", "job_get", "task_list", "history", "mes
 
 
 def read_only(op, action=None):
-    return op in READ_OPS or (op == "gaming" and action == "read") or (op == "dot_panel" and action in {"read", "request_history"})
+    return (op in READ_OPS or (op == "gaming" and action == "read")
+            or (op == "dot_panel" and action in {"read", "request_history"})
+            or (op == "media" and action in {"view", "cover"}))
 
 
 LIMIT = 32768
