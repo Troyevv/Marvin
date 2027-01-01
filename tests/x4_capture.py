@@ -20,19 +20,36 @@ from marvin.ui.panel import RuntimePanel
 
 def capture(directory, profile):
     directory.mkdir(parents=True, exist_ok=True)
-    station = dict(name="Штаб-квартира", sector="Край еретиков", code="KBM-359", schema_id="x4.station.v1", station_id="2")
+    hold = dict(transport="solid", capacity_m3=3000, free_m3=500)
+    station = dict(name="Штаб-квартира", sector="Край еретиков", code="KBM-359", schema_id="x4.station.v1",
+                   station_id="2", owned=True, storage=[hold])
     module = dict(schema_id="x4.production_module.v1", name="Исследовательский модуль",
                   module_id="11", station_id="2", ordinal=1, state="waitingforresources", cause="resources", inputs=[
                       dict(ware_id="ore", ware_name="Руда", quantity=120, available=45)])
     ship = dict(schema_id="x4.ship.v1", ship_id="1", name="Меркурий", code="RBT-251",
-                sector="Край еретиков", fleet_name="Снабжение", pilot=True)
+                sector="Край еретиков", fleet_name="Снабжение", pilot=True, ship_class="M")
     state = compact([station, station | dict(name="Солнечная электростанция", station_id="3", code="KBE-402"),
         module, module | dict(module_id="209813", name="Энергоэлементы", ordinal=2, cause="unknown", state="producing"),
         ship, ship | dict(ship_id="4", code="VCA-203", sector="Аргон Прайм"),
-        dict(schema_id="x4.ambient.v1", balance_text="12 453 000 Cr", ships=24, stations=3)])
+        dict(schema_id="x4.ambient.v1", balance_text="12 453 000 Cr", ships=24, stations=3)],
+        {"1":dict(ship, owned=True, occupied=False, storage=[hold],
+                  docking=[dict(station_id="2", possible=True),dict(station_id="3", possible=False)])}, True)
     game = dict(game_id="x4", title="X4: Foundations", profile_state="available", running=True, installed=True)
-    info = dict(**state, live=True, enabled=True, testing=True, observed=datetime.now(UTC).isoformat(),
-                headline="На связи", root="D:/SteamLibrary/steamapps/common/X4 Foundations", version="1.1.0",
+    from marvin.gaming.x4_live.deliveries import Delivery, Journey, Route
+    from marvin.gaming.x4_live.delivery_view import board
+    from marvin.gaming.protocol.x4 import Transfer, TransferArgs
+    job = Delivery(route=Route(station_id="3", destination_station_id="2", ship_ids=["1","4"], ware_id="ore",
+                               target_stock=120, keep=10), source="fixture", permit="permit", session="fixture",
+                   branch="test", campaign="test", epoch=1, priority=2, current=45, delivered=25,
+                   names={"1":"Меркурий · RBT-251","4":"Меркурий · VCA-203","2":"Штаб-квартира · KBM-359",
+                          "3":"Склад · KBE-402","ore":"Руда"})
+    job.trips["1"] = Journey(stage="transit", cargo=75, station=45, volume=2, transport="solid",
+        operation="a"*32, order="125", leg=Transfer(subject="1", effect="x4_queue_transfer",
+        arguments=TransferArgs(from_id="1", to_id="2", ware_id="ore", quantity=75)))
+    job.record("Меркурий · RBT-251 · приказ принят X4.", job.trips["1"])
+    state["deliveries"] = board([job], {}, "", "") | {"session":"fixture"}
+    info = dict(**state, live=True, verified=True, enabled=True, testing=True, observed=datetime.now(UTC).isoformat(),
+                headline="На связи", root="D:/SteamLibrary/steamapps/common/X4 Foundations", version="1.1.3",
                 source="fixture", rights=dict(collect=4, local=4, external=4), sources=[
                     dict(name=k,label=v,rights=dict(collect=True,local=True,external=True)) for k,v in LABELS.items()],
                 selected=dict(ships=["1","4"], stations=["2","3"]), permissions=[
@@ -47,7 +64,12 @@ def capture(directory, profile):
         query = fields.get("search","")
         rows = [dict(key=str(1 if i == 0 else i+5),name="Меркурий",code=c,sector="Край еретиков",fleet="Снабжение")
                 for i,c in enumerate(["RBT-251","RXY-205","RCS-029"])]
-        page = dict(items=rows, kind="ships",session="fixture",query=query,count=3,loaded=24,total=24)
+        picker = (fields.get("condition") or {}).get("picker", "ships")
+        if picker == "stations":
+            rows = [dict(key="3",name="Склад"),dict(key="2",name="Штаб-квартира")]
+        if picker == "ware":
+            rows = [dict(key="ore",name="Руда")]
+        page = dict(items=rows, kind=picker,session="fixture",query=query,count=len(rows),loaded=24,total=24)
         QTimer.singleShot(1, lambda: callback(data | dict(x4=info | dict(directory=page))))
     with patch.object(RuntimePanel, "request", request):
         access = LocalAccess()
@@ -120,6 +142,43 @@ def capture(directory, profile):
             window.resize(1032,780)
             evaluate("mainLoader.item.switchTab(0)")
             frame("overview",window)
+            center.setProperty("section",1)
+            frame("docking",window)
+            center.setProperty("section",3)
+            scroll = window.findChild(QObject, "pageScroll")
+            QTest.qWait(120)
+            scroll.setProperty("contentY", min(310,max(0,scroll.property("contentHeight")-scroll.height())))
+            frame("supply",window)
+            click(visual(center, "x4NewDelivery"))
+            QTest.qWait(100)
+            click(visual(center, "x4Slot-3-0"))
+            click(visual(center, "x4Slot-2-1"))
+            center.pick("ware")
+            QTest.qWait(100)
+            click(visual(center, "x4Slot-ore--1"))
+            center.pick("ships")
+            QTest.qWait(100)
+            click(visual(center, "x4Slot-1-0"))
+            click(visual(center, "x4Slot-7-0"))
+            visual(center, "x4DeliveryAmount").setProperty("text", "120")
+            QTest.qWait(100)
+            frame("delivery",window)
+            creation = click_command(visual(center, "x4CreateDelivery"), "x4_delivery")
+            assert creation["condition"] == dict(verb="create", station_id="3", destination_station_id="2",
+                ships="1,7", ware_id="ore", target_stock=120, keep=0, priority=1), creation
+            evaluate("mainLoader.item.deliveryGroup = 0")
+            click(visual(center, "x4SupplyModule"))
+            QTest.qWait(120)
+            click(visual(center, "x4Slot-3-0"))
+            center.pick("ships")
+            QTest.qWait(100)
+            click(visual(center, "x4Slot-1-0"))
+            QTest.qWait(80)
+            creation = click_command(visual(center, "x4CreateDelivery"), "x4_delivery")
+            assert creation["condition"] == dict(verb="create", station_id="3", destination_station_id="2",
+                ships="1", ware_id="ore", module_id="11", target_stock=75, keep=0, priority=2), creation
+            evaluate("mainLoader.item.deliveryGroup = 0")
+            center.setProperty("section",0)
             observe = visual(window.contentItem(), "x4Observe")
             click(observe)
             QTest.qWait(100)
@@ -144,22 +203,40 @@ def capture(directory, profile):
             change = click_command(visual(window.contentItem(), "x4Access-external-switch"), "x4_access")
             assert change["right"] == "external" and change["enabled"] is False, change
             current = info.copy()
-            info.update(live=False, enabled=False, source="", root="", observed=None, paths=[current["root"]],
+            info.update(live=False, verified=False, enabled=False, source="", observed=None,
+                        otherGame="D:/Steam/steamapps/common/X4 Foundations/X4.exe",
+                        headline="Запущена другая копия X4",
+                        hint="Закройте игру и запустите X4.exe из папки мода. Ярлык Steam может открывать другую копию.")
+            evaluate("mainLoader.item.refresh()")
+            frame("other-game",window)
+            assert not center.property("installed") and center.property("bound")
+            info.update(root="", otherGame="", paths=[current["root"]],
                         headline="Требуется установка", hint="Закройте игру перед установкой. Используйте копию сохранения.")
             evaluate("mainLoader.item.refresh()")
             frame("install",window)
+            info.update(testing=False, recoverable=[current["root"]], hint="Найден мод вне профиля.")
+            evaluate("mainLoader.item.refresh()")
+            QTest.qWait(120)
+            click(visual(window.contentItem(), "x4Install"))
+            assert center.property("confirm")=="recover"
+            frame("recover",window)
+            center.setProperty("confirm","")
             info.clear()
             info.update(current)
-            step = dict(effect="x4_set_production_paused", caption="Приостановить производство",
-                        summary="Штаб-квартира · KBM-359 · Край еретиков\nЭнергоэлементы · № 2 · только этот модуль")
+            step = dict(effect="x4_queue_dock", caption="Добавить стыковку",
+                        summary="Меркурий · RBT-251 · Край еретиков · M\nК станции Штаб-квартира · KBM-359 · без резерва причала")
             plan = dict(action="gaming_action",game="x4",operation_id="a"*32,expires=int(time.time())+300,
                         revision=11,steps=[step],reversible=False)
             panel.set_dialog(dict(kind="plan", plan=plan, digest="b"*64))
             frame("decision",panel.consent)
             panel.set_dialog({})
-            panel.set_dialog(dict(kind="result", plan=plan, digest="b"*64, state="cancelled",error="stale_target"))
+            panel.set_dialog(dict(kind="result", plan=plan, digest="b"*64, state="cancelled",error="x4_dock_blocked"))
             frame("result",panel.consent)
             panel.set_dialog({})
+            for state in ("needs_review", "succeeded"):
+                panel.set_dialog(dict(kind="result", plan=plan, digest="b"*64, state=state))
+                frame(state,panel.consent)
+                panel.set_dialog({})
         panel.close()
 
 

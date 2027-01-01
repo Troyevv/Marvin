@@ -115,6 +115,7 @@ class Gaming(Module):
         self.connections.publisher = self.publish_observation
         self.supervisor = Supervisor(self.connections)
         self.observer = asyncio.create_task(self.observe())
+        self.dispatcher = asyncio.create_task(self.x4.dispatch.run())
 
     def authorize_observation(self, kind, subject):
         self.connections.check_event(kind, subject)
@@ -122,6 +123,8 @@ class Gaming(Module):
     async def stop(self):
         await super().stop()
         if self.observer:
+            self.dispatcher.cancel()
+            await asyncio.gather(self.dispatcher, return_exceptions=True)
             await self.supervisor.close()
             self.observer.cancel()
             await asyncio.gather(self.observer, return_exceptions=True)

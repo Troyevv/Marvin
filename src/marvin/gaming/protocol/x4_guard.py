@@ -32,7 +32,7 @@ def guard(step, rows):
         before = by_id.get(f"r_{prior}")
         side = "закупки" if a.side == "buy" else "продажи"
         return (seal(identity(entity), prior, before.name if before else None, rule.name), f"Изменить правило {side}",
-                f"{title(entity)}\n{stock.ware_name or a.ware_id} · {before.name[:64] if before else 'текущее правило' if prior else 'по умолчанию'} → {rule.name[:64]}")
+                f"{title(entity)}\n{stock.ware_name or a.ware_id} · {before.name[:64] if before else 'текущее правило' if prior and prior > 0 else 'без именованного правила'} → {rule.name[:64]}")
     queue = sorted((r.data for r in rows if r.data.schema_id == "x4.ship_order.v1" and r.data.ship_id == key),
                    key=lambda row: row.index)
     vessel = (identity(entity), entity.pilot, entity.commander_id, entity.assignment,
@@ -40,7 +40,9 @@ def guard(step, rows):
     name = title(entity)
     if isinstance(step, Dock):
         station = by_id[a.station_id]
-        return seal(vessel, identity(station)), "Добавить стыковку", f"{name}\nК станции {title(station)}"
+        size = f" · {entity.ship_class}" if entity.ship_class else ""
+        return (seal(vessel, identity(station), entity.ship_class), "Добавить стыковку",
+                f"{name}{size}\nК станции {title(station)} · без резерва причала")
     if isinstance(step, Move):
         sector = next((getattr(v, "sector", None) for v in by_id.values()
                        if getattr(v, "sector_id", None) == a.sector_id and v.sector), None)
@@ -48,13 +50,13 @@ def guard(step, rows):
     if isinstance(step, Assign):
         commander = by_id[a.commander_id]
         role = "торговля" if a.assignment == "trade" else "защита"
-        return (seal(vessel, identity(commander), getattr(commander, "commander_id", None)),
+        return (seal(vessel, entity.subordinate_group, identity(commander), getattr(commander, "commander_id", None)),
                 "Назначить командира", f"{name}\n{title(commander)} · {role}, группа {a.group}")
     if isinstance(step, Cancel):
         order = by_id["o_" + a.order_id]
         target = by_id.get(order.target)
         verb = {"DockAndWait":"Стыковка", "MoveToObject":"Перелёт", "AssignCommander":"Подчинение",
-                "Trade":"Обмен"}.get(order.order, order.order)
+                "Trade":"Обмен", "TradePerform":"Обмен"}.get(order.order, order.order)
         return seal(vessel), "Снять приказ из очереди", f"{name}\n№ {order.index} · {verb}" + (
             " · " + target.name if getattr(target, "name", None) else "")
     if isinstance(step, Transfer):

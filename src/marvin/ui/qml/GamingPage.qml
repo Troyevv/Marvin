@@ -28,6 +28,10 @@ ColumnLayout {
     property string pickKind: ""
     property string pickQuery: ""
     property int pickPage: 0
+    property int deliveryGroup: 0
+    property int deliveryPage: 0
+    property string deliveryId: ""
+    property int deliveryOffset: 0
     property string sourceId: ""
     property string viewId: ""
     property string pinned: ""
@@ -107,7 +111,9 @@ ColumnLayout {
         if (!shown || !allowed) return
         if (x4 && tab !== 1) {
             issue("read", {catalog_revision:catalogRevision, tab:tab, page:pickPage, search:pickQuery,
-                           condition:pickKind ? {picker:pickKind} : null})
+                           condition:pickKind ? {picker:pickKind} :
+                                {deliveries:deliveryGroup, delivery_page:deliveryPage, delivery_id:deliveryId,
+                                 history_offset:deliveryOffset}})
             return
         }
         issue("read", {catalog_revision:catalogRevision, tab:tab, view_id:viewId, page:currentPage, search:search.text,
@@ -218,15 +224,22 @@ ColumnLayout {
             }
             if (page.action === "x4_install") page.tab = 2
             if (page.action === "x4_focus") page.pickKind = ""
+            if (page.action === "x4_delivery" && page.pickKind) {
+                page.pickKind = ""
+                page.deliveryGroup = 1
+                page.deliveryPage = 0
+                page.deliveryId = ""
+                page.deliveryOffset = 0
+            }
             if (page.action === "connect") {
                 page.addingStream = false
                 page.expandedStream = result.source_id
             }
             if (page.action === "disconnect") page.removingStream = page.expandedStream = ""
             page.warning = false
-            page.notice = ({x4_install:"Мод установлен. Запустите X4 и загрузите копию сохранения.", x4_rollback:"Предыдущий комплект восстановлен.",
+            page.notice = ({x4_rollback:"Предыдущий комплект восстановлен.",
                 x4_remove:"Мод удалён. Сохранения не изменены.", x4_focus:"Выбор обновлён. Ожидаем новый снимок.",connect:"Подключение добавлено.", disconnect:"Доступ отозван.", budget: "Бюджет сохранён для следующего импорта.", allow:"Чтение сохранений разрешено.",
-                revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:"Установка проверена."})[page.action]
+                revoke:"Доступ отозван.", cancel:"Запрошена отмена.", install:page.x4 ? "Папка игры выбрана." : "Установка проверена."})[page.action]
                 || ({unchanged:"Изменений файлов нет", waiting_for_save:"Ожидание сохранения",
                      queued:"Импорт в очереди", already_running:"Задание выполняется", deferred:"Обработка отложена"})[result.disposition] || ""
             if (page.action === "allow" || page.action === "revoke") {

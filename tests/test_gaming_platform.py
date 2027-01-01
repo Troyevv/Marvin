@@ -666,6 +666,7 @@ class ActionWire(WireHarness):
         import os
         from marvin.gaming.protocol.live_tools import SPECS
         from marvin.gaming.protocol.actions import ACTIONS
+        from marvin.gaming.x4_live.logistics import TOOLS as LOGISTICS
         import jsonschema
         key = "x"*32
         self.enterContext(patch.dict(os.environ,MARVIN_GAMING_peer=key))
@@ -727,10 +728,15 @@ class ActionWire(WireHarness):
                         sample.update(effect="priority", subject="zone",value=4,view_revision="b"*32,idempotency_key="demo")
                     if suffix == "get_action":
                         sample.update(operation_id="c"*32)
+                    if suffix == "x4_create_delivery":
+                        sample.update(session="game",idempotency_key="demo",priority=2,route=dict(station_id="10",
+                            destination_station_id="11",ship_ids=["41","42"],ware_id="ore",keep=2,target_stock=12))
+                    if suffix == "x4_manage_delivery":
+                        sample.update(session="game",delivery_id="d"*32,version="e"*32,action="pause")
                     jsonschema.validate(sample, tool.inputSchema)
-                    (SPECS | ACTIONS)[suffix][0].model_validate(sample)
+                    (SPECS | ACTIONS | LOGISTICS)[suffix][0].model_validate(sample)
                     contract[tool.name] = dict(inputSchema=tool.inputSchema, outputSchema=tool.outputSchema, example=sample)
-            self.assertEqual(len(contract), 7)
+            self.assertEqual(len(contract), 10)
             path = Path(__file__).parents[1] / "docs/integration/Marvin-Gaming/tools-live-v1.json"
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")),contract)
             async def call(name, **args):

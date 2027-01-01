@@ -28,6 +28,7 @@ from . import xcom2
 from .models import Id, Key
 from .stream import Batch, Position, current, ingest
 from .domain import Effect, Fact
+from .x4 import DetailIssue, DetailQuery, DetailRow
 
 LIMIT = 256 * 1024
 
@@ -198,6 +199,19 @@ class Request(Model):
     nonce: OperationId
 
 
+# Only negotiated on the paired desktop X4 binding. No change to public producer v1.
+class X4Probe(Request):
+    x4: DetailQuery
+    epoch: Position
+    session: Key
+
+
+class X4Hello(Hello):
+    x4_issues: list[DetailIssue] = Field(default_factory=list, max_length=18)
+    x4_details: list[DetailRow] | None = Field(None, max_length=128)
+    x4_error: Literal["x4_world", "x4_incomplete", "resource_limit"] | None = None
+
+
 class SnapshotRequest(Request):
     epoch: Position
     ack: Position | None
@@ -237,7 +251,8 @@ def signed(item, route, payload, registry=None):
     if len(key) < 32:
         raise ValueError("permission_denied")
     nonce = uuid4().hex
-    body = REQUESTS[route](version=1, producer=target.producer, game=item.game,
+    model = X4Probe if item.adapter == "x4_live" and route == "hello" and "x4" in payload else REQUESTS[route]
+    body = model(version=1, producer=target.producer, game=item.game,
                            stream=target.stream, nonce=nonce, **payload).model_dump_json().encode()
 
     def signature(direction, data):
@@ -278,7 +293,15 @@ async def private(client, registry, item, generation):
             return verify(response, await receive(response))
 
     point = await asyncio.to_thread(current, registry, item)
-    hello = Hello.model_validate_json(await request("hello"))
+    probe = registry.x4.probes.get(item.id) if item.adapter == "x4_live" else None
+    if probe and probe.item is item and probe.generation == generation and not probe.future.done():
+        for right in ("local", "external"):
+            registry.authorize(item, right, generation)
+        hello = X4Hello.model_validate_json(await request("hello", x4=probe.detail,
+            epoch=probe.point.stream_epoch, session=probe.point.session))
+    else:
+        probe = None
+        hello = Hello.model_validate_json(await request("hello"))
     if hello.version != 1 or hello.facts_version != 1:
         raise ValueError("unsupported_version")
     if (hello.game, hello.producer, hello.stream) != (item.game, item.target.producer, item.target.stream):
@@ -318,6 +341,8 @@ async def private(client, registry, item, generation):
         registry.x4_points[item.id] = updated
     if updated.position >= hello.last:
         registry.offered[item.id] = (sorted(set(hello.actions).intersection(item.driver.actions)), generation)
+    if probe and registry.x4.probes.get(item.id) is probe:
+        probe.future.set_result((updated, hello))
     return updated != point
 
 

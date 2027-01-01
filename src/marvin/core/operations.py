@@ -20,12 +20,34 @@ from .storage import audit
 Id = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 ACTIVE = ("awaiting_approval", "approved", "running")
+X4_ERRORS = {
+    "x4_dock_blocked",
+    "x4_dock_unknown",
+    "x4_no_pilot",
+    "x4_occupied",
+    "x4_order_locked",
+    "x4_paused",
+    "x4_deadline",
+    "x4_group",
+    "x4_chain",
+    "x4_cancel_locked",
+    "x4_exchange",
+    "x4_stock",
+    "x4_capacity",
+    "x4_reserved",
+    "x4_rule",
+    "x4_refused",
+    "x4_incomplete",
+    "x4_disconnected",
+    "x4_world",
+    "x4_unavailable",
+}
 SAFE_ERRORS = {
+    *X4_ERRORS,
     "busy",
     "permission_denied",
     "expired_plan",
     "stale_target",
-    "x4_incomplete", "x4_disconnected", "x4_world", "x4_unavailable", "x4_refused",
     "cancelled",
     "unsupported",
     "helper_unavailable",

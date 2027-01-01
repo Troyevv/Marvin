@@ -185,7 +185,8 @@ local function handle_request(msg)
 		local st = game_state()
 		local ms = M.native.ticks()
 		if not st.loaded or st.paused or type(msg.until_ms) ~= "number" or ms > msg.until_ms or msg.until_ms > ms + 2000 then
-			send_table({t="resp", seq=seq, ok=true, data={status="rejected"}})
+			local reason = not st.loaded and "x4_world" or st.paused and "x4_paused" or "x4_deadline"
+			send_table({t="resp", seq=seq, ok=true, data={status="rejected",evidence=reason}})
 			return
 		end
 	end

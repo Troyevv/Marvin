@@ -8,7 +8,9 @@ ColumnLayout {
     objectName: "gamingX4"
     required property var host
     readonly property var info: host.dataSet.x4 || ({})
-    readonly property bool installed: !!info.root
+    readonly property bool installed: !!info.verified
+    readonly property bool bound: !!info.root
+    readonly property bool recover: !!info.recoverable?.includes(path)
     readonly property bool settings: host.tab === 2
     readonly property bool setup: !installed || !!info.update || !!info.repair
     readonly property bool ready: !host.ticket || host.action === "read"
@@ -63,12 +65,14 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth:true; visible:center.setup || center.settings; spacing:10
             Line {}
+            Note { visible:!!center.info.otherGame; text:"Запущена игра из " + (center.info.otherGame || ""); wrapMode:Text.WrapAnywhere }
             Heading { text:center.installed ? "Marvin Gaming  " + center.info.version +
                         (center.info.update ? "   →   " + center.info.versionAvailable : "   ·   установлен") :
+                        center.bound ? "Папка мода в этом профиле" :
                         center.path ? "Установка X4 найдена" : "Выберите установку X4" }
             Choice {
                 id:installations
-                visible: !center.installed && model.length > 1
+                visible: !center.bound && model.length > 1
                 Layout.fillWidth:true; Layout.minimumWidth:0
                 model:center.info.paths || []; currentIndex:-1
                 displayText:currentIndex < 0 ? "Выберите папку игры" : currentText
@@ -78,9 +82,11 @@ ColumnLayout {
                 Layout.fillWidth:true; spacing:7; visible:!center.confirm
                 Action { text:"Восстановить"; visible:!!center.info.repair; onClicked:center.plan("repair") }
                 Action { objectName:"x4Install"; variant:"primary"
-                    visible:!center.info.repair && !!center.path && center.setup
-                    text:center.installed ? "Обновить мод" : "Установить мод"; onClicked:center.plan("install") }
-                Action { visible:!center.installed && !center.info.repair; variant:"link"
+                    visible:!center.info.repair && !!center.path && center.setup &&
+                            (!center.bound || center.installed || !!center.info.missing)
+                    text:center.recover ? "Проверить и подключить" : center.installed ? "Обновить мод" : "Установить мод"
+                    onClicked:center.plan(center.recover ? "recover" : "install") }
+                Action { visible:!center.bound && !center.info.repair; variant:"link"
                     text:center.path ? "Другая папка" : "Выбрать папку"; onClicked:host.chooseFolder(true) }
                 Action { visible:center.installed && !center.info.repair
                     text:center.info.enabled ? "Отключить" : "Подключить"
@@ -89,14 +95,22 @@ ColumnLayout {
             ColumnLayout {
                 visible:!!center.confirm; Layout.fillWidth:true
                 Heading { text:({install:center.installed ? "Обновить и включить мод?" : "Установить мод и разрешить сбор и просмотр в Marvin?",
+                    recover:"Проверить, обновить и подключить мод к этому профилю?",
                     rollback:"Вернуть предыдущую версию?", remove:"Удалить мод, DLL и данные подключения?",
                     repair:"Восстановить установку?"})[center.confirm] || "" }
+                Note { visible:center.confirm === "recover"
+                    text:"Только неизменённый комплект Marvin 1.10, 1.11, 1.12 или 1.13. Прежняя связь перестанет работать. Включатся сбор и локальный просмотр. Передача данных останется выключенной." }
                 Note { text:"Закройте X4. Будут изменены extensions/marvin_x4 и MarvinX4.dll рядом с X4.exe. Возможна постоянная отметка modified. Используйте копию сохранения." }
                 Note { text:"Загрузка DLL требует отключения Protected UI Mode для всех модов. Marvin не меняет эту настройку. Для чтения сохранений можно оставить защиту включённой." }
                 Flow {
                     Layout.fillWidth:true; spacing:6
                     Action { text:"Подтвердить"; selected:true; enabled:center.ready && center.targetPath === center.path
-                        onClicked:{ host.issue("x4_"+center.confirm,{folder:center.targetPath}); center.confirm="" } }
+                        onClicked:{
+                            if (center.confirm === "recover")
+                                host.issue("x4_install",{folder:center.targetPath,condition:{recover:true}})
+                            else host.issue("x4_"+center.confirm,{folder:center.targetPath})
+                            center.confirm=""
+                        } }
                     Action { text:"Отмена"; onClicked:center.confirm="" }
                 }
             }
@@ -105,6 +119,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth:true; visible:center.installed && !center.info.live && !center.setup
             Heading { text:"Настройки X4" }
+            Note { visible:!center.settings; text:"Папка мода · " + center.path; wrapMode:Text.WrapAnywhere }
             Note { text:"1. Включите Marvin Gaming в расширениях. Для DLL отключите Protected UI Mode только если доверяете всем модам." }
             Note { text:"2. Перезапустите X4 и загрузите копию сохранения. Если после Alt+Tab данные устарели, вернитесь в игру и проверьте паузу." }
         }
@@ -183,7 +198,7 @@ ColumnLayout {
                         "   ·   " + modelData.count + "\n" + modelData.changes.map(c=>c.subject+"   "+c.fields.join(", ")).join("\n") }
             }
             Flow {
-                Layout.fillWidth:true; spacing:6; visible:!center.confirm && !center.info.repair
+                Layout.fillWidth:true; spacing:6; visible:!center.confirm && center.installed && !center.info.repair
                 Action { text:"Переустановить"; onClicked:center.plan("install") }
                 Action { visible:!!center.info.rollback; text:"Откатить"; onClicked:center.plan("rollback") }
                 Action { text:"Удалить мод"; variant:"danger"; onClicked:center.plan("remove") }
@@ -197,6 +212,31 @@ ColumnLayout {
     property var draft: ({})
     property var labels: ({})
     property string editingSession: ""
+    property bool routing: false
+    readonly property var priorities: ["Фоновый", "Обычный", "Критический"]
+    property var need: null
+    function newDelivery(shortage) {
+        routing = true
+        need = shortage || null
+        draft = {ships:[], stations:[], ware:"", module:""}
+        labels = {}
+        editingSession = ""
+        amount.clear()
+        reserve.text = "0"
+        priority.currentIndex = 1
+        if (need) {
+            editingSession = info.deliveries.session
+            draft = {ships:[], stations:["",need.destination], ware:need.ware, module:need.module}
+            const names = {}
+            names["stations"+need.destination] = need.station
+            names["ware"+need.ware] = need.product
+            labels = names
+            amount.text = String(Math.min(2147483647, need.missing))
+            priority.currentIndex = 2
+        }
+        pick("stations")
+        host.scrollToTop()
+    }
     function pick(kind) {
         host.pickKind = kind
         host.pickPage = 0
@@ -205,6 +245,7 @@ ColumnLayout {
         host.refresh()
     }
     function edit() {
+        routing = false
         const f = info.focus || {}
         draft = {ships:Array.from(f.ships || info.selected?.ships || []),
                  stations:Array.from(f.stations || info.selected?.stations || []),
@@ -221,19 +262,32 @@ ColumnLayout {
         if (!directory.session || (editingSession && editingSession !== directory.session)) return
         editingSession = directory.session
         const next = Object.assign({},draft)
-        if (slot < 0) next[category] = row.key
+        if (routing && category === "ships") {
+            const ids = next.ships.slice()
+            const pos = ids.indexOf(row.key)
+            if (pos >= 0) ids.splice(pos,1)
+            else if (ids.length < 32) ids.push(row.key)
+            next.ships = ids
+        } else if (slot < 0) next[category] = row.key
         else {
             const values = next[category].slice()
             const other = values.indexOf(row.key)
             if (other >= 0) values[other] = values[slot]
             values[slot] = row.key
-            next[category] = values.filter(Boolean)
-            if (category === "stations") next.module = ""
+            next[category] = routing ? values : values.filter(Boolean)
+            if (category === "stations" && !routing) next.module = ""
         }
         const names = Object.assign({}, labels)
         names[category + row.key] = row.name + (row.code ? " · " + row.code : "") + (row.ordinal ? " № "+row.ordinal : "")
         labels = names
         draft = next
+    }
+    function createDelivery() {
+        const fields = {verb:"create", ships:draft.ships.join(","), station_id:draft.stations[0],
+                        destination_station_id:draft.stations[1], ware_id:draft.ware,
+                        target_stock:Number(amount.text), keep:Number(reserve.text), priority:priority.currentIndex}
+        if (need) fields.module_id = need.module
+        host.issue("x4_delivery",{snapshot_id:editingSession, condition:fields})
     }
     function selection(kind) {
         const values = draft[kind] || []
@@ -260,7 +314,8 @@ ColumnLayout {
         }
         GridLayout {
             Layout.fillWidth:true; columns:host.narrow ? 1 : 2
-            Note { text:host.pickKind ? "До двух кораблей и двух станций. Первый корабль используется для торговли. При смене сеанса планы без подтверждения потеряют силу." :
+            Note { text:host.pickKind && center.routing ? "Новая доставка   ·   Выберите две свои станции, товар и перевозчиков." :
+                         host.pickKind ? "До двух кораблей и двух станций. Первый корабль используется для торговли. При смене сеанса планы без подтверждения потеряют силу." :
                          !center.info.live ? "Последний снимок. Данные могут быть устаревшими." :
                          center.empire.incomplete ? "Выборка неполная. Приказы заблокированы." :
                          "Подробности только по выбранным объектам." }
@@ -276,6 +331,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth:true; visible:!!host.pickKind; spacing:9
             GridLayout {
+                visible:!center.routing
                 Layout.fillWidth:true; columns:host.narrow ? 1 : 2
                 Note { text:"Корабли    ·    " + center.selection("ships") + "\nСтанции    ·    " + center.selection("stations") +
                         "\nМодуль    ·    " + center.selection("module") + "      Товар    ·    " + center.selection("ware") }
@@ -285,12 +341,47 @@ ColumnLayout {
                     ships:center.draft.ships.join(","), stations:center.draft.stations.join(","),
                     module:center.draft.module,ware:center.draft.ware}}) }
             }
+            ColumnLayout {
+                visible:center.routing; Layout.fillWidth:true; spacing:8
+                Heading { size:15; text:(center.labels["stations"+center.draft.stations?.[0]] || "Отправитель") +
+                        "   →   " + (center.labels["stations"+center.draft.stations?.[1]] || "Получатель") }
+                Note { text:"Товар   ·   " + (center.labels["ware"+center.draft.ware] || "Выберите товар") +
+                    "\nПеревозчики   ·   " + (center.draft.ships?.length ? center.selection("ships") : "Выберите до 32 кораблей") }
+                Note { visible:!!center.need; text:(center.need?.facility || "") +
+                        " · перед каждым приказом Marvin уточнит дефицит на одну партию и уменьшит поставку при необходимости." }
+                GridLayout {
+                    Layout.fillWidth:true; columns:host.narrow ? 1 : 3; columnSpacing:12
+                    ColumnLayout {
+                        Note { text:center.need ? "Лимит поставки, ед." : "Цель на складе, ед." }
+                        Entry { id:amount; objectName:"x4DeliveryAmount"; Layout.fillWidth:true; Layout.minimumWidth:0
+                            placeholderText:"Итоговый запас"; validator:IntValidator {bottom:1; top:2147483647} }
+                    }
+                    ColumnLayout {
+                        Note { text:"Оставить у отправителя" }
+                        Entry { id:reserve; Layout.fillWidth:true; Layout.minimumWidth:0
+                            validator:IntValidator {bottom:0; top:2147483647} }
+                    }
+                    ColumnLayout {
+                        Note { text:"Приоритет" }
+                        Choice { id:priority; Layout.fillWidth:true; model:center.priorities }
+                    }
+                }
+                Note { text:"Marvin предложит приказы по очереди. Каждую погрузку и выгрузку подтверждаете вы. После достижения цели задание завершится." }
+                Action { text:"Добавить в очередь"; objectName:"x4CreateDelivery"; variant:"primary"
+                    enabled:center.ready && !!center.editingSession && center.directory.session === center.editingSession
+                        && !!center.draft.stations?.[0] && !!center.draft.stations?.[1] && !!center.draft.ships?.length
+                        && !!center.draft.ware && amount.acceptableInput && reserve.acceptableInput
+                        && Number(amount.text)>0 && Number(reserve.text)>=0
+                    onClicked:center.createDelivery() }
+            }
             Note { visible:!!center.editingSession && center.directory.session !== center.editingSession
                 text:"Проверьте связь и откройте выбор заново, если сменился сеанс."; color:Theme.amber }
             Tabs {
-                Layout.fillWidth:true; labels:["Корабли","Флоты","Станции","Модули","Товары"]
-                selected:center.kinds.indexOf(host.pickKind); tabHeight:34
-                onPick:i => center.pick(center.kinds[i])
+                readonly property var sections:!center.routing ? center.kinds : center.need ? ["stations","ships","fleet"] : ["stations","ware","ships","fleet"]
+                Layout.fillWidth:true; labels:!center.routing ? ["Корабли","Флоты","Станции","Модули","Товары"] :
+                    center.need ? ["Отправитель","Корабли","Флоты"] : ["Станции","Товары","Корабли","Флоты"]
+                selected:sections.indexOf(host.pickKind); tabHeight:34
+                onPick:i => center.pick(sections[i])
             }
             Entry {
                 id:query
@@ -317,12 +408,18 @@ ColumnLayout {
                     }
                     RowLayout {
                         Repeater {
-                            model:["ships","stations"].includes(center.category) ? [0,1] : [-1]
+                            model:center.routing && (center.category === "ships" || (center.need && center.category === "stations")) ?
+                                [0] : ["ships","stations"].includes(center.category) ? [0,1] : [-1]
                             Action {
                                 required property int modelData
                                 objectName:"x4Slot-"+objectRow.modelData.key+"-"+modelData
-                                selected:(modelData < 0 ? center.draft[center.category] : center.draft[center.category]?.[modelData]) === objectRow.modelData.key
-                                text:modelData < 0 ? "Выбрать" : "Место " + (modelData+1)
+                                readonly property bool carrier:center.routing && center.category === "ships"
+                                selected:carrier ? !!center.draft.ships?.includes(objectRow.modelData.key) :
+                                    (modelData < 0 ? center.draft[center.category] : center.draft[center.category]?.[modelData]) === objectRow.modelData.key
+                                enabled:center.ready && (!carrier || selected || center.draft.ships?.length < 32) &&
+                                    !(center.routing && center.need && center.category === "stations" && center.need.destination === objectRow.modelData.key)
+                                text:carrier ? (selected ? "Убрать" : "Добавить") : modelData < 0 ? "Выбрать" :
+                                    center.routing ? ["Откуда","Куда"][modelData] : "Место " + (modelData+1)
                                 onClicked:center.choose(objectRow.modelData,modelData)
                             }
                         }
@@ -338,20 +435,25 @@ ColumnLayout {
         }
         Tabs {
             visible:!host.pickKind; Layout.fillWidth:true; tabHeight:36
-            labels:["Внимание","Флот","Станции","Торговля","Приказы"]
-            counts:[center.info.issues?.length || null]
+            labels:["Внимание","Флот","Станции","Снабжение","Торговля","Приказы"]
+            counts:[center.info.issues?.length || null,null,null,center.info.supply?.length || null]
             selected:center.section
             onPick:i => center.section = i
         }
         ColumnLayout {
             Layout.fillWidth:true; visible:!host.pickKind; spacing:11
-            Note { visible:center.section === 3; text:"Предложения для первого корабля в зоне радара и обмен со своими станциями. Сделки по рыночной цене закрыты." }
+            X4Deliveries { visible:center.section === 3; hub:center; Layout.fillWidth:true }
+            Heading { visible:center.section === 3; text:"Дефициты в обзоре"; size:15 }
+            Note { visible:center.section === 3 && observations.count > 0
+                text:"Оценка для выбранных объектов без резервирования. Для каждого товара берём наибольший дефицит одной партии на станции. Корабль учитывается один раз." }
+            Note { visible:center.section === 4; text:"Предложения для первого корабля в зоне радара и обмен со своими станциями. Сделки по рыночной цене закрыты." }
             Note { visible:!observations.count
                 text:["В выборке нет известных причин простоя.","В выборке нет кораблей.","В выборке нет станций.",
+                      "В выборке нет измеренных дефицитов. Выберите станцию и простаивающий модуль.",
                       "В выборке нет предложений. Проверьте корабль и товар.","Нет доступных записей о приказах."][center.section] }
             Repeater {
                 id:observations
-                model:center.info[["issues","ships","stations","offers","history"][center.section]] || []
+                model:center.info[["issues","ships","stations","supply","offers","history"][center.section]] || []
                 ColumnLayout {
                     required property var modelData
                     required property int index
@@ -360,6 +462,8 @@ ColumnLayout {
                     Heading { text:modelData.title; size:15 }
                     Note { visible:!!modelData.created; text:modelData.created ? new Date(modelData.created).toLocaleString(Qt.locale("ru_RU"), "dd.MM hh:mm:ss") : "" }
                     Note { text:modelData.detail || ""; visible:!!text }
+                    Action { objectName:"x4SupplyModule"; visible:center.section === 3 && !!modelData.module && !!center.info.deliveries?.session
+                        text:"Снабдить модуль"; variant:"link"; onClicked:center.newDelivery(modelData) }
                     Note { text:modelData.state ? X4.reason(modelData) : modelData.note || ""; visible:!!text
                         color:center.section === 0 || modelData.error ? Theme.amber : modelData.state === "succeeded" ? Theme.green : Theme.text }
                 }
